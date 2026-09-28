@@ -49,12 +49,14 @@ try {
   $env:QT_QPA_PLATFORM_PLUGIN_PATH = $null
   $env:QT_QPA_PLATFORM = 'offscreen'
   $stagePath = (Resolve-Path $stage).Path
-  $p = Start-Process -FilePath "$stagePath/HDRShelf.exe" -WorkingDirectory $stagePath -ArgumentList '--smoke-test' -PassThru
-  if (!$p.WaitForExit(60000)) {
-    $p.Kill($true)
-    throw 'Portable smoke test timed out after 60 seconds'
+  foreach ($test in @('--smoke-test', '--self-test')) {
+    $p = Start-Process -FilePath "$stagePath/HDRShelf.exe" -WorkingDirectory $stagePath -ArgumentList $test -PassThru
+    if (!$p.WaitForExit(60000)) {
+      $p.Kill($true)
+      throw "Portable $test timed out after 60 seconds"
+    }
+    if ($p.ExitCode -ne 0) { throw "Portable $test failed: $($p.ExitCode)" }
   }
-  if ($p.ExitCode -ne 0) { throw "Portable smoke test failed: $($p.ExitCode)" }
 } finally {
   $env:PATH = $savedPath
   $env:QT_PLUGIN_PATH = $savedPluginPath
