@@ -34,6 +34,6 @@ Mac mini M1 / 16 GB / macOS 27 / Xcode 27。原目录为空。Homebrew 标准目
 
 用户后续已授权自动建立其他聊天或派生代理；当前优先使用派生代理处理独立子任务，避免共享文件冲突。
 
-用户确认有 Windows 11 电脑，已按 `docs/WINDOWS_ACCEPTANCE.md` 完成 Phase 1 HDR/EXR 曝光、复制拖放源文件保留、回收站三项实机检查，结果均成功。Phase 2 图库测试步骤另见 `docs/PHASE_2_ACCEPTANCE.md`。
+用户确认有 Windows 11 电脑，已按 `docs/WINDOWS_ACCEPTANCE.md` 完成 Phase 1 HDR/EXR 曝光、复制拖放源文件保留、回收站三项实机检查，结果均成功。用户随后确认 Phase 2 图库十项检查全成功，包括移动盘离线重连与收藏保留，详见 `docs/PHASE_2_ACCEPTANCE.md`。当前进入 Phase 3。
 
 完整状态及具体测试证据只在 `docs/PROJECT_STATUS.md` 更新，避免多个文档结论冲突。

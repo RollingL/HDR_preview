@@ -4,13 +4,13 @@
 
 ## 当前阶段
 
-**Phase 1 通过；Phase 2 索引与图库已实现，Mac/Windows 自动化通过，测试包已生成；用户图库交互验收待反馈。用户已确认 Windows 11 上 HDR/EXR 与曝光、复制拖放、回收站三项检查成功。**
+**Phase 1、Phase 2 已通过自动化及用户实机验收。用户确认 Phase 2 十项检查全部成功，正在实施 Phase 3 完整图像预览。**
 
 | Phase | 状态 | 验收证据 |
 |---|---|---|
 | 1 环境与风险原型 | 通过 | 隔离依赖安装完成；Mac 构建、3 项 CTest 通过；Windows 构建、CTest、隔离环境打包自检通过；用户实机确认预览/曝光、拖拽复制且源文件保留、测试文件进入回收站 |
-| 2 索引与图库 | 自动化通过，待实机交互反馈 | 多目录图库、搜索筛选排序、收藏和扫描交互已实现；Mac/Windows CTest 各 5/5 通过 |
-| 3 预览 | 未验收 | 风险原型可解码并调曝光；完整预览交互尚未实现 |
+| 2 索引与图库 | 通过 | 多目录图库、搜索筛选排序、收藏和扫描交互已实现；Mac/Windows CTest 各 5/5 通过 |
+| 3 预览 | 开发中 | 缩放、平移、区域细节与异步曝光控制 |
 | 4 管理与查重 | 待开始 | — |
 | 5 恢复与性能 | 未验收 | 进程隔离与收藏保护已有回归；完整性能/恢复流程尚未验收 |
 | 6 Windows 发行 | 待开始 | — |
@@ -63,12 +63,12 @@
 - Windows CTest 5/5：core 11.21 s、catalog 1.13 s、gallery 3.01 s、packaged_decode 0.38 s、gui_smoke 0.86 s。便携包隔离 PATH 的启动/解码自检通过。Windows ACL 权限回归仍明确跳过，Windows 性能分位数未测。
 - 下载上述页面 Artifacts 的 `HDRShelf-windows-x64`，解压内部便携 ZIP。包共 31,753,930 字节、93 条文件，完整性检查通过，内含 `PHASE_2_ACCEPTANCE.md`。
 - ZIP SHA-256：`ca0de2e2419360697bd5059f68765229935556f8adb228304cbc577b83488746`。
-- 本机包：`build-windows-phase2/HDRShelf-windows-x64/HDRShelf-windows-x64.zip`；Windows 用户交互验收仍待反馈。
+- 本机包：`build-windows-phase2/HDRShelf-windows-x64/HDRShelf-windows-x64.zip`；用户已确认十项 Windows 11 图库交互检查全部成功。
 
 ## 下一步
 
-1. 收集 Phase 2 Windows 11 图库交互结果，修复实际素材和目录场景中的问题。
-2. Phase 3 实现完整缩放、平移、区域细节与预览控制。
+1. 完成 Phase 3 缩放、平移、区域细节、异步曝光与导航控制。
+2. 运行预览回归与跨平台构建，交付 Phase 3 测试包。
 
 ## 已知限制/外部依赖
 
