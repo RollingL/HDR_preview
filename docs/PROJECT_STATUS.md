@@ -4,14 +4,14 @@
 
 ## 当前阶段
 
-**Phase 1–3 已通过自动化及用户 Windows 11 实机验收。当前 Phase 3.1 八项反馈改进已实现，Mac CTest 8/8 通过，Windows 新包正在构建；新改动的目标机验收尚未执行。**
+**Phase 1–3 已通过自动化及用户 Windows 11 实机验收。当前 Phase 3.1 八项反馈改进已实现，Mac CTest 8/8 通过，Windows CTest 8/8 与便携包自检通过；新改动的目标机验收尚未执行。**
 
 | Phase | 状态 | 验收证据 |
 |---|---|---|
 | 1 环境与风险原型 | 通过 | 隔离依赖安装完成；Mac 构建、3 项 CTest 通过；Windows 构建、CTest、隔离环境打包自检通过；用户实机确认预览/曝光、拖拽复制且源文件保留、测试文件进入回收站 |
 | 2 索引与图库 | 通过 | 多目录图库、搜索筛选排序、收藏和扫描交互已实现；Mac/Windows CTest 各 5/5 通过 |
 | 3 预览 | 通过（历史版本） | 缩放、平移、区域预览、导航、全屏与异步曝光已实现；Mac/Windows 各 7/7 CTest 通过 |
-| 3.1 体验改进 | 已实现，Mac 自动化通过 | 完整原图/GPU、并行缩略图、子目录、最近预览、丢失提示、4K 界面；Windows 新包待验证 |
+| 3.1 体验改进 | 已实现，两端自动化通过，待实机 | 完整原图/GPU、并行缩略图、子目录、最近预览、丢失提示、4K 界面；Mac/Windows CTest 各 8/8 |
 | 4 管理与查重 | 待开始 | — |
 | 5 恢复与性能 | 未验收 | 进程隔离与收藏保护已有回归；完整性能/恢复流程尚未验收 |
 | 6 Windows 发行 | 待开始 | — |
@@ -90,12 +90,23 @@
 - Mac 原生 Cocoa GPU 像素测试通过：曝光/截断、透明边缘、纹理上传次数及尺寸失败处理；offscreen 自动化明确跳过 GPU，不替代真实显卡。
 - 8 张合成 256×128 EXR 首次缩略图，M1 单路约 1390 ms、4 路约 931 ms，实际并发峰值 1/4。仅用于验证调度生效，不代表 16K 或 Windows 性能。
 - 完整解码新增非零窗口、扫描线/分块边缘、透明、取消后重新请求回归；最近预览新增持久化/丢失保留/清空回归。
-- 检查 3840×2160、200% 的图库渲染截图；这属于布局检查，Windows 100/150/200% 交互和 RTX 驱动仍待用户验收。
+- 检查 3840×2160、100/150/200% 的图库渲染截图；这属于布局检查，Windows 100/150/200% 交互和 RTX 驱动仍待用户验收。
 - 修复整合发现的 full reader finished 空 future 重入问题，以及 Mac 临时目录规范化导致的子目录测试差异。
+
+### Windows 新包验证
+
+- [成功运行 36400261561 / 下载入口](https://github.com/RollingL/HDR_preview/actions/runs/36400261561)，源码提交 `59c180c9d128556818a7bb3821f35ba4c2bcfef1`。
+- CTest 8/8：core 10.83 s、catalog 1.80 s、gallery 11.89 s、preview_math 5.14 s、preview 7.18 s、full_decode 2.31 s、packaged_decode 0.22 s、gui_smoke 0.57 s。隔离 PATH 后便携包启动/解码自检通过。
+- 细项明确跳过：两项 Windows ACL 权限场景、offscreen GPU 像素检查。GPU 数值验证来自 Mac 原生窗口；RTX 5090 尚未实测。
+- Windows CI 的 8 张微型 EXR：单路 1786 ms、4 路 2286 ms，并发峰值 1/4；进程启动/调度会使小图或低核机器并行更慢，因此保留并发数选择，不承诺固定加速倍数。
+- 首轮 Windows 编译通过、图库测试失败；统一目录键的 Windows 大小写并补齐逐组 Qt 日志后，重跑全部通过。
+- ZIP 32,280,541 字节、97 条文件，完整性检查通过，含 Qt6OpenGL/Qt6OpenGLWidgets DLL 和 `UX_PERFORMANCE_REVISION.md`。
+- SHA-256：`baebc59f977e9e98510c90f795df9d50f758e130ea4e6a05a7e829a9193f439c`。
+- 本地副本：`build-windows-phase31/HDRShelf-windows-x64/HDRShelf-windows-x64.zip`。GitHub 页面底部 Artifacts 下载 `HDRShelf-windows-x64`，解开两层 ZIP 后启动。
 
 ## 下一步
 
-1. 构建 Phase 3.1 Windows 包，按 UX_PERFORMANCE_REVISION.md 验证 RTX 5090、64 核与 4K 显示。
+1. 用户下载 Phase 3.1 包，按 UX_PERFORMANCE_REVISION.md 验证 RTX 5090、64 核与 4K 显示。
 2. 后续进入 Phase 4 文件管理与完全重复识别。
 
 ## 已知限制/外部依赖
