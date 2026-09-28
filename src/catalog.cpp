@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QSaveFile>
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QUuid>
 #include <QDateTime>
 namespace hdr {
@@ -28,6 +29,13 @@ bool Catalog::open() {
             error_ = "收藏备份损坏，请先保留 favorites.json 并检查内容。"; return false;
         }
         favorites_ = doc.object();
+    }
+    QFile recent(directory_ + "/recent-previews.json");
+    if(recent.open(QIODevice::ReadOnly)) {
+        const auto doc=QJsonDocument::fromJson(recent.readAll());
+        for(const auto &value:doc.array()) if(value.isString()&&!value.toString().isEmpty()&&!recent_.contains(value.toString())) {
+            recent_<<value.toString();if(recent_.size()>=200)break;
+        }
     }
     db_ = QSqlDatabase::addDatabase("QSQLITE", connection_);
     db_.setDatabaseName(directory_ + "/catalog.sqlite");
@@ -165,4 +173,17 @@ bool Catalog::backupFavorites() {
 }
 void Catalog::removeFile(const QString &p) { QSqlQuery q(db_); q.prepare("DELETE FROM files WHERE path=?"); q.addBindValue(p); if(!q.exec()) emit failure(q.lastError().text()); emit changed(); }
 void Catalog::invalidateCache() { execute("UPDATE files SET status='pending',error='' WHERE status NOT IN ('offline','missing')"); emit changed(); }
+bool Catalog::saveRecent(const QStringList &paths) {
+    QSaveFile file(directory_+"/recent-previews.json");const auto data=QJsonDocument(QJsonArray::fromStringList(paths)).toJson();
+    if(!file.open(QIODevice::WriteOnly)||file.write(data)!=data.size()||!file.commit()) {emit failure("无法保存最近预览："+file.errorString());return false;}
+    recent_=paths;emit changed();return true;
+}
+void Catalog::recordPreview(const QString &path) {
+    if(path.isEmpty())return;
+    const auto normalized=normalizedPath(path);auto next=recent_;next.removeAll(normalized);next.prepend(normalized);
+    while(next.size()>200)next.removeLast();
+    if(next!=recent_)saveRecent(next);
+}
+void Catalog::clearRecent() {saveRecent({});}
+
 }

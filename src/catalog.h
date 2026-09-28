@@ -26,6 +26,9 @@ public:
     void removeFile(const QString &path);
     bool backupFavorites();
     void invalidateCache();
+    QStringList recentPaths() const { return recent_; }
+    void recordPreview(const QString &path);
+    void clearRecent();
 signals:
     void changed();
     void failure(const QString &message);
@@ -35,5 +38,7 @@ private:
     QSqlDatabase db_;
     QString directory_, error_, connection_;
     QJsonObject favorites_;
+    QStringList recent_;
+    bool saveRecent(const QStringList &paths);
 };
 }

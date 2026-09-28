@@ -4,13 +4,14 @@
 
 ## 当前阶段
 
-**Phase 1、Phase 2 已通过自动化及用户实机验收。用户确认 Phase 2 十项检查全部成功，Phase 3 预览已实现，Mac/Windows 各 7/7 自动化通过，测试包已生成，用户预览交互验收待反馈。**
+**Phase 1–3 已通过自动化及用户 Windows 11 实机验收。当前 Phase 3.1 八项反馈改进已实现，Mac CTest 8/8 通过，Windows 新包正在构建；新改动的目标机验收尚未执行。**
 
 | Phase | 状态 | 验收证据 |
 |---|---|---|
 | 1 环境与风险原型 | 通过 | 隔离依赖安装完成；Mac 构建、3 项 CTest 通过；Windows 构建、CTest、隔离环境打包自检通过；用户实机确认预览/曝光、拖拽复制且源文件保留、测试文件进入回收站 |
 | 2 索引与图库 | 通过 | 多目录图库、搜索筛选排序、收藏和扫描交互已实现；Mac/Windows CTest 各 5/5 通过 |
-| 3 预览 | 自动化通过，待实机反馈 | 缩放、平移、区域预览、导航、全屏与异步曝光已实现；Mac/Windows 各 7/7 CTest 通过 |
+| 3 预览 | 通过（历史版本） | 缩放、平移、区域预览、导航、全屏与异步曝光已实现；Mac/Windows 各 7/7 CTest 通过 |
+| 3.1 体验改进 | 已实现，Mac 自动化通过 | 完整原图/GPU、并行缩略图、子目录、最近预览、丢失提示、4K 界面；Windows 新包待验证 |
 | 4 管理与查重 | 待开始 | — |
 | 5 恢复与性能 | 未验收 | 进程隔离与收藏保护已有回归；完整性能/恢复流程尚未验收 |
 | 6 Windows 发行 | 待开始 | — |
@@ -80,11 +81,21 @@
 - Windows CTest 7/7：core 11.46 s、catalog 1.08 s、gallery 2.80 s、preview_math 0.48 s、preview 5.15 s、packaged_decode 0.20 s、gui_smoke 0.39 s；便携包隔离环境启动和解码自检通过。
 - 从该运行 Artifacts 下载 `HDRShelf-windows-x64`。内部 ZIP 31,772,923 字节、94 条文件，完整性检查通过，包含 Phase 3 验收指南。
 - ZIP SHA-256：`dfd42657ac2755561c4ee74ee602647f183ec71125d83fd54119f58a5887e35f`；本地副本：`build-windows-phase3/HDRShelf-windows-x64/HDRShelf-windows-x64.zip`。
-- 用户 Windows 11 预览交互验收仍待反馈，步骤见 `PHASE_3_ACCEPTANCE.md`。
+- 用户已确认 Windows 11 本阶段验收项全部成功，并提出八项改进，转入 Phase 3.1。
+
+## Phase 3.1 实现与验证
+
+- 八项改进与设计参考详见 `UX_PERFORMANCE_REVISION.md`，架构调整已同步 `PROJECT_CONTEXT.md`。
+- Mac Release CTest 8/8 通过：core 4.53 s、catalog 0.53 s、gallery 5.19 s、preview_math 0.58 s、preview 2.46 s、full_decode 2.31 s、packaged_decode 0.30 s、gui_smoke 0.54 s。
+- Mac 原生 Cocoa GPU 像素测试通过：曝光/截断、透明边缘、纹理上传次数及尺寸失败处理；offscreen 自动化明确跳过 GPU，不替代真实显卡。
+- 8 张合成 256×128 EXR 首次缩略图，M1 单路约 1390 ms、4 路约 931 ms，实际并发峰值 1/4。仅用于验证调度生效，不代表 16K 或 Windows 性能。
+- 完整解码新增非零窗口、扫描线/分块边缘、透明、取消后重新请求回归；最近预览新增持久化/丢失保留/清空回归。
+- 检查 3840×2160、200% 的图库渲染截图；这属于布局检查，Windows 100/150/200% 交互和 RTX 驱动仍待用户验收。
+- 修复整合发现的 full reader finished 空 future 重入问题，以及 Mac 临时目录规范化导致的子目录测试差异。
 
 ## 下一步
 
-1. 收集 Phase 3 预览实机反馈，修复实际图像与交互场景的问题。
+1. 构建 Phase 3.1 Windows 包，按 UX_PERFORMANCE_REVISION.md 验证 RTX 5090、64 核与 4K 显示。
 2. 后续进入 Phase 4 文件管理与完全重复识别。
 
 ## 已知限制/外部依赖

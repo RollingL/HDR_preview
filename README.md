@@ -2,7 +2,7 @@
 
 面向 Windows 11 x64 的离线 HDRI 预览与管理工具。C++20、Qt 6 Widgets、OpenImageIO、SQLite；Mac 用于开发与验证。
 
-> Phase 1 环境与风险原型已通过 Mac/Windows 自动化及用户 Windows 11 基础实机检查，Phase 2 索引与图库已实现，Mac/Windows 自动化各 5/5 通过，用户十项图库交互检查全部通过，Phase 3 预览已实现，Mac/Windows 自动化各 7/7 通过，等待预览实机反馈。请先读 [项目状态](docs/PROJECT_STATUS.md)，不能把源码存在视为功能验收通过。
+> Phase 1–3 已通过用户 Windows 11 实机验收。当前 Phase 3.1 实现八项反馈改进：完整原图/GPU 预览、并行缩略图、子目录导航、最近预览、丢失提示和 4K 界面。自动化与实机状态分别记录于 [项目状态](docs/PROJECT_STATUS.md)。
 
 ## 文档导航
 
@@ -38,9 +38,9 @@
 
 ## 当前功能
 
-添加多个素材目录、排除子目录、增量扫描和取消；缩略图网格与尺寸调节；名称/路径搜索，格式/目录/分辨率/收藏/状态筛选；名称/尺寸/大小/时间排序；多选收藏和详情；双击简易曝光预览。Phase 3 已加入缩放/平移、适应/100%/全屏、上一张/下一张、异步曝光、自动曝光与区域预览。重复清理在 Phase 4 实现。
+添加多个素材目录、排除子目录、增量扫描和取消；缩略图网格与尺寸调节；名称/路径搜索，格式/目录/分辨率/收藏/状态筛选；名称/尺寸/大小/时间排序；多选收藏和详情；双击简易曝光预览。Phase 3.1 使用完整原图，支持 GPU 曝光、缩放/平移、适应/100%/全屏和自动曝光；移除上一张/下一张与区域切换。支持 1–16 路缩略图、素材子目录、最近预览和明显的丢失提示。重复清理在 Phase 4 实现。
 
-[Phase 2 测试步骤](docs/PHASE_2_ACCEPTANCE.md)、[Phase 3 测试步骤与显示边界](docs/PHASE_3_ACCEPTANCE.md)。旧风险窗口可用 `HDRShelf --risk-probe` 打开。
+[Phase 3.1 改进与测试步骤](docs/UX_PERFORMANCE_REVISION.md)、[Phase 2 测试步骤](docs/PHASE_2_ACCEPTANCE.md)、[Phase 3 测试步骤与显示边界](docs/PHASE_3_ACCEPTANCE.md)。旧风险窗口可用 `HDRShelf --risk-probe` 打开。
 
 ## 数据与安全约定
 

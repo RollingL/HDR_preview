@@ -1,4 +1,5 @@
 #include "gallery.h"
+#include "theme.h"
 #include "catalog.h"
 #include "decode.h"
 #include "worker.h"
@@ -9,6 +10,8 @@
 #include <QListView>
 #include <QCheckBox>
 #include <QSlider>
+#include <QTreeWidget>
+#include <QPushButton>
 #include <QTemporaryDir>
 #include <QDir>
 #include <QFile>
@@ -47,6 +50,29 @@ private slots:
         entries[2].status="ready";entries[2].width=16384;model.setEntries(entries);
         proxy.setFilters("","","",4,false,1);QCOMPARE(proxy.rowCount(),1);
     }
+    void recentOrderingAndUnavailableThumbnails() {
+        QTemporaryDir tmp; DecodeService decoder(tmp.filePath("cache"));GalleryModel model(decoder);GalleryFilter proxy;
+        Entry a;a.path="/library/a.hdr";a.version="1";a.status="ready";
+        Entry b=a;b.path="/library/b.hdr";b.status="missing";
+        QImage cached(64,32,QImage::Format_RGB32);cached.fill(Qt::red);QVERIFY(cached.save(decoder.thumbnailPath(b)));
+        model.setEntries({a,b});proxy.setSourceModel(&model);proxy.setRecent({b.path,a.path},true);
+        QCOMPARE(proxy.index(0,0).data().toString(),"b.hdr");QVERIFY(!model.index(1,0).data(Qt::DecorationRole).isValid());
+        proxy.setRecent({a.path},true);QCOMPARE(proxy.rowCount(),1);
+    }
+    void subdirectoriesRecentAndMissingBanner() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());
+        const auto root=tmp.filePath("library"),child=root+"/outdoor/sunset";QVERIFY(QDir().mkpath(child));catalog.addRoot(root);
+        DecodeService decoder(tmp.filePath("cache"));auto a=add(catalog,decoder,root+"/a.hdr",4096);auto b=add(catalog,decoder,child+"/b.exr",8192);
+        catalog.recordPreview(b.path);catalog.setStatus(b.path,"missing","fixture missing");
+        GalleryWindow window(catalog,decoder);window.show();
+        auto *tree=window.findChild<QTreeWidget*>("directoryTree");auto *paths=window.findChild<QComboBox*>("rootFilter");
+        auto *recent=window.findChild<QPushButton*>("recentButton");auto *banner=window.findChild<QPushButton*>("missingBanner");auto *view=window.findChild<QListView*>("galleryView");
+        QVERIFY(tree&&paths&&recent&&banner&&view);QVERIFY(paths->findData(normalizedPath(child))>=0);QVERIFY(paths->findData(normalizedPath(root+"/outdoor"))>=0);
+        paths->setCurrentIndex(paths->findData(normalizedPath(child)));QCOMPARE(view->model()->rowCount(),1);
+        paths->setCurrentIndex(0);recent->click();QCOMPARE(view->model()->rowCount(),1);QCOMPARE(view->model()->index(0,0).data().toString(),"b.exr");
+        QVERIFY(banner->isVisible());banner->click();QCOMPARE(view->model()->rowCount(),1);QVERIFY(!recent->isChecked());
+        auto *pool=window.findChild<QComboBox*>("concurrencyCombo");QVERIFY(pool);QCOMPARE(pool->count(),5);QVERIFY(pool->findData(16)>=0);
+    }
     void tenThousandFilterLatency() {
         QTemporaryDir tmp;DecodeService decoder(tmp.filePath("cache"));GalleryModel model(decoder);GalleryFilter proxy;
         Entries entries;for(int i=0;i<10000;++i){Entry e;e.path=QString("/library/group%1/item_%2.exr").arg(i%10).arg(i);e.format="exr";e.width=4096;e.height=2048;e.size=i;e.status="ready";entries<<e;}
@@ -70,6 +96,18 @@ private slots:
         int ready=0,errors=0;for(const auto &e:catalog.entries()) {if(e.status=="ready"){++ready;QCOMPARE(e.width,4);QVERIFY(QFile::exists(decoder.thumbnailPath(e)));}else{++errors;QVERIFY(!e.error.isEmpty());}}
         QCOMPARE(ready,1);QCOMPARE(errors,1);
     }
+    void thumbnailPoolBenchmark(){
+        QTemporaryDir tmp;const auto root=tmp.filePath("pool");QVERIFY(QDir().mkpath(root));
+        for(int i=0;i<8;++i){const auto path=root+QString("/%1.exr").arg(i);auto out=OIIO::ImageOutput::create(path.toStdString());QVERIFY(out);OIIO::ImageSpec spec(256,128,3,OIIO::TypeDesc::HALF);QVERIFY(out->open(path.toStdString(),spec));QVector<float> pixels(256*128*3,.5f);QVERIFY(out->write_image(OIIO::TypeDesc::FLOAT,pixels.constData()));QVERIFY(out->close());}
+        for(int workers:{1,4}){
+            Catalog catalog(tmp.filePath(QString("data%1").arg(workers)));QVERIFY(catalog.open());catalog.addRoot(root);DecodeService decoder(tmp.filePath(QString("cache%1").arg(workers)));
+            GalleryWindow window(catalog,decoder);auto *combo=window.findChild<QComboBox*>("concurrencyCombo");QVERIFY(combo);combo->setCurrentIndex(combo->findData(workers));window.show();
+            int peak=0;QTimer sample;connect(&sample,&QTimer::timeout,&window,[&]{peak=std::max(peak,window.property("activeDecodeTasks").toInt());});sample.start(10);
+            QElapsedTimer timer;timer.start();auto done=[&]{auto entries=catalog.entries();return entries.size()==8&&std::all_of(entries.begin(),entries.end(),[](const Entry &e){return e.status=="ready";});};
+            QTRY_VERIFY_WITH_TIMEOUT(done(),30000);qInfo()<<"8 synthetic 256x128 EXR thumbnails workers"<<workers<<"elapsed ms"<<timer.elapsed()<<"peak active"<<peak;
+            if(workers==4)QVERIFY(peak>1);
+        }
+    }
     void searchAndStableRefresh() {
         QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());
         const auto root=tmp.filePath("素材 空格");QVERIFY(QDir().mkpath(root));catalog.addRoot(root);
@@ -86,6 +124,7 @@ private slots:
         search->setText("no-match");QTRY_COMPARE(view->model()->rowCount(),0);
         search->clear();QTRY_COMPARE(view->model()->rowCount(),3);
         QTRY_VERIFY(view->visualRect(view->model()->index(0,0)).height()>150);
+        if(qEnvironmentVariableIsSet("HDRSHELF_GALLERY_4K")){const double dpr=window.devicePixelRatioF();window.resize(qRound(3840/dpr),qRound(2160/dpr));QTest::qWait(150);}
         if(!qEnvironmentVariableIsEmpty("HDRSHELF_SCREENSHOT")) window.grab().save(qEnvironmentVariable("HDRSHELF_SCREENSHOT"));
         const auto selected=view->model()->index(0,0);
         view->selectionModel()->select(selected,QItemSelectionModel::ClearAndSelect);
@@ -100,7 +139,7 @@ int main(int argc,char **argv) {
     if(argc==4 && QString::fromLocal8Bit(argv[1])=="--decode") {
         QCoreApplication app(argc,argv);return runWorker(app.arguments()[2],app.arguments()[3]);
     }
-    QApplication app(argc,argv);app.setOrganizationName("HDRShelfTests");app.setApplicationName("GalleryTests");
+    configureGraphics();QApplication app(argc,argv);applyTheme(app);app.setOrganizationName("HDRShelfTests");app.setApplicationName("GalleryTests");
     QTemporaryDir settings;QSettings::setDefaultFormat(QSettings::IniFormat);QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,settings.path());
     GalleryTests tests;return QTest::qExec(&tests,argc,argv);
 }

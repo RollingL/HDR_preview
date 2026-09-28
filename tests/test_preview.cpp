@@ -1,5 +1,7 @@
 #include "preview.h"
 #include "worker.h"
+#include "theme.h"
+#include "gpu_view.h"
 #include <QtTest>
 #include <QApplication>
 #include <QTemporaryDir>
@@ -31,12 +33,37 @@ class PreviewTests final:public QObject {
     }
 private slots:
     void initTestCase(){qRegisterMetaType<DecodeResult>();}
-    void proxyRegionAndExposure(){
+    void gpuSingleTextureRendering(){
+        if(QApplication::platformName()=="offscreen"||QApplication::platformName()=="minimal")QSKIP("GPU pixel regression requires a native window system");
+        GpuImageView view;view.resize(400,200);QSignalSpy errors(&view,&GpuImageView::failed),frames(&view,&GpuImageView::presented);
+        auto image=std::make_shared<FloatImage>();image->width=64;image->height=32;image->pixels.resize(64*32*4);
+        for(qsizetype i=0;i<image->pixels.size();i+=4){image->pixels[i]=image->pixels[i+1]=image->pixels[i+2]=.5f;image->pixels[i+3]=1.f;}
+        view.setImage(image);view.show();QTRY_VERIFY_WITH_TIMEOUT(!frames.isEmpty()||!errors.isEmpty(),10000);QVERIFY2(errors.isEmpty(),errors.isEmpty()?"":qPrintable(errors[0][0].toString()));
+        const auto center=[&]{auto rendered=view.grabFramebuffer();return rendered.pixelColor(rendered.width()/2,rendered.height()/2).red();};
+        QTRY_VERIFY(center()>=155&&center()<=157);
+        view.setDisplay(2,true);QTRY_VERIFY(center()>=212&&center()<=214);
+        view.setDisplay(2,false);QTRY_COMPARE(center(),255);
+        view.setDisplay(0,true);for(qsizetype i=3;i<image->pixels.size();i+=4)image->pixels[i]=.5f;view.setImage(image);
+        QTRY_VERIFY((center()>=109&&center()<=113)||(center()>=125&&center()<=129));
+        const auto fullScale=view.zoomScale();view.one();QVERIFY(view.zoomScale()<fullScale);view.fit();QCOMPARE(view.zoomScale(),fullScale);
+        QCOMPARE(view.textureUploads(),quint64(2));const auto uploads=view.textureUploads();
+        const QPointF anchor(240,110);QWheelEvent wheel(anchor,QPointF(view.mapToGlobal(anchor.toPoint())),QPoint(),QPoint(0,120),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);QApplication::sendEvent(&view,&wheel);
+        QTest::mousePress(&view,Qt::LeftButton,Qt::NoModifier,QPoint(200,100));QMouseEvent move(QEvent::MouseMove,QPointF(220,110),QPointF(view.mapToGlobal(QPoint(220,110))),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);QApplication::sendEvent(&view,&move);QTest::mouseRelease(&view,Qt::LeftButton,Qt::NoModifier,QPoint(220,110));view.grabFramebuffer();QCOMPARE(view.textureUploads(),uploads);
+        // Transparent black neighboring an opaque bright pixel must not darken its color during interpolation.
+        auto edge=std::make_shared<FloatImage>();edge->width=2;edge->height=1;edge->pixels={.5f,.5f,.5f,1.f,0,0,0,0};view.setImage(edge);view.setDisplay(0,true);
+        const auto rendered=view.grabFramebuffer();const int red=rendered.pixelColor(rendered.width()/2,rendered.height()/2).red();QVERIFY2((red>=109&&red<=113)||(red>=125&&red<=129),qPrintable(QString("Transparent edge red: %1").arg(red)));
+        auto oversized=std::make_shared<FloatImage>();oversized->width=100000;oversized->height=1;view.setImage(oversized);
+        QTRY_VERIFY_WITH_TIMEOUT(!errors.isEmpty(),5000);QVERIFY(errors[0][0].toString().contains("纹理上限"));
+    }
+    void fullImageZoomAndExposure(){
         const auto e=fixture("large.exr");QVERIFY(!e.version.isEmpty());
         PreviewDialog dialog({e},0,temp.filePath("cache"));QSignalSpy shown(&dialog,&PreviewDialog::imageDisplayed);QSignalSpy errors(&dialog,&PreviewDialog::previewError);dialog.show();
         QTRY_VERIFY_WITH_TIMEOUT(!shown.isEmpty(),20000);QVERIFY(errors.isEmpty());
-        dialog.actualSize();QTRY_VERIFY_WITH_TIMEOUT(!dialog.displayedRegion().isEmpty()&&dialog.displayedRegion().width()<e.width,15000);
+        dialog.actualSize();QTRY_VERIFY_WITH_TIMEOUT(dialog.displayedRegion()==QRect(0,0,e.width,e.height),15000);
         QVERIFY(dialog.zoomScale()>0);
+        QVERIFY(!dialog.findChild<QPushButton*>("previewPrevious"));
+        QVERIFY(!dialog.findChild<QPushButton*>("previewNext"));
+        const int framesBefore=shown.size();
         auto *view=dialog.findChild<QGraphicsView*>("previewView");QVERIFY(view);
         const QPoint anchor=view->viewport()->rect().center()+QPoint(45,25);const auto before=view->mapToScene(anchor);
         QWheelEvent wheel(QPointF(anchor),QPointF(view->viewport()->mapToGlobal(anchor)),QPoint(),QPoint(0,120),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
@@ -48,7 +75,8 @@ private slots:
         QMouseEvent move(QEvent::MouseMove,QPointF(end),QPointF(view->viewport()->mapToGlobal(end)),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
         QApplication::sendEvent(view->viewport(),&move);QTest::mouseRelease(view->viewport(),Qt::LeftButton,Qt::NoModifier,end);
         QVERIFY(QLineF(sceneBefore,view->mapToScene(start)).length()>15);
-        dialog.fitImage();QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);
+        dialog.fitImage();QTest::qWait(300);QVERIFY(!dialog.renderBusy());
+        QCOMPARE(shown.size(),framesBefore);QCOMPARE(dialog.displayedRegion(),QRect(0,0,e.width,e.height));
         auto *ev=dialog.findChild<QDoubleSpinBox*>("previewExposure");auto *slider=dialog.findChild<QSlider*>("previewExposureSlider");auto *mapping=dialog.findChild<QComboBox*>("previewToneMapping");
         QVERIFY(ev&&slider&&mapping);
         QElapsedTimer feedback;feedback.start();
@@ -56,7 +84,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);QCOMPARE(slider->value(),200);
         const auto centerColor=[&]{const auto image=view->viewport()->grab().toImage();return image.pixelColor(image.width()/2,image.height()/2);};
         QTRY_VERIFY_WITH_TIMEOUT(centerColor().red()>=210&&centerColor().red()<=215,10000);
-        qInfo()<<"1536 proxy latest-exposure UI feedback ms:"<<feedback.elapsed();
+        qInfo()<<"Full original latest-exposure UI feedback ms:"<<feedback.elapsed();
         mapping->setCurrentIndex(1);QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);QTRY_COMPARE(centerColor().red(),255);
         auto *reset=dialog.findChild<QPushButton*>("previewReset");QVERIFY(reset);reset->click();
         QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);QCOMPARE(ev->value(),0.);QCOMPARE(mapping->currentIndex(),0);
@@ -66,7 +94,7 @@ private slots:
         reset->click();QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);
         if(!qEnvironmentVariableIsEmpty("HDRSHELF_PREVIEW_SCREENSHOT"))dialog.grab().save(qEnvironmentVariable("HDRSHELF_PREVIEW_SCREENSHOT"));
     }
-    void transparentRegionIsCompositedOnce(){
+    void transparentOriginalIsCompositedOnce(){
         const auto e=fixture("alpha.exr",2048,1024,.25f,.5f);
         PreviewDialog dialog({e},0,temp.filePath("cache"));QSignalSpy shown(&dialog,&PreviewDialog::imageDisplayed);dialog.show();
         QTRY_VERIFY_WITH_TIMEOUT(!shown.isEmpty(),20000);dialog.actualSize();
@@ -99,7 +127,7 @@ int main(int argc,char **argv){
         if(request["path"].toString().endsWith("slow-preview.exr"))QThread::msleep(1500);
         return runWorker(app.arguments()[2],app.arguments()[3]);
     }
-    QApplication app(argc,argv);app.setOrganizationName("HDRShelfTests");app.setApplicationName("PreviewTests");QTemporaryDir settings;QSettings::setDefaultFormat(QSettings::IniFormat);QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,settings.path());
+    configureGraphics();QApplication app(argc,argv);applyTheme(app);app.setOrganizationName("HDRShelfTests");app.setApplicationName("PreviewTests");QTemporaryDir settings;QSettings::setDefaultFormat(QSettings::IniFormat);QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,settings.path());
     PreviewTests tests;return QTest::qExec(&tests,argc,argv);
 }
 #include "test_preview.moc"

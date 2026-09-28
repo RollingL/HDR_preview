@@ -5,6 +5,8 @@
 #include <QTimer>
 #include <QTemporaryDir>
 #include <QQueue>
+#include <QFutureWatcher>
+#include <atomic>
 namespace hdr {
 class DecodeService : public QObject {
     Q_OBJECT
@@ -12,6 +14,7 @@ public:
     explicit DecodeService(const QString &cacheDirectory,QObject *parent=nullptr);
     ~DecodeService();
     quint64 request(const Entry &entry,bool preview=false,const QRect &region={});
+    quint64 requestFull(const Entry &entry);
     void cancelPreview();
     void cancelAll();
     QString thumbnailPath(const Entry &entry) const;
@@ -21,9 +24,13 @@ signals:
     void started(quint64 id);
     void ready(const hdr::DecodeResult &result);
 private:
-    struct Job { quint64 id=0; Entry entry; bool preview=false; QRect region; };
+    struct Job { quint64 id=0; Entry entry; bool preview=false; QRect region; bool full=false; };
     void startNext();
     void complete(int code,QProcess::ExitStatus status);
+    void deliver(DecodeResult result);
+    QFutureWatcher<DecodeResult> reader_;
+    std::shared_ptr<std::atomic_bool> readCanceled_;
+    bool reading_=false;
     QString cache_;
     QProcess process_;
     QTimer timeout_;

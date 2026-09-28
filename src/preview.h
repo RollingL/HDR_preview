@@ -3,7 +3,7 @@
 #include <QDialog>
 #include <memory>
 namespace hdr {
-// Owns a snapshot of the gallery order; all image coordinates are relative to the data window.
+// Displays one fully decoded original. Source coordinates are relative to its data window.
 class PreviewDialog : public QDialog {
     Q_OBJECT
 public:

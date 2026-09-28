@@ -24,6 +24,13 @@ class CatalogTests final : public QObject {
     }
 private slots:
     void initTestCase() { qRegisterMetaType<Entries>(); }
+    void recentPreviewsPersistAndRemainWhenFileMissing() {
+        QTemporaryDir tmp;QString first,second;
+        {Catalog c(tmp.filePath("data"));QVERIFY(c.open());first=file(tmp.filePath("first.hdr")).path;second=file(tmp.filePath("second.exr")).path;
+        c.recordPreview(first);c.recordPreview(second);c.recordPreview(first);QCOMPARE(c.recentPaths(),QStringList({first,second}));QVERIFY(QFile::remove(first));}
+        {Catalog c(tmp.filePath("data"));QVERIFY(c.open());QCOMPARE(c.recentPaths(),QStringList({first,second}));c.clearRecent();QVERIFY(c.recentPaths().isEmpty());}
+        {Catalog c(tmp.filePath("data"));QVERIFY(c.open());QVERIFY(c.recentPaths().isEmpty());}
+    }
     void incrementalState() {
         QTemporaryDir tmp; Catalog catalog(tmp.filePath("data")); QVERIFY(catalog.open());
         auto e=file(tmp.filePath("a.hdr")); catalog.upsert({e}); catalog.decoded(decoded(e)); catalog.setFavorites({e},true);

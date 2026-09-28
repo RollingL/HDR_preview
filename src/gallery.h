@@ -29,6 +29,7 @@ public:
     explicit GalleryFilter(QObject *parent=nullptr);
     void setFilters(const QString &text,const QString &format,const QString &root,int resolution,bool favorite,int status);
     void setSort(Sort field, Qt::SortOrder order);
+    void setRecent(const QStringList &paths, bool enabled);
 protected:
     bool filterAcceptsRow(int row,const QModelIndex &parent) const override;
     bool lessThan(const QModelIndex &a,const QModelIndex &b) const override;
@@ -37,6 +38,7 @@ private:
     int resolution_=0,status_=0;
     bool favorite_=false;
     Sort sort_=Name;
+    QStringList recent_; bool recentOnly_=false;
 };
 class GalleryWindow : public QMainWindow {
 public:

@@ -5,15 +5,20 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QSaveFile>
+#include <QtConcurrent>
 namespace hdr {
 DecodeService::DecodeService(const QString &cache,QObject *p):QObject(p),cache_(cache) {
+    connect(&reader_,&QFutureWatcher<DecodeResult>::finished,this,[this]{
+        if(!reading_ || !active_.id) return;
+        auto result=reader_.result(); reading_=false; deliver(std::move(result));
+    });
     QDir().mkpath(cache_); timeout_.setSingleShot(true); timeout_.setInterval(90000);
     connect(&process_,&QProcess::started,this,[this]{emit started(active_.id);});
     connect(&process_,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),this,&DecodeService::complete);
     connect(&process_,&QProcess::errorOccurred,this,[this](QProcess::ProcessError e){ if(e==QProcess::FailedToStart) complete(-1,QProcess::CrashExit); });
     connect(&timeout_,&QTimer::timeout,this,[this]{timedOut_=true;process_.kill();});
 }
-DecodeService::~DecodeService() { disconnect(&process_,nullptr,this,nullptr); cancelAll(); process_.waitForFinished(3000); }
+DecodeService::~DecodeService() { disconnect(&reader_,nullptr,this,nullptr); disconnect(&process_,nullptr,this,nullptr); cancelAll(); process_.waitForFinished(3000); reader_.waitForFinished(); }
 QString DecodeService::thumbnailPath(const Entry &e) const { return cache_+'/'+cacheKey(e.path,e.version)+".png"; }
 quint64 DecodeService::request(const Entry &e,bool preview,const QRect &region) {
     if(!preview) {
@@ -24,16 +29,22 @@ quint64 DecodeService::request(const Entry &e,bool preview,const QRect &region) 
     if(preview) queue_.prepend(j); else queue_.enqueue(j);
     QTimer::singleShot(0,this,&DecodeService::startNext); return j.id;
 }
+quint64 DecodeService::requestFull(const Entry &e) {
+    cancelPreview(); Job j{++serial_,e,true,{},true}; queue_.prepend(j);
+    QTimer::singleShot(0,this,&DecodeService::startNext); return j.id;
+}
 void DecodeService::cancelPreview() {
     for(int i=queue_.size()-1;i>=0;--i) if(queue_[i].preview) queue_.removeAt(i);
-    if(active_.id && active_.preview) { canceled_=true; process_.kill(); }
+    if(active_.id && active_.preview) { canceled_=true; if(readCanceled_) *readCanceled_=true; process_.kill(); }
 }
-void DecodeService::cancelAll() { queue_.clear(); if(active_.id){canceled_=true;process_.kill();} }
+void DecodeService::cancelAll() { queue_.clear(); if(active_.id){canceled_=true;if(readCanceled_) *readCanceled_=true;process_.kill();} }
 void DecodeService::startNext() {
     if(active_.id || queue_.isEmpty()) return;
     active_=queue_.dequeue(); canceled_=false; timedOut_=false;
+    readCanceled_=std::make_shared<std::atomic_bool>(false);
     temp_=std::make_unique<QTemporaryDir>();
     QJsonObject req{{"path",active_.entry.path},{"version",active_.entry.version},{"edge",active_.preview?1536:384}};
+    req["full"]=active_.full;
     if(!active_.region.isEmpty()) req["region"]=QJsonArray{active_.region.x(),active_.region.y(),active_.region.width(),active_.region.height()};
     QFile file(temp_->filePath("request.json"));
     if(!file.open(QIODevice::WriteOnly)) { complete(-1,QProcess::CrashExit); return; }
@@ -43,7 +54,7 @@ void DecodeService::startNext() {
     process_.start(); timeout_.start();
 }
 void DecodeService::complete(int code,QProcess::ExitStatus status) {
-    if(!active_.id) return;
+    if(!active_.id || reading_) return;
     timeout_.stop();
     DecodeResult r; r.id=active_.id; r.path=active_.entry.path; r.version=active_.entry.version; r.preview=active_.preview; r.cacheKey=cacheKey(r.path,r.version);
     if(!canceled_) {
@@ -55,6 +66,35 @@ void DecodeService::complete(int code,QProcess::ExitStatus status) {
             r.error=obj["error"].toString(); r.code=obj["code"].toString(); r.metadata=obj["metadata"].toObject();
             int w=obj["width"].toInt(),h=obj["height"].toInt();
             if(r.error.isEmpty()) {
+                if(active_.full) {
+                    const auto rawPath=f.fileName()+".float";
+                    const auto canceled=readCanceled_;
+                    auto area=obj["region"].toArray();
+                    const QRect region(area[0].toInt(),area[1].toInt(),area[2].toInt(),area[3].toInt());
+                    reading_=true;
+                    reader_.setFuture(QtConcurrent::run([r,w,h,rawPath,canceled,region]() mutable {
+                        try {
+                            QFile pixels(rawPath);
+                            const qint64 bytes=qint64(w)*h*16;
+                            if(w<=0 || h<=0 || w>16384 || h>16384 || qint64(w)*h>268435456LL || !pixels.open(QIODevice::ReadOnly) || pixels.size()!=bytes) {
+                                r.code="protocol"; r.error="完整原图数据不完整或超过尺寸限制"; return r;
+                            }
+                            if(*canceled) return r;
+                            r.image=std::make_shared<FloatImage>(); r.image->width=w; r.image->height=h; r.image->region=region;
+                            r.image->pixels.resize(qint64(w)*h*4);
+                            qint64 offset=0;
+                            while(offset<bytes && !*canceled) {
+                                const qint64 size=std::min(16LL*1024*1024,bytes-offset);
+                                const auto n=pixels.read(reinterpret_cast<char *>(r.image->pixels.data())+offset,size);
+                                if(n<=0) {r.code="io";r.error="读取完整原图临时数据失败";r.image.reset();return r;}
+                                offset+=n;
+                            }
+                            if(*canceled) r.image.reset();
+                        } catch(const std::bad_alloc &) {r.code="memory";r.error="内存不足，无法载入完整原图";r.image.reset();}
+                        return r;
+                    }));
+                    return;
+                }
                 QFile pixels(f.fileName()+".float");
                 if(w<=0||h<=0||w>2048||h>2048||!pixels.open(QIODevice::ReadOnly)||pixels.size()!=qint64(w)*h*16) {
                     r.code="protocol"; r.error="解码结果不完整";
@@ -73,10 +113,16 @@ void DecodeService::complete(int code,QProcess::ExitStatus status) {
                 }
             }
         }
+    }
+    deliver(std::move(r));
+}
+void DecodeService::deliver(DecodeResult r) {
+    if(!active_.id || active_.id!=r.id) return;
+    if(!canceled_) {
         if(fileVersion(r.path)!=r.version) { r.code="changed";r.error="文件已变化，请刷新";r.image.reset(); }
         emit ready(r);
     }
-    active_={}; temp_.reset(); QTimer::singleShot(0,this,&DecodeService::startNext);
+    active_={}; temp_.reset(); readCanceled_.reset(); QTimer::singleShot(0,this,&DecodeService::startNext);
 }
 void DecodeService::clearCache() { cancelAll(); for(const auto &f:QDir(cache_).entryInfoList({"*.png"},QDir::Files)) QFile::remove(f.absoluteFilePath()); }
 void DecodeService::trimCache(qint64 limit) {

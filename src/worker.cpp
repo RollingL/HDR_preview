@@ -12,6 +12,7 @@
 #include <QTemporaryDir>
 #include <QProcess>
 #include <QCoreApplication>
+#include <QThread>
 #include <cmath>
 #include <algorithm>
 #ifdef Q_OS_WIN
@@ -32,7 +33,7 @@ QJsonObject decode(const QJsonObject &req, const QString &output) {
     bool exr=magic.startsWith(QByteArray::fromHex("762f3101"));
     bool hdr=magic.startsWith("#?RADIANCE") || magic.startsWith("#?RGBE");
     if(!exr && !hdr) fail("corrupt","文件头不是受支持的 Radiance HDR 或 OpenEXR");
-    OIIO::attribute("threads",2);
+    OIIO::attribute("threads",std::clamp(QThread::idealThreadCount()/4,2,8));
     OIIO::ImageSpec config; config.attribute("oiio:UnassociatedAlpha",1);
     auto input=OIIO::ImageInput::open(path.toUtf8().toStdString(),&config);
     if(!input) fail("corrupt",QString::fromStdString(OIIO::geterror()));
@@ -65,37 +66,61 @@ QJsonObject decode(const QJsonObject &req, const QString &output) {
         {"x",spec.x},{"y",spec.y},{"fullX",spec.full_x},{"fullY",spec.full_y},{"fullWidth",spec.full_width},{"fullHeight",spec.full_height},
         {"format",exr?"exr":"hdr"}};
     QJsonArray names; for(const auto &n:spec.channelnames) names.append(QString::fromStdString(n)); meta["channelNames"]=names;
+    const bool full=req["full"].toBool(false);
+    if(full && (spec.width>16384 || spec.height>16384 || qint64(spec.width)*spec.height>268435456LL))
+        fail("memory","完整原图超过 16384 像素边长或 4 GiB 浮点数据限制");
     QRect region(0,0,spec.width,spec.height);
     auto area=req["region"].toArray();
-    if(area.size()==4) region=region.intersected(QRect(area[0].toInt(),area[1].toInt(),area[2].toInt(),area[3].toInt()));
+    if(!full && area.size()==4) region=region.intersected(QRect(area[0].toInt(),area[1].toInt(),area[2].toInt(),area[3].toInt()));
     if(region.isEmpty()) fail("unsupported","预览区域为空");
     int edge=std::clamp(req["edge"].toInt(384),64,2048);
-    double scale=std::min(1.,double(edge)/std::max(region.width(),region.height()));
+    double scale=full?1.:std::min(1.,double(edge)/std::max(region.width(),region.height()));
     int w=std::max(1,int(std::ceil(region.width()*scale))), h=std::max(1,int(std::ceil(region.height()*scale)));
     // Area binning preserves tiny, bright HDR light sources in reduced previews.
-    QVector<double> accum(qint64(w)*h*4,0.); QVector<quint32> counts(qint64(w)*h,0);
+    QVector<double> accum(full?0:qint64(w)*h*4,0.); QVector<quint32> counts(full?0:qint64(w)*h,0);
+    QSaveFile fullOutput(output+".float");
+    if(full && !fullOutput.open(QIODevice::WriteOnly)) fail("io","无法创建完整原图临时数据");
+    QVector<int> xBins(region.width());
+    for(int x=0;x<region.width();++x) xBins[x]=std::min(w-1,int(qint64(x)*w/region.width()));
     auto consume=[&](const float *pixels,int bx,int by,int bw,int bh) {
         int x0=std::max(bx,region.x()),x1=std::min(bx+bw,region.x()+region.width());
         int y0=std::max(by,region.y()),y1=std::min(by+bh,region.y()+region.height());
-        for(int y=y0;y<y1;++y) for(int x=x0;x<x1;++x) {
+        QVector<float> fullRow(full?qint64(x1-x0)*4:0);
+        for(int y=y0;y<y1;++y) {
+          const auto oy=std::min(h-1,int(qint64(y-region.y())*h/region.height()));
+          for(int x=x0;x<x1;++x) {
             auto p=pixels+(qint64(y-by)*bw+x-bx)*spec.nchannels;
             float rr=p[r],gg=p[g],bb=p[b],aa=a>=0?p[a]:1.f;
             auto clean=[](float v){return std::isfinite(v)?v:0.f;};
             rr=clean(rr); gg=clean(gg); bb=clean(bb); aa=std::clamp(clean(aa),0.f,1.f);
             if(associatedAlpha && aa>0) { rr/=aa; gg/=aa; bb/=aa; }
             if(convert) { auto t=transform.map(QRgbaFloat32::fromRgba(rr,gg,bb,aa)); rr=t.red(); gg=t.green(); bb=t.blue(); }
-            auto ox=std::min(w-1,int(qint64(x-region.x())*w/region.width()));
-            auto oy=std::min(h-1,int(qint64(y-region.y())*h/region.height()));
+            if(full) {
+                const auto i=qint64(x-x0)*4;
+                fullRow[i]=aa>0?clean(rr):0; fullRow[i+1]=aa>0?clean(gg):0; fullRow[i+2]=aa>0?clean(bb):0; fullRow[i+3]=aa;
+                continue;
+            }
+            auto ox=xBins[x-region.x()];
             auto i=qint64(oy)*w+ox;
             accum[i*4]+=rr*aa; accum[i*4+1]+=gg*aa; accum[i*4+2]+=bb*aa; accum[i*4+3]+=aa; ++counts[i];
+          }
+          if(full) {
+              const qint64 bytes=qint64(fullRow.size())*sizeof(float);
+              if(!fullOutput.seek((qint64(y)*w+x0)*16) || fullOutput.write(reinterpret_cast<const char *>(fullRow.constData()),bytes)!=bytes)
+                  fail("io","无法写入完整原图临时数据，请检查可用磁盘空间");
+          }
         }
     };
     if(spec.tile_width>0) {
         int tw=spec.tile_width,th=spec.tile_height;
         if(th<=0 || qint64(tw)*th*spec.nchannels*4>128LL*1024*1024) fail("memory","单个图像块超过 128 MB 限制");
+        // Batch adjacent tiles so OpenEXR can decompress them in parallel and full
+        // previews write contiguous rows instead of one small write per tile.
+        const qint64 tileBytes=qint64(tw)*th*spec.nchannels*4;
+        const int groupWidth=int(std::min<qint64>(spec.width/tw+1,std::max<qint64>(1,(16LL*1024*1024)/tileBytes)))*tw;
         for(int y=(region.y()/th)*th;y<region.y()+region.height();y+=th) {
-            for(int x=(region.x()/tw)*tw;x<region.x()+region.width();x+=tw) {
-                int bw=std::min(tw,spec.width-x),bh=std::min(th,spec.height-y);
+            for(int x=(region.x()/tw)*tw;x<region.x()+region.width();x+=groupWidth) {
+                int bw=std::min(groupWidth,spec.width-x),bh=std::min(th,spec.height-y);
                 QVector<float> pixels(qint64(bw)*bh*spec.nchannels);
                 if(!input->read_tiles(0,0,spec.x+x,spec.x+x+bw,spec.y+y,spec.y+y+bh,spec.z,spec.z+1,0,spec.nchannels,OIIO::TypeDesc::FLOAT,pixels.data()))
                     fail("corrupt",QString::fromStdString(input->geterror()));
@@ -113,6 +138,11 @@ QJsonObject decode(const QJsonObject &req, const QString &output) {
         }
     }
     input->close();
+    if(full) {
+        if(fileVersion(path)!=req["version"].toString()) fail("changed","解码期间文件发生变化");
+        if(!fullOutput.commit()) fail("io","无法保存完整原图临时数据");
+        return {{"metadata",meta},{"width",w},{"height",h},{"region",QJsonArray{0,0,w,h}}};
+    }
     QVector<float> result(qint64(w)*h*4);
     for(qint64 i=0;i<qint64(w)*h;++i) {
         double alpha=accum[i*4+3];
@@ -126,26 +156,32 @@ QJsonObject decode(const QJsonObject &req, const QString &output) {
     return {{"metadata",meta},{"width",w},{"height",h},{"region",QJsonArray{region.x(),region.y(),region.width(),region.height()}}};
 }
 }
-int runWorker(const QString &request,const QString &response) {
+namespace {
+void applyMemoryLimit(bool full) {
 #ifdef Q_OS_WIN
     HANDLE job=CreateJobObjectW(nullptr,nullptr);
     if(job) {
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
         info.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_PROCESS_MEMORY;
-        info.ProcessMemoryLimit=2ULL*1024*1024*1024;
+        info.ProcessMemoryLimit=(full?8ULL:2ULL)*1024*1024*1024;
         if(!SetInformationJobObject(job,JobObjectExtendedLimitInformation,&info,sizeof(info)) || !AssignProcessToJobObject(job,GetCurrentProcess())) {
             CloseHandle(job); job=nullptr;
         }
     }
 #else
     // Limits apply only to this disposable decoder, never the GUI process.
-    struct rlimit limit{2ULL*1024*1024*1024,2ULL*1024*1024*1024};
+    const rlim_t budget=(full?4ULL:2ULL)*1024*1024*1024;
+    struct rlimit limit{budget,budget};
     setrlimit(RLIMIT_DATA,&limit);
 #endif
+}
+}
+int runWorker(const QString &request,const QString &response) {
     QJsonObject result;
     try {
         QFile f(request); if(!f.open(QIODevice::ReadOnly)) fail("io","无法读取解码请求");
         auto req=QJsonDocument::fromJson(f.readAll()).object();
+        applyMemoryLimit(req["full"].toBool(false));
         result=decode(req,response);
     } catch(const DecodeError &e) { result={{"code",e.code},{"error",e.message}}; }
       catch(const std::bad_alloc &) { result={{"code","memory"},{"error","图像超过解码内存限制"}}; }

@@ -2,6 +2,7 @@
 #include "decode.h"
 #include "catalog.h"
 #include "gallery.h"
+#include "theme.h"
 #include <QApplication>
 #include <QCoreApplication>
 #include <QMainWindow>
@@ -45,8 +46,10 @@ int main(int argc,char **argv) {
         QCoreApplication app(argc,argv);
         return hdr::runWorker(app.arguments()[2],app.arguments()[3]);
     }
+    hdr::configureGraphics();
     QApplication app(argc,argv);
-    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.3.0");
+    hdr::applyTheme(app);
+    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.3.1");
     qRegisterMetaType<hdr::Entries>(); qRegisterMetaType<hdr::DecodeResult>();
     QTemporaryDir smokeDir;
     const bool smoke=app.arguments().contains("--smoke-test");
