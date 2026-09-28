@@ -23,6 +23,7 @@ Copy-Item "$crt/*.dll" $stage -Force
 Copy-Item docs/PROTOTYPE_README.md (Join-Path $stage 'README.md') -Force
 Copy-Item docs/WINDOWS_ACCEPTANCE.md $stage -Force
 Copy-Item docs/PHASE_2_ACCEPTANCE.md $stage -Force
+Copy-Item docs/PHASE_3_ACCEPTANCE.md $stage -Force
 Copy-Item docs/THIRD_PARTY.md $stage -Force
 $revision = git rev-parse HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Cannot identify packaged Git revision' }
@@ -30,7 +31,7 @@ $qtVersion = & "$QtPrefix/bin/qmake.exe" -query QT_VERSION
 if ($LASTEXITCODE -ne 0) { throw 'Cannot identify packaged Qt version' }
 $manifest = Get-Content vcpkg.json -Raw | ConvertFrom-Json
 @"
-HDRShelf Windows x64 Phase 2 gallery test build
+HDRShelf Windows x64 Phase 3 preview test build
 Git revision: $revision
 Qt version: $qtVersion
 vcpkg baseline: $($manifest.'builtin-baseline')

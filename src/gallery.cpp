@@ -1,5 +1,6 @@
 #include "gallery.h"
 #include "scan.h"
+#include "preview.h"
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -133,21 +134,6 @@ public:
     }
 };
 
-// Phase 2 reuses the bounded Phase 1 preview. Zoom, ROI and fast exposure rendering belong to Phase 3.
-static void openPreview(const Entry &entry,const QString &cache,QWidget *parent) {
-    auto *dialog=new QDialog(parent);dialog->setAttribute(Qt::WA_DeleteOnClose);dialog->setWindowModality(Qt::WindowModal);dialog->setWindowTitle(QFileInfo(entry.path).fileName()+" · 预览");dialog->resize(1000,680);
-    auto *layout=new QVBoxLayout(dialog);auto *info=new QLabel("正在读取浮点预览…",dialog);info->setWordWrap(true);layout->addWidget(info);
-    auto *scroll=new QScrollArea(dialog);auto *image=new QLabel("正在解码",scroll);image->setAlignment(Qt::AlignCenter);scroll->setWidget(image);scroll->setWidgetResizable(true);layout->addWidget(scroll,1);
-    auto *exposure=new QSlider(Qt::Horizontal,dialog);exposure->setRange(-100,100);layout->addWidget(exposure);
-    auto *value=new QLabel("曝光 0.0 EV",dialog);layout->addWidget(value);
-    auto *decoder=new DecodeService(cache,dialog);auto current=std::make_shared<std::shared_ptr<FloatImage>>();
-    auto render=[current,image,exposure,value] {value->setText(QString("曝光 %1 EV").arg(exposure->value()/10.0,0,'f',1));if(*current) image->setPixmap(QPixmap::fromImage(toneMap(**current,exposure->value()/10.0,true)));};
-    auto *debounce=new QTimer(dialog);debounce->setSingleShot(true);debounce->setInterval(70);QObject::connect(debounce,&QTimer::timeout,dialog,render);
-    QObject::connect(exposure,&QSlider::valueChanged,dialog,[debounce]{debounce->start();});
-    QObject::connect(decoder,&DecodeService::ready,dialog,[current,info,image,render,entry](const DecodeResult &r){if(r.path!=entry.path||r.version!=entry.version)return;if(!r.error.isEmpty()){info->setText(r.error);image->setText("预览失败");return;}*current=r.image;info->setText(r.metadata["color"].toString()+"\n"+entry.path);render();});
-    decoder->request(entry,true);dialog->show();
-}
-
 struct GalleryWindow::State {
     GalleryWindow *window; Catalog &catalog; DecodeService &decoder; ScanService scanner;
     GalleryModel model; GalleryFilter filter;
@@ -224,7 +210,7 @@ GalleryWindow::GalleryWindow(Catalog &catalog,DecodeService &decoder,QWidget *pa
     auto sortingChanged=[&s]{s.filter.setSort(static_cast<GalleryFilter::Sort>(s.sort->currentIndex()),s.order->currentIndex()?Qt::DescendingOrder:Qt::AscendingOrder);s.tick.start();};connect(s.sort,&QComboBox::currentIndexChanged,this,sortingChanged);connect(s.order,&QComboBox::currentIndexChanged,this,sortingChanged);sortingChanged();
     connect(size,&QSlider::valueChanged,this,[&s](int value){s.view->setGridSize(QSize(value,value*2/3+70));s.view->setIconSize(QSize(value-14,value*2/3));QSettings().setValue("gallery/thumbnailSize",value);s.tick.start();});size->setValue(QSettings().value("gallery/thumbnailSize",208).toInt());s.view->setGridSize(QSize(size->value(),size->value()*2/3+70));s.view->setIconSize(QSize(size->value()-14,size->value()*2/3));
     connect(s.directoryList,&QListWidget::currentRowChanged,this,[&s](int row){if(row>=0)s.root->setCurrentIndex(row);});connect(s.root,&QComboBox::currentIndexChanged,this,[&s](int row){QSignalBlocker blocker(s.directoryList);s.directoryList->setCurrentRow(row);});
-    connect(s.view->selectionModel(),&QItemSelectionModel::selectionChanged,this,[&s]{s.showDetails();});connect(s.view,&QListView::doubleClicked,this,[this,&s](const QModelIndex &i){openPreview(s.model.entry(s.filter.mapToSource(i).row()),s.catalog.directory()+"/cache",this);});
+    connect(s.view->selectionModel(),&QItemSelectionModel::selectionChanged,this,[&s]{s.showDetails();});connect(s.view,&QListView::doubleClicked,this,[this,&s](const QModelIndex &i){Entries ordered;for(int row=0;row<s.filter.rowCount();++row)ordered<<s.model.entry(s.filter.mapToSource(s.filter.index(row,0)).row());auto *preview=new PreviewDialog(std::move(ordered),i.row(),s.catalog.directory()+"/thumbnails",this);preview->setAttribute(Qt::WA_DeleteOnClose);preview->show();});
     connect(favorite,&QPushButton::clicked,this,[&s]{s.catalog.setFavorites(s.selected(),true);});connect(unfavorite,&QPushButton::clicked,this,[&s]{s.catalog.setFavorites(s.selected(),false);});
     connect(retry,&QPushButton::clicked,this,[&s]{for(const auto &e:s.selected()){s.attempted.remove(cacheKey(e.path,e.version));s.catalog.setStatus(e.path,"pending",{});}s.tick.start();});
     connect(s.refresh,&QPushButton::clicked,this,[&s]{s.scan();});connect(s.cancel,&QPushButton::clicked,this,[&s]{s.scanner.cancel();});

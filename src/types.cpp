@@ -66,11 +66,13 @@ QString cacheKey(const QString &path, const QString &version) {
     return QString::fromLatin1(QCryptographicHash::hash((path + '\n' + version + "\ndecode-v1:reinhard:srgb").toUtf8(), QCryptographicHash::Sha256).toHex());
 }
 static float clean(float v) { return std::isfinite(v) ? std::max(0.f, v) : 0.f; }
-QImage toneMap(const FloatImage &src, double ev, bool reinhard) {
+QImage toneMap(const FloatImage &src, double ev, bool reinhard, const Cancel &cancel) {
     if (src.width <= 0 || src.height <= 0 || src.pixels.size() != qint64(src.width) * src.height * 4) return {};
     QImage out(src.width, src.height, QImage::Format_RGBA8888);
+    if(out.isNull()) return {};
     const float gain = float(std::exp2(std::clamp(ev, -10., 10.)));
     for (int y = 0; y < src.height; ++y) {
+        if(cancel && cancel->load(std::memory_order_relaxed)) return {};
         auto dst = out.scanLine(y);
         const float *p = src.pixels.constData() + qint64(y) * src.width * 4;
         for (int x = 0; x < src.width; ++x, p += 4, dst += 4) {

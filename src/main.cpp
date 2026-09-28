@@ -46,7 +46,7 @@ int main(int argc,char **argv) {
         return hdr::runWorker(app.arguments()[2],app.arguments()[3]);
     }
     QApplication app(argc,argv);
-    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.2.0");
+    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.3.0");
     qRegisterMetaType<hdr::Entries>(); qRegisterMetaType<hdr::DecodeResult>();
     QTemporaryDir smokeDir;
     const bool smoke=app.arguments().contains("--smoke-test");

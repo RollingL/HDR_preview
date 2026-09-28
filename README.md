@@ -2,7 +2,7 @@
 
 面向 Windows 11 x64 的离线 HDRI 预览与管理工具。C++20、Qt 6 Widgets、OpenImageIO、SQLite；Mac 用于开发与验证。
 
-> Phase 1 环境与风险原型已通过 Mac/Windows 自动化及用户 Windows 11 基础实机检查，Phase 2 索引与图库已实现，Mac/Windows 自动化各 5/5 通过，用户十项图库交互检查全部通过，正在实施 Phase 3 完整预览。请先读 [项目状态](docs/PROJECT_STATUS.md)，不能把源码存在视为功能验收通过。
+> Phase 1 环境与风险原型已通过 Mac/Windows 自动化及用户 Windows 11 基础实机检查，Phase 2 索引与图库已实现，Mac/Windows 自动化各 5/5 通过，用户十项图库交互检查全部通过，Phase 3 预览已实现并通过 Mac 自动化，Windows 包验证中。请先读 [项目状态](docs/PROJECT_STATUS.md)，不能把源码存在视为功能验收通过。
 
 ## 文档导航
 
@@ -38,9 +38,9 @@
 
 ## Phase 2 当前功能
 
-添加多个素材目录、排除子目录、增量扫描和取消；缩略图网格与尺寸调节；名称/路径搜索，格式/目录/分辨率/收藏/状态筛选；名称/尺寸/大小/时间排序；多选收藏和详情；双击简易曝光预览。完整预览交互及重复清理在后续阶段实现。
+添加多个素材目录、排除子目录、增量扫描和取消；缩略图网格与尺寸调节；名称/路径搜索，格式/目录/分辨率/收藏/状态筛选；名称/尺寸/大小/时间排序；多选收藏和详情；双击简易曝光预览。Phase 3 已加入缩放/平移、适应/100%/全屏、上一张/下一张、异步曝光、自动曝光与区域预览。重复清理在 Phase 4 实现。
 
-[Phase 2 测试步骤](docs/PHASE_2_ACCEPTANCE.md)。旧风险窗口可用 `HDRShelf --risk-probe` 打开。
+[Phase 2 测试步骤](docs/PHASE_2_ACCEPTANCE.md)、[Phase 3 测试步骤与显示边界](docs/PHASE_3_ACCEPTANCE.md)。旧风险窗口可用 `HDRShelf --risk-probe` 打开。
 
 ## 数据与安全约定
 
