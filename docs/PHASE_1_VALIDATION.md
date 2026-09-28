@@ -1,6 +1,6 @@
 # Phase 1 验证记录
 
-日期：2026-09-28。以下为本机已执行的检查，不是 Windows 11 产品验收。
+日期：2026-09-28。以下为 Mac 和 Windows CI 已执行的检查；Windows 11 实机验收另行记录。
 
 ## 环境
 
@@ -61,7 +61,11 @@
 
 - 第一轮下载失败：aqt 3.3.0 不支持 Qt 6.11 官方按编译器拆分的目录。
 - 第二轮：切换官方二进制下载；PowerShell 将 `.sha1` 响应识别为字节，已修复为下载后按文本读取。
-- 后续 CI 结果以 `PROJECT_STATUS.md` 和 GitHub Actions 对应提交为准。
+- 修复官方 Qt 包安装根目录判断，以及便携包遗漏 offscreen 插件导致的自动启动检查超时。
+- 最终提交 `20ab175` 的 [运行 36381007020](https://github.com/RollingL/HDR_preview/actions/runs/36381007020) 全部通过：构建、CTest、便携包隔离 PATH 启动/解码自检、ZIP 上传。
+- Windows CTest 3/3 通过：core 11.29 秒，packaged_decode 0.21 秒，gui_smoke 0.40 秒；部署后两个自检入口均退出 0。
+- 下载 ZIP 后检查 92 条文件，31,685,945 字节，ZIP 完整性通过；SHA-256 见 `PROJECT_STATUS.md`。
+- 便携包动态部署 Qt/OpenImageIO 依赖和 app-local MSVC CRT，包含版本信息与第三方许可。
 
 Windows CI 使用 Windows Server 2022/MSVC x64。即使通过，也不能替代 Windows 11 实机的拖放、回收站、高 DPI、干净系统验证。检查表见 `WINDOWS_ACCEPTANCE.md`。
 

@@ -4,11 +4,11 @@
 
 ## 当前阶段
 
-**Phase 1 — 进行中。环境已经安装，工程与风险测试正在实现，Mac 构建与测试通过，Windows CI 编译验证中。**
+**Phase 1 — 自动化验证通过，等待 Windows 11 实机验收。Mac 与 Windows 构建、测试通过，Windows 便携原型已生成。**
 
 | Phase | 状态 | 验收证据 |
 |---|---|---|
-| 1 环境与风险原型 | 进行中 | 隔离依赖安装完成；Mac 构建、3 项 CTest 通过；Windows Qt/vcpkg 准备通过，构建测试进行中 |
+| 1 环境与风险原型 | 进行中 | 隔离依赖安装完成；Mac 构建、3 项 CTest 通过；Windows 构建、CTest、隔离环境打包自检通过；拖放/回收站实机待验收 |
 | 2 索引与图库 | 未验收 | 索引/扫描基础服务已通过 Mac 测试；图库界面尚未实现 |
 | 3 预览 | 未验收 | 风险原型可解码并调曝光；完整预览交互尚未实现 |
 | 4 管理与查重 | 待开始 | — |
@@ -24,7 +24,7 @@
 
 ## 当前验证
 
-- 新增 `HDRShelf --self-test`：生成临时 HDR/EXR，经自身独立解码子进程读取并核验像素；Mac 通过。便携包将隔离开发环境路径再执行该自检。
+- 新增 `HDRShelf --self-test`：生成临时 HDR/EXR，经自身独立解码子进程读取并核验像素；Mac 通过。便携包已隔离开发环境路径执行该自检并通过。
 
 - Mac Release 编译通过；CTest 3/3 通过（核心测试含 19 个功能用例/数据行，另有 init/cleanup）。
 - 已验证：HDR、half/float EXR、扫描线/分块、非零窗口/区域、损坏文件隔离、16K 图、索引持久化/变更失效、目录重叠与排除。
@@ -36,12 +36,22 @@
 
 - 并行审查发现并修复：不可读收藏备份的保护、EXR 预乘 alpha 显示、缓存写失败的结构化错误；补充渐变区域像素和运行中取消回归。Mac 测试通过，Windows ACL 用例仍未覆盖。
 
+## Windows 原型交付
+
+- 验证提交：`20ab175fa0cdadd43e55934e14689891d5648ec9`。
+- Windows CTest 3/3 通过：core 11.29 秒，packaged_decode 0.21 秒，gui_smoke 0.40 秒。
+- ZIP：31,685,945 字节，92 条文件，完整性检查通过；本机副本位于被忽略的 `build-windows-artifact/HDRShelf-windows-x64.zip`。
+- ZIP SHA-256：`0b4a4327e3cb141045bb84f44e3565c762bf7550c64aaab301dae5f26bfe0a6f`。
+- [成功的 Windows 构建与下载入口](https://github.com/RollingL/HDR_preview/actions/runs/36381007020)：构建、CTest、打包、产物上传均通过。
+- 登录 RollingL 的 GitHub，在页面底部 Artifacts 下载 `HDRShelf-windows-x64`，解开产物压缩包及内部便携 ZIP，运行 `HDRShelf.exe`。
+- 便携包包含运行 DLL、Qt 插件、第三方说明、测试指南和 `BUILD_INFO.txt`。隔离开发环境 PATH 后，窗口冒烟和 HDR/EXR 子进程解码自检通过。
+- 原型提供打开图片、曝光滑块，以及专门生成临时文本的拖拽复制/回收站测试区。图库和完整管理交互尚未交付。
+
 ## 下一步
 
-1. 收尾 Windows x64 构建、CTest 与隔离开发环境的便携包启动检查。
-2. 将最新修复推送 GitHub，记录对应提交与 CI 结果，下载原型 ZIP。
-3. 按 `WINDOWS_ACCEPTANCE.md` 完成 Windows 11 实机风险检查。
-4. Phase 1 检查通过后，进入 Phase 2 图库界面及索引交互。
+1. 用户在 Windows 11 上按 `WINDOWS_ACCEPTANCE.md` 测试启动、HDR/EXR、临时文本复制拖放和回收站，反馈系统版本及结果。
+2. 修复实机检查发现的问题，记录 Phase 1 验收结论。
+3. Phase 1 检查通过后，进入 Phase 2 图库界面及索引交互。
 
 ## 已知限制/外部依赖
 

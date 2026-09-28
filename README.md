@@ -2,7 +2,7 @@
 
 面向 Windows 11 x64 的离线 HDRI 预览与管理工具。C++20、Qt 6 Widgets、OpenImageIO、SQLite；Mac 用于开发与验证。
 
-> 当前处于 Phase 1 环境与风险原型，Mac 已可构建运行并通过自动测试。请先读 [项目状态](docs/PROJECT_STATUS.md)，不能把源码存在视为功能验收通过。
+> 当前处于 Phase 1 环境与风险原型，Mac 与 Windows 自动构建、测试和 Windows 便携包自检已通过，等待 Windows 11 实机验收。请先读 [项目状态](docs/PROJECT_STATUS.md)，不能把源码存在视为功能验收通过。
 
 ## 文档导航
 
@@ -31,6 +31,8 @@
 正式目标：Windows 11 x64，MSVC 2022、CMake、Ninja、Qt 6.11.2。OpenImageIO 使用 vcpkg manifest 固定基线。自动化流程见 `.github/workflows/windows.yml`；构建与打包脚本在 `scripts/`。
 
 私有仓库：[RollingL/HDR_preview](https://github.com/RollingL/HDR_preview)。
+
+[下载 Phase 1 原型](https://github.com/RollingL/HDR_preview/actions/runs/36381007020)：登录后在 Artifacts 下载 `HDRShelf-windows-x64`，解压后运行 `HDRShelf.exe`。测试步骤见 [Windows 验收](docs/WINDOWS_ACCEPTANCE.md)。当前仅提供图片/曝光风险预览及临时文本拖放、回收站测试区。
 
 实机验收必须涵盖资源管理器复制拖放、回收站、长路径、高 DPI、干净系统运行。未完成这些测试之前不宣称可发布。
 
