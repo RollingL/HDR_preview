@@ -11,6 +11,8 @@ Copy-Item "$BuildDirectory/HDRShelf.exe" $stage -Force
 Copy-Item "$BuildDirectory/vcpkg_installed/x64-windows/bin/*.dll" $stage -Force
 & "$QtPrefix/bin/windeployqt.exe" --release --no-compiler-runtime --no-translations --dir $stage "$stage/HDRShelf.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Qt deployment failed' }
+# windeployqt selects qwindows only; packaged automated checks also need offscreen.
+Copy-Item "$QtPrefix/plugins/platforms/qoffscreen.dll" (Join-Path $stage 'platforms') -Force
 # Use the official redistributable DLL directory, never runtime DLLs from System32.
 # App-local CRT deployment keeps this ZIP usable without an administrator installer.
 $crt = Join-Path $env:VCToolsRedistDir 'x64/Microsoft.VC143.CRT'
