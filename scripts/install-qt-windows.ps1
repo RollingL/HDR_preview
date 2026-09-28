@@ -11,12 +11,13 @@ foreach ($archive in ($package.DownloadableArchives -split ', ')) {
   $url = "$base/$($package.Name)/$($package.Version)$archive"
   $file = Join-Path $Destination $archive
   Invoke-WebRequest $url -OutFile $file
-  $expected = ((Invoke-WebRequest "$url.sha1").Content).Trim().ToLower()
+  Invoke-WebRequest "$url.sha1" -OutFile "$file.sha1"
+  $expected = (Get-Content "$file.sha1" -Raw).Trim().ToLower()
   $actual = (Get-FileHash $file -Algorithm SHA1).Hash.ToLower()
   if ($actual -ne $expected) { throw "Checksum mismatch: $archive" }
   & 7z x -y "-o$Destination" $file | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "Extraction failed: $archive" }
-  Remove-Item $file
+  Remove-Item $file, "$file.sha1"
 }
 $prefix = Join-Path $Destination '6.11.2/msvc2022_64'
 if (!(Test-Path "$prefix/bin/qmake.exe")) { throw 'Qt install layout does not match expected prefix' }

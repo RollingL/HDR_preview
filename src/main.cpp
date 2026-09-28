@@ -19,7 +19,7 @@
 int main(int argc,char **argv) {
     if(argc==4 && QString::fromLocal8Bit(argv[1])=="--decode") {
         QCoreApplication app(argc,argv);
-        return hdr::runWorker(QString::fromLocal8Bit(argv[2]),QString::fromLocal8Bit(argv[3]));
+        return hdr::runWorker(app.arguments()[2],app.arguments()[3]);
     }
     QApplication app(argc,argv);
     app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.1.0");

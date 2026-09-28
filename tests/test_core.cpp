@@ -70,6 +70,20 @@ private slots:
         QCOMPARE(qvariant_cast<DecodeResult>(results[0][0]).code,QString("corrupt"));
         QVERIFY(qvariant_cast<DecodeResult>(results[1][0]).error.isEmpty());QVERIFY(QFile::exists(decoder.thumbnailPath(b)));
     }
+    void workerCrashRecovery(){
+        auto crash=sample("crash-fixture.exr"),good=sample("recovery.exr");
+        DecodeService decoder(temp.filePath("recovery-cache"));QSignalSpy results(&decoder,&DecodeService::ready);
+        Entry a;a.path=crash;a.version=fileVersion(crash);Entry b;b.path=good;b.version=fileVersion(good);
+        decoder.request(a);decoder.request(b);QTRY_COMPARE_WITH_TIMEOUT(results.size(),2,15000);
+        QCOMPARE(qvariant_cast<DecodeResult>(results[0][0]).code,QString("decoder_crash"));
+        QVERIFY(qvariant_cast<DecodeResult>(results[1][0]).error.isEmpty());
+    }
+    void canceledDecodeDropsResult(){
+        auto path=sample("cancel.exr");DecodeService decoder(temp.filePath("cancel-cache"));QSignalSpy results(&decoder,&DecodeService::ready);
+        Entry e;e.path=path;e.version=fileVersion(path);decoder.request(e,true);decoder.cancelAll();
+        QTest::qWait(100);QCOMPARE(results.size(),0);
+        decoder.request(e);QTRY_COMPARE_WITH_TIMEOUT(results.size(),1,15000);QVERIFY(!qvariant_cast<DecodeResult>(results[0][0]).preview);
+    }
     void catalogPersistenceAndChange(){
         auto dir=temp.filePath("catalog");auto path=sample("catalog.exr");Entry e;e.path=normalizedPath(path);e.version=fileVersion(path);e.size=QFileInfo(path).size();e.format="exr";
         {Catalog c(dir);QVERIFY2(c.open(),qPrintable(c.error()));c.addRoot(temp.path());c.upsert({e,e});QCOMPARE(c.entries().size(),1);c.setFavorites({e},true);DecodeResult r;r.path=e.path;r.version=e.version;r.metadata={{"width",64},{"height",32},{"channels",3},{"color","linear"}};c.decoded(r);QCOMPARE(c.entries()[0].width,64);e.version+="changed";c.upsert({e});QCOMPARE(c.entries()[0].width,0);QVERIFY(c.entries()[0].favorite);c.decoded(r);QCOMPARE(c.entries()[0].width,0);}
@@ -82,5 +96,11 @@ private slots:
         scan.start({root,root+"/nested"},{root+"/excluded"},{});QVERIFY(done.wait(5000));QCOMPARE(all.size(),2);
     }
 };
-int main(int argc,char **argv){QCoreApplication app(argc,argv);if(argc==4&&QString::fromLocal8Bit(argv[1])=="--decode")return runWorker(QString::fromLocal8Bit(argv[2]),QString::fromLocal8Bit(argv[3]));CoreTests tests;return QTest::qExec(&tests,argc,argv);}
+int main(int argc,char **argv){QCoreApplication app(argc,argv);if(argc==4&&app.arguments()[1]=="--decode"){
+    QFile req(app.arguments()[2]);if(!req.open(QIODevice::ReadOnly)) return 2;
+    auto path=QJsonDocument::fromJson(req.readAll()).object()["path"].toString();req.close();
+    // Fault injection is only in the test executable, never the production decoder.
+    if(QFileInfo(path).fileName()=="crash-fixture.exr") std::abort();
+    return runWorker(app.arguments()[2],app.arguments()[3]);
+}CoreTests tests;return QTest::qExec(&tests,argc,argv);}
 #include "test_core.moc"
