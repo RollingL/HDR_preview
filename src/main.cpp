@@ -68,8 +68,8 @@ int main(int argc,char **argv) {
     });
     QObject::connect(trashProbe,&QPushButton::clicked,&window,[&]{
         if(!QFile::exists(dragProbe->path)){probeInfo->setText("请先生成测试文件。");return;}
-        QFile f(dragProbe->path);QString trashed;
-        if(f.moveToTrash(&trashed)) probeInfo->setText("测试文件已移入回收站。可在回收站检查；图像原文件未参与此测试。");
+        QFile f(dragProbe->path);
+        if(f.moveToTrash()) probeInfo->setText("测试文件已移入回收站。可在回收站检查；图像原文件未参与此测试。");
         else probeInfo->setText("无法移入回收站，文件保留在原处："+f.errorString());
     });
     window.setCentralWidget(central);
@@ -78,6 +78,7 @@ int main(int argc,char **argv) {
     QObject::connect(exposure,&QSlider::valueChanged,&window,update);
     QObject::connect(open,&QPushButton::clicked,&window,[&]{
         auto path=QFileDialog::getOpenFileName(&window,"打开样本",{},"HDR / EXR (*.hdr *.HDR *.exr *.EXR)"); if(path.isEmpty()) return;
+        current.reset(); image->clear();
         hdr::Entry e; e.path=hdr::normalizedPath(path); e.version=hdr::fileVersion(e.path); info->setText("正在独立进程解码…"); decoder.request(e,true);
     });
     QObject::connect(&decoder,&hdr::DecodeService::ready,&window,[&](const hdr::DecodeResult &r){
