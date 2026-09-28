@@ -39,6 +39,7 @@ private:
     QPoint start_;
 };
 int main(int argc,char **argv) {
+    if(argc==2 && QString::fromLocal8Bit(argv[1])=="--self-test") { QCoreApplication app(argc,argv);return hdr::runPackagedSelfTest(); }
     if(argc==4 && QString::fromLocal8Bit(argv[1])=="--decode") {
         QCoreApplication app(argc,argv);
         return hdr::runWorker(app.arguments()[2],app.arguments()[3]);

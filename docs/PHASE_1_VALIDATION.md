@@ -11,7 +11,7 @@
 
 ## 自动化
 
-运行 `./scripts/build-macos.sh`：Release 构建成功；CTest 核心测试与 GUI 冒烟测试均通过。
+运行 `./scripts/build-macos.sh`：Release 构建成功；CTest 3/3 通过：核心测试、独立进程解码自检、GUI 冒烟测试。
 
 核心功能覆盖（19 个用例/数据行，加 init/cleanup）：
 
@@ -68,3 +68,5 @@ Windows CI 使用 Windows Server 2022/MSVC x64。即使通过，也不能替代 
 ## 并行审查
 
 用户授权后进行了独立代码审查。发现并修复：收藏备份读取失败导致清空数据库收藏、EXR 预乘 alpha 重复相乘、缓存写失败仍报告成功。审查代理复审确认修复；新增回归在 Mac 通过。渐变区域像素验证和运行中取消也已加入测试。
+
+`HDRShelf --self-test` 只在临时目录生成 HDR/EXR，通过自身 `--decode` 子进程读取并验证尺寸和浮点值，返回 0 表示成功；不访问用户图库。Windows 便携包部署检查也调用此入口。

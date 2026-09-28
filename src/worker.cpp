@@ -9,6 +9,9 @@
 #include <QColorTransform>
 #include <QRgbaFloat>
 #include <QElapsedTimer>
+#include <QTemporaryDir>
+#include <QProcess>
+#include <QCoreApplication>
 #include <cmath>
 #include <algorithm>
 #ifdef Q_OS_WIN
@@ -152,4 +155,31 @@ int runWorker(const QString &request,const QString &response) {
     out.write(QJsonDocument(result).toJson(QJsonDocument::Compact));
     return out.commit()?0:2;
 }
+int runPackagedSelfTest() {
+    QTemporaryDir directory;
+    if(!directory.isValid()) return 10;
+    for(const QString &format:QStringList{"hdr","exr"}) {
+        const QString path=directory.filePath("probe."+format);
+        OIIO::ImageSpec spec(8,4,3,OIIO::TypeDesc::HALF);
+        auto out=OIIO::ImageOutput::create(path.toUtf8().toStdString());
+        if(!out || !out->open(path.toUtf8().toStdString(),spec)) return 11;
+        QVector<float> values(8*4*3,.5f);
+        if(!out->write_image(OIIO::TypeDesc::FLOAT,values.constData()) || !out->close()) return 12;
+        const QString request=directory.filePath("request.json"),response=directory.filePath("response.json");
+        QFile file(request);
+        if(!file.open(QIODevice::WriteOnly)) return 13;
+        file.write(QJsonDocument(QJsonObject{{"path",path},{"version",fileVersion(path)},{"edge",64}}).toJson());file.close();
+        QProcess child;child.start(QCoreApplication::applicationFilePath(),{"--decode",request,response});
+        if(!child.waitForStarted(10000) || !child.waitForFinished(20000)) {child.kill();child.waitForFinished(3000);return 14;}
+        if(child.exitStatus()!=QProcess::NormalExit || child.exitCode()!=0) return 15;
+        QFile result(response);if(!result.open(QIODevice::ReadOnly)) return 16;
+        auto decoded=QJsonDocument::fromJson(result.readAll()).object();
+        if(!decoded["error"].toString().isEmpty() || decoded["width"].toInt()!=8 || decoded["height"].toInt()!=4) return 17;
+        QFile floats(response+".float");if(!floats.open(QIODevice::ReadOnly)||floats.size()!=8*4*4*4) return 18;
+        float pixel[4]{};if(floats.read(reinterpret_cast<char *>(pixel),sizeof(pixel))!=sizeof(pixel)) return 19;
+        if(std::abs(pixel[0]-.5f)>.005f || std::abs(pixel[3]-1.f)>.005f) return 20;
+    }
+    return 0;
+}
+
 }
