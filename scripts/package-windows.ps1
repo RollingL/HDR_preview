@@ -9,12 +9,27 @@ if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item "$BuildDirectory/HDRShelf.exe" $stage -Force
 Copy-Item "$BuildDirectory/vcpkg_installed/x64-windows/bin/*.dll" $stage -Force
-& "$QtPrefix/bin/windeployqt.exe" --release --compiler-runtime --no-translations --dir $stage "$stage/HDRShelf.exe"
+& "$QtPrefix/bin/windeployqt.exe" --release --no-compiler-runtime --no-translations --dir $stage "$stage/HDRShelf.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Qt deployment failed' }
+# Use the official redistributable DLL directory, never runtime DLLs from System32.
+# App-local CRT deployment keeps this ZIP usable without an administrator installer.
+$crt = Join-Path $env:VCToolsRedistDir 'x64/Microsoft.VC143.CRT'
+if (!(Test-Path "$crt/vcruntime140.dll") -or !(Test-Path "$crt/msvcp140.dll")) {
+  throw "MSVC x64 redistributable DLL directory is missing: $crt"
+}
+Copy-Item "$crt/*.dll" $stage -Force
 Copy-Item README.md $stage -Force
 Copy-Item docs/THIRD_PARTY.md $stage -Force
 $licenses = Join-Path $stage 'licenses'
 New-Item -ItemType Directory -Force $licenses | Out-Null
+@'
+Microsoft Visual C++ Runtime
+The app-local release runtime DLLs are copied from the Visual Studio
+VCToolsRedistDir/x64/Microsoft.VC143.CRT redistributable directory.
+They remain Microsoft components and are distributed only with this application.
+Deployment documentation: https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files
+App-local runtime servicing requires an updated application package.
+'@ | Set-Content (Join-Path $licenses 'Microsoft-Visual-Cpp-Runtime.txt') -Encoding utf8
 Get-ChildItem "$BuildDirectory/vcpkg_installed/x64-windows/share" -Recurse -Filter copyright | ForEach-Object {
   Copy-Item $_.FullName (Join-Path $licenses ($_.Directory.Name + '-copyright.txt')) -Force
 }
