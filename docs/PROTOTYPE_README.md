@@ -27,6 +27,6 @@
 
 从终端运行 `HDRShelf.exe --self-test` 会在临时目录生成 HDR/EXR 并通过子进程核验，退出码 0 表示通过。`--smoke-test` 短暂显示窗口后退出，使用临时数据目录。
 
-正常启动的索引/收藏数据放在 Windows 用户的 LocalAppData 下 HDRShelf 应用目录，预览原型运行时不联网。此包未签名，也未完成 Windows 11 实机和正式发行验收；如果系统阻止启动，请将提示反馈给开发者，不需要关闭系统安全防护。
+正常启动的索引/收藏数据放在 Windows 用户的 LocalAppData 下 HDRShelf 应用目录，预览原型运行时不联网。此包未签名，也未完成 Windows 11 实机和正式发行验收。
 
 第三方材料见 `THIRD_PARTY.md` 和 `licenses/`；应用本地 MSVC 运行库无需另运行安装器。
