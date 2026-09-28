@@ -2,7 +2,7 @@
 
 面向 Windows 11 x64 的离线 HDRI 预览与管理工具。C++20、Qt 6 Widgets、OpenImageIO、SQLite；Mac 用于开发与验证。
 
-> 当前处于 Phase 1 环境与风险原型。请先读 [项目状态](docs/PROJECT_STATUS.md)，不能把源码存在视为功能验收通过。
+> 当前处于 Phase 1 环境与风险原型，Mac 已可构建运行并通过自动测试。请先读 [项目状态](docs/PROJECT_STATUS.md)，不能把源码存在视为功能验收通过。
 
 ## 文档导航
 
@@ -24,11 +24,13 @@
 ./scripts/run-macos.sh
 ```
 
-首次环境安装及版本锁定见 `scripts/bootstrap-macos.sh` 和 `docs/environment-osx-arm64.lock`（生成后）。本地构建默认 Release，测试使用 offscreen 平台。
+首次环境安装及版本锁定见 `scripts/bootstrap-macos.sh` 和 `docs/environment-osx-arm64.lock`。本地构建默认 Release，测试使用 offscreen 平台。
 
 ## Windows
 
-正式目标：Windows 11 x64，MSVC 2022、CMake、Ninja、Qt 6.11.2。OpenImageIO 使用 vcpkg manifest 固定基线。自动化流程和便携包生成脚本随 Phase 1 配置。
+正式目标：Windows 11 x64，MSVC 2022、CMake、Ninja、Qt 6.11.2。OpenImageIO 使用 vcpkg manifest 固定基线。自动化流程见 `.github/workflows/windows.yml`；构建与打包脚本在 `scripts/`。
+
+私有仓库：[RollingL/HDR_preview](https://github.com/RollingL/HDR_preview)。
 
 实机验收必须涵盖资源管理器复制拖放、回收站、长路径、高 DPI、干净系统运行。未完成这些测试之前不宣称可发布。
 

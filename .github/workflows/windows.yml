@@ -10,6 +10,8 @@ jobs:
   build:
     runs-on: windows-2022
     timeout-minutes: 90
+    env:
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/.tools/vcpkg-cache
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
@@ -18,9 +20,15 @@ jobs:
       - name: Install official Qt binaries
         shell: pwsh
         run: ./scripts/install-qt-windows.ps1
+      - uses: actions/cache/restore@v4
+        id: vcpkg-cache
+        with:
+          path: .tools/vcpkg-cache
+          key: vcpkg-msvc2022-x64-${{ hashFiles('vcpkg.json') }}
       - name: Prepare pinned vcpkg
         shell: pwsh
         run: |
+          New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
           git clone https://github.com/microsoft/vcpkg.git .tools/vcpkg
           git -C .tools/vcpkg checkout 07f4812200df3d3c931c0c8a6081d3b21fe2bf9f
           & .tools/vcpkg/bootstrap-vcpkg.bat -disableMetrics
@@ -28,6 +36,11 @@ jobs:
       - name: Build and test
         shell: pwsh
         run: ./scripts/build-windows.ps1 -QtPrefix $env:QT_ROOT_DIR -VcpkgRoot "$pwd/.tools/vcpkg"
+      - uses: actions/cache/save@v4
+        if: always() && steps.vcpkg-cache.outputs.cache-hit != 'true'
+        with:
+          path: .tools/vcpkg-cache
+          key: vcpkg-msvc2022-x64-${{ hashFiles('vcpkg.json') }}
       - name: Package
         shell: pwsh
         run: ./scripts/package-windows.ps1 -QtPrefix $env:QT_ROOT_DIR

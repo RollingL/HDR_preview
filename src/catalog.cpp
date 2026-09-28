@@ -39,11 +39,27 @@ bool Catalog::open() {
     if (v.value(0).toInt() > 1) { error_ = "索引由更新版本创建，请使用更新的应用。"; return false; }
     v.finish();
     // Schema 1 is the initial version. Future migrations must backup before changing it.
-    return execute("PRAGMA journal_mode=WAL") && execute("PRAGMA busy_timeout=5000") &&
+    bool initialized = execute("PRAGMA journal_mode=WAL") && execute("PRAGMA busy_timeout=5000") &&
       execute("CREATE TABLE IF NOT EXISTS roots(path TEXT PRIMARY KEY)") &&
       execute("CREATE TABLE IF NOT EXISTS exclusions(path TEXT PRIMARY KEY)") &&
       execute("CREATE TABLE IF NOT EXISTS files(id INTEGER PRIMARY KEY,path TEXT UNIQUE NOT NULL,version TEXT,size INTEGER,modified INTEGER,format TEXT,width INTEGER DEFAULT 0,height INTEGER DEFAULT 0,channels INTEGER DEFAULT 0,color TEXT DEFAULT '',status TEXT DEFAULT 'pending',error TEXT DEFAULT '',favorite INTEGER DEFAULT 0)") &&
       execute("CREATE INDEX IF NOT EXISTS files_size ON files(size)") && execute("PRAGMA user_version=1");
+    if (!initialized) return false;
+    // JSON is the authoritative user-data backup, also across a crash between
+    // saving it and committing the derived SQLite favorite flag.
+    if (favorites.exists()) {
+        if (!db_.transaction() || !execute("UPDATE files SET favorite=0")) return false;
+        for (auto it=favorites_.begin(); it!=favorites_.end(); ++it) {
+            if (!it.value().toBool()) continue;
+            QSqlQuery q(db_); q.prepare("UPDATE files SET favorite=1 WHERE path=?"); q.addBindValue(it.key());
+            if (!q.exec()) { db_.rollback(); error_=q.lastError().text(); return false; }
+        }
+        if (!db_.commit()) { error_=db_.lastError().text(); return false; }
+    } else {
+        for (const auto &e:entries()) if(e.favorite) favorites_[e.path]=true;
+        if (!backupFavorites()) { error_="无法创建收藏备份"; return false; }
+    }
+    return true;
 }
 QStringList Catalog::roots() const { QSqlQuery q(db_); q.exec("SELECT path FROM roots ORDER BY path"); QStringList out; while(q.next()) out << q.value(0).toString(); return out; }
 QStringList Catalog::exclusions() const { QSqlQuery q(db_); q.exec("SELECT path FROM exclusions ORDER BY path"); QStringList out; while(q.next()) out << q.value(0).toString(); return out; }

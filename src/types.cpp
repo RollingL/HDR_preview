@@ -3,6 +3,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
+#include <QFile>
 #include <cmath>
 #include <algorithm>
 #ifdef Q_OS_WIN
@@ -44,7 +45,12 @@ QString fileVersion(const QString &path) {
     QFileInfo f(path);
     if (!f.exists() || !f.isFile()) return {};
     QString stamp = QString::number(f.size()) + ':' + QString::number(f.lastModified().toMSecsSinceEpoch());
-#ifndef Q_OS_WIN
+#ifdef Q_OS_WIN
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if(GetFileAttributesExW(reinterpret_cast<LPCWSTR>(path.utf16()),GetFileExInfoStandard,&data)) {
+        stamp += ':' + QString::number((quint64(data.ftLastWriteTime.dwHighDateTime)<<32)|data.ftLastWriteTime.dwLowDateTime);
+    }
+#else
     struct stat s{};
     if (::stat(QFile::encodeName(path).constData(), &s) == 0) {
 #ifdef Q_OS_MACOS

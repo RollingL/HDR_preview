@@ -10,6 +10,9 @@
 #include <QProcess>
 #include <OpenImageIO/imageio.h>
 #include <limits>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 using namespace hdr;
 class CoreTests:public QObject {
     Q_OBJECT
@@ -89,6 +92,13 @@ private slots:
         {Catalog c(dir);QVERIFY2(c.open(),qPrintable(c.error()));c.addRoot(temp.path());c.upsert({e,e});QCOMPARE(c.entries().size(),1);c.setFavorites({e},true);DecodeResult r;r.path=e.path;r.version=e.version;r.metadata={{"width",64},{"height",32},{"channels",3},{"color","linear"}};c.decoded(r);QCOMPARE(c.entries()[0].width,64);e.version+="changed";c.upsert({e});QCOMPARE(c.entries()[0].width,0);QVERIFY(c.entries()[0].favorite);c.decoded(r);QCOMPARE(c.entries()[0].width,0);}
         {Catalog c(dir);QVERIFY(c.open());QVERIFY(c.entries()[0].favorite);c.removeRoot(normalizedPath(temp.path()));QVERIFY(c.entries().isEmpty());QVERIFY(QFile::exists(path));c.addRoot(temp.path());c.upsert({e});QVERIFY(c.entries()[0].favorite);}
     }
+    void favoriteBackupRecovery(){
+        const auto dir=temp.filePath("favorite-recovery"),path=sample("favorite.exr");
+        Entry e;e.path=normalizedPath(path);e.version=fileVersion(path);e.format="exr";
+        {Catalog c(dir);QVERIFY(c.open());c.addRoot(temp.path());c.upsert({e});QVERIFY(!c.entries()[0].favorite);}
+        QFile backup(dir+"/favorites.json");QVERIFY(backup.open(QIODevice::WriteOnly));backup.write(QJsonDocument(QJsonObject{{e.path,true}}).toJson());backup.close();
+        {Catalog c(dir);QVERIFY(c.open());QVERIFY(c.entries()[0].favorite);}
+    }
     void scanOverlapExclude(){
         const auto root=temp.filePath("scan");QDir().mkpath(root+"/nested");QDir().mkpath(root+"/excluded");
         for(const auto &p:QStringList{root+"/one.HDR",root+"/nested/two.exr",root+"/excluded/skip.exr"}){QFile f(p);QVERIFY(f.open(QIODevice::WriteOnly));f.write("x");}
@@ -100,7 +110,13 @@ int main(int argc,char **argv){QCoreApplication app(argc,argv);if(argc==4&&app.a
     QFile req(app.arguments()[2]);if(!req.open(QIODevice::ReadOnly)) return 2;
     auto path=QJsonDocument::fromJson(req.readAll()).object()["path"].toString();req.close();
     // Fault injection is only in the test executable, never the production decoder.
-    if(QFileInfo(path).fileName()=="crash-fixture.exr") std::abort();
+    if(QFileInfo(path).fileName()=="crash-fixture.exr") {
+#ifdef Q_OS_WIN
+        TerminateProcess(GetCurrentProcess(),0xC0000005);
+#else
+        std::abort();
+#endif
+    }
     return runWorker(app.arguments()[2],app.arguments()[3]);
 }CoreTests tests;return QTest::qExec(&tests,argc,argv);}
 #include "test_core.moc"
