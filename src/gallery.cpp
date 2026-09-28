@@ -39,6 +39,15 @@
 #include <algorithm>
 
 namespace hdr {
+static QString parentDirectory(const QString &path) {
+    auto parent=QFileInfo(path).absolutePath();
+#ifdef Q_OS_WIN
+    // QFileInfo may capitalize the drive letter; catalog keys are case-folded.
+    parent=parent.toCaseFolded();
+#endif
+    return parent;
+}
+
 static QString stateText(const Entry &e) {
     if(e.status=="ready") return "就绪";
     if(e.status=="pending") return "等待读取";
@@ -165,8 +174,8 @@ struct GalleryWindow::State {
         auto entries=catalog.entries(); QSet<QString> directories;
         for(const auto &p:roots) directories.insert(p);
         for(const auto &e:entries) for(const auto &r:roots) if(inside(e.path,r)) {
-            QString p=QFileInfo(e.path).absolutePath();
-            while(inside(p,r)) {directories.insert(p);if(p==r)break;const auto next=QFileInfo(p).absolutePath();if(next==p)break;p=next;}
+            QString p=parentDirectory(e.path);
+            while(inside(p,r)) {directories.insert(p);if(p==r)break;const auto next=parentDirectory(p);if(next==p)break;p=next;}
         }
         QStringList ordered=directories.values();std::sort(ordered.begin(),ordered.end());
         if(ordered!=displayedDirectories||directoryTree->topLevelItemCount()==0) {
@@ -175,7 +184,7 @@ struct GalleryWindow::State {
             QSignalBlocker block(root);QSignalBlocker blockTree(directoryTree);root->clear();directoryTree->clear();root->addItem("全部目录",QString());
             auto *all=new QTreeWidgetItem(directoryTree,{"全部素材"});all->setData(0,Qt::UserRole,QString()); QHash<QString,QTreeWidgetItem*> nodes;
             for(const auto &p:ordered) {
-                root->addItem(p,p);auto *parent=nodes.value(QFileInfo(p).absolutePath());
+                root->addItem(p,p);auto *parent=nodes.value(parentDirectory(p));
                 auto *item=parent?new QTreeWidgetItem(parent):new QTreeWidgetItem(directoryTree);
                 item->setText(0,parent?QFileInfo(p).fileName():p);item->setToolTip(0,p);item->setData(0,Qt::UserRole,p);nodes.insert(p,item);
                 item->setExpanded(expanded.contains(p)||roots.contains(p));
