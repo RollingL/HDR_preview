@@ -1,0 +1,41 @@
+# HDR Shelf / HDR 素材库
+
+面向 Windows 11 x64 的离线 HDRI 预览与管理工具。C++20、Qt 6 Widgets、OpenImageIO、SQLite；Mac 用于开发与验证。
+
+> 当前处于 Phase 1 环境与风险原型。请先读 [项目状态](docs/PROJECT_STATUS.md)，不能把源码存在视为功能验收通过。
+
+## 文档导航
+
+- [开发阶段与验收](docs/PROJECT_PLAN.md)
+- [当前状态、验证证据与下一步](docs/PROJECT_STATUS.md)
+- [项目背景与已确定决策](PROJECT_CONTEXT.md)
+- [开发约定](AGENTS.md)
+
+## 目标能力
+
+多目录索引、HDR/普通 EXR 缩略图、二维浮点预览、曝光与 SDR 显示、搜索筛选排序、收藏、原生复制拖放、回收站删除、完全重复文件识别与人工清理。复杂 EXR、360°、材质球、视觉相似搜索不在首版范围。
+
+## Mac 开发环境
+
+本机工具安装在被 Git 忽略的 `.tools/env`，不需要系统管理员权限。Homebrew 标准安装需要管理员密码，因此验证环境使用 conda-forge 的隔离二进制依赖；此环境不是 Windows 分发包。
+
+```sh
+./scripts/build-macos.sh
+./scripts/run-macos.sh
+```
+
+首次环境安装及版本锁定见 `scripts/bootstrap-macos.sh` 和 `docs/environment-osx-arm64.lock`（生成后）。本地构建默认 Release，测试使用 offscreen 平台。
+
+## Windows
+
+正式目标：Windows 11 x64，MSVC 2022、CMake、Ninja、Qt 6.11.2。OpenImageIO 使用 vcpkg manifest 固定基线。自动化流程和便携包生成脚本随 Phase 1 配置。
+
+实机验收必须涵盖资源管理器复制拖放、回收站、长路径、高 DPI、干净系统运行。未完成这些测试之前不宣称可发布。
+
+## 数据与安全约定
+
+应用只建立索引，不移动原始素材。收藏备份独立于可重建缓存。删除只调用回收站，失败不改为永久删除。诊断日志可能含本地路径，导出由用户主动触发。应用运行时不联网、不上传素材。
+
+## 许可
+
+项目发行许可尚未由所有者指定，默认内部使用。第三方库保留各自许可；Windows 分发前需打包所选依赖的许可证及对应版本信息。Mac conda 环境包含额外图像库，不得直接打包作为精简发行依赖。

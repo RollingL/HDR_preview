@@ -1,0 +1,62 @@
+#include "types.h"
+#include "catalog.h"
+#include "scan.h"
+#include "worker.h"
+#include "decode.h"
+#include <QtTest>
+#include <QTemporaryDir>
+#include <QJsonDocument>
+#include <QJsonArray>
+#include <QProcess>
+#include <OpenImageIO/imageio.h>
+#include <limits>
+using namespace hdr;
+class CoreTests:public QObject {
+    Q_OBJECT
+    QTemporaryDir temp;
+    QString sample(const QString &name,bool tiled=false,int x=0,int y=0,OIIO::TypeDesc type=OIIO::TypeDesc::HALF) {
+        auto path=temp.filePath(name); OIIO::ImageSpec spec(64,32,3,type); spec.x=x;spec.y=y;spec.full_x=x;spec.full_y=y;
+        if(tiled){spec.tile_width=16;spec.tile_height=16;}
+        auto out=OIIO::ImageOutput::create(path.toStdString());
+        if(!out || !out->open(path.toStdString(),spec)) return {};
+        std::vector<float> pixels(64*32*3);
+        for(int i=0;i<64*32;++i){pixels[i*3]=2.f;pixels[i*3+1]=.18f;pixels[i*3+2]=.01f;}
+        if(!out->write_image(OIIO::TypeDesc::FLOAT,pixels.data())||!out->close()) return {};
+        return path;
+    }
+    QJsonObject run(const QString &path,QJsonArray region={}) {
+        const auto request=temp.filePath("request.json"),response=temp.filePath("response.json");
+        QFile::remove(response); QFile f(request); if(!f.open(QIODevice::WriteOnly)) return {};
+        QJsonObject req{{"path",path},{"version",fileVersion(path)},{"edge",64}};if(!region.isEmpty())req["region"]=region;
+        f.write(QJsonDocument(req).toJson());f.close();
+        QProcess p;p.start(QCoreApplication::applicationFilePath(),{"--decode",request,response});
+        if(!p.waitForFinished(30000)||p.exitCode()!=0) return {{"error","worker failed"}};
+        QFile result(response);if(!result.open(QIODevice::ReadOnly))return {};return QJsonDocument::fromJson(result.readAll()).object();
+    }
+private slots:
+    void initTestCase(){qRegisterMetaType<Entries>();qRegisterMetaType<DecodeResult>();QVERIFY(temp.isValid());}
+    void toneMapping(){
+        FloatImage f{1,1,QRect(0,0,1,1),{1.f,0.f,std::numeric_limits<float>::quiet_NaN(),.5f}};
+        auto p=toneMap(f,0,true).pixelColor(0,0);QVERIFY(std::abs(p.red()-188)<=1);QCOMPARE(p.green(),0);QCOMPARE(p.blue(),0);QVERIFY(std::abs(p.alpha()-128)<=1);
+        QVERIFY(toneMap(f,1,true).pixelColor(0,0).red()>p.red());QCOMPARE(toneMap(f,0,false).pixelColor(0,0).red(),255);
+        f.pixels={.18f,.18f,.18f,1};QVERIFY(std::abs(autoExposure(f))<.001);
+    }
+    void paths(){QVERIFY(inside("/a/b/c","/a/b"));QVERIFY(!inside("/a/bb","/a/b"));QVERIFY(inside("/a","/"));}
+    void decodeFormats_data(){QTest::addColumn<QString>("ext");QTest::addColumn<bool>("tiled");QTest::newRow("hdr")<<"hdr"<<false;QTest::newRow("half-exr")<<"exr"<<false;QTest::newRow("tiled-exr")<<"exr"<<true;}
+    void decodeFormats(){QFETCH(QString,ext);QFETCH(bool,tiled);auto path=sample("sample."+ext,tiled);QVERIFY(!path.isEmpty());auto r=run(path);QVERIFY2(r["error"].toString().isEmpty(),qPrintable(r["error"].toString()));QCOMPARE(r["width"].toInt(),64);QCOMPARE(r["metadata"].toObject()["channels"].toInt(),3);}
+    void offsetAndRegion(){auto path=sample("offset.exr",true,-16,24,OIIO::TypeDesc::FLOAT);QVERIFY(!path.isEmpty());auto r=run(path,{5,3,20,10});QVERIFY2(r["error"].toString().isEmpty(),qPrintable(r["error"].toString()));QCOMPARE(r["width"].toInt(),20);QCOMPARE(r["height"].toInt(),10);QCOMPARE(r["metadata"].toObject()["x"].toInt(),-16);}
+    void corruptDoesNotStopNext(){auto path=temp.filePath("bad.exr");QFile f(path);QVERIFY(f.open(QIODevice::WriteOnly));f.write("bad data");f.close();QCOMPARE(run(path)["code"].toString(),QString("corrupt"));auto good=sample("after.exr");QVERIFY(run(good)["error"].toString().isEmpty());}
+    void catalogPersistenceAndChange(){
+        auto dir=temp.filePath("catalog");auto path=sample("catalog.exr");Entry e;e.path=normalizedPath(path);e.version=fileVersion(path);e.size=QFileInfo(path).size();e.format="exr";
+        {Catalog c(dir);QVERIFY2(c.open(),qPrintable(c.error()));c.addRoot(temp.path());c.upsert({e,e});QCOMPARE(c.entries().size(),1);c.setFavorites({e},true);DecodeResult r;r.path=e.path;r.version=e.version;r.metadata={{"width",64},{"height",32},{"channels",3},{"color","linear"}};c.decoded(r);QCOMPARE(c.entries()[0].width,64);e.version+="changed";c.upsert({e});QCOMPARE(c.entries()[0].width,0);QVERIFY(c.entries()[0].favorite);c.decoded(r);QCOMPARE(c.entries()[0].width,0);}
+        {Catalog c(dir);QVERIFY(c.open());QVERIFY(c.entries()[0].favorite);c.removeRoot(normalizedPath(temp.path()));QVERIFY(c.entries().isEmpty());QVERIFY(QFile::exists(path));c.addRoot(temp.path());c.upsert({e});QVERIFY(c.entries()[0].favorite);}
+    }
+    void scanOverlapExclude(){
+        const auto root=temp.filePath("scan");QDir().mkpath(root+"/nested");QDir().mkpath(root+"/excluded");
+        for(const auto &p:QStringList{root+"/one.HDR",root+"/nested/two.exr",root+"/excluded/skip.exr"}){QFile f(p);QVERIFY(f.open(QIODevice::WriteOnly));f.write("x");}
+        ScanService scan;QSignalSpy done(&scan,&ScanService::finished);Entries all;connect(&scan,&ScanService::batch,this,[&](const Entries &e){all+=e;});
+        scan.start({root,root+"/nested"},{root+"/excluded"},{});QVERIFY(done.wait(5000));QCOMPARE(all.size(),2);
+    }
+};
+int main(int argc,char **argv){QCoreApplication app(argc,argv);if(argc==4&&QString::fromLocal8Bit(argv[1])=="--decode")return runWorker(QString::fromLocal8Bit(argv[2]),QString::fromLocal8Bit(argv[3]));CoreTests tests;return QTest::qExec(&tests,argc,argv);}
+#include "test_core.moc"

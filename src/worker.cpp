@@ -1,0 +1,141 @@
+#include "worker.h"
+#include "types.h"
+#include <OpenImageIO/imageio.h>
+#include <QJsonDocument>
+#include <QJsonArray>
+#include <QFile>
+#include <QSaveFile>
+#include <QColorSpace>
+#include <QColorTransform>
+#include <QRgbaFloat>
+#include <QElapsedTimer>
+#include <cmath>
+#include <algorithm>
+#ifndef Q_OS_WIN
+#include <sys/resource.h>
+#endif
+namespace hdr {
+namespace {
+struct DecodeError { QString code, message; };
+void fail(const QString &code,const QString &message) { throw DecodeError{code,message}; }
+QJsonObject decode(const QJsonObject &req, const QString &output) {
+    const QString path=req["path"].toString();
+    if(fileVersion(path)!=req["version"].toString()) fail("changed","文件已变化，请刷新后重试");
+    QFile probe(path);
+    if(!probe.open(QIODevice::ReadOnly)) fail("permission","无法读取文件："+probe.errorString());
+    auto magic=probe.read(16); probe.close();
+    bool exr=magic.startsWith(QByteArray::fromHex("762f3101"));
+    bool hdr=magic.startsWith("#?RADIANCE") || magic.startsWith("#?RGBE");
+    if(!exr && !hdr) fail("corrupt","文件头不是受支持的 Radiance HDR 或 OpenEXR");
+    OIIO::attribute("threads",2);
+    OIIO::ImageSpec config; config.attribute("oiio:UnassociatedAlpha",1);
+    auto input=OIIO::ImageInput::open(path.toUtf8().toStdString(),&config);
+    if(!input) fail("corrupt",QString::fromStdString(OIIO::geterror()));
+    auto spec=input->spec();
+    if(spec.deep || spec.depth!=1) fail("unsupported","暂不支持 Deep 或体积 EXR");
+    if(input->seek_subimage(1,0)) fail("unsupported","暂不支持多 part EXR");
+    if(!input->seek_subimage(0,0)) fail("corrupt","无法读取第一个图像部分");
+    if(spec.width<=0 || spec.height<=0 || spec.width>131072 || spec.height>131072 || qint64(spec.width)*spec.height>1073741824LL || spec.nchannels<1 || spec.nchannels>4)
+        fail("unsupported","图像尺寸、通道数或结构超出首版支持范围");
+    int r=-1,g=-1,b=-1,a=-1;
+    for(int c=0;c<spec.nchannels;++c) {
+        const auto &n=spec.channelnames[c];
+        if(n=="R") r=c; else if(n=="G") g=c; else if(n=="B") b=c; else if(n=="A") a=c;
+    }
+    if(spec.nchannels==1) r=g=b=0;
+    else if(r<0 || g<0 || b<0 || (spec.nchannels==4 && a<0)) fail("unsupported","暂不支持多层或非 RGB 通道布局");
+    QString color="按线性 sRGB / Rec.709 处理（未提供色度信息）";
+    QColorSpace source=QColorSpace(QColorSpace::SRgbLinear);
+    bool convert=false;
+    auto chroma=spec.find_attribute("chromaticities");
+    if(chroma && chroma->type().basetype==OIIO::TypeDesc::FLOAT && chroma->type().size()==8*sizeof(float)) {
+        const auto *v=static_cast<const float *>(chroma->data());
+        source=QColorSpace(QPointF(v[6],v[7]),QPointF(v[0],v[1]),QPointF(v[2],v[3]),QPointF(v[4],v[5]),QColorSpace::TransferFunction::Linear);
+        if(!source.isValid()) fail("unsupported","无效的色度信息，无法转换到显示空间");
+        convert=true; color="已按文件色度信息转换到线性 sRGB / Rec.709";
+    }
+    auto transform=source.transformationToColorSpace(QColorSpace(QColorSpace::SRgbLinear));
+    QJsonObject meta{{"width",spec.width},{"height",spec.height},{"channels",spec.nchannels},{"color",color},
+        {"x",spec.x},{"y",spec.y},{"fullX",spec.full_x},{"fullY",spec.full_y},{"fullWidth",spec.full_width},{"fullHeight",spec.full_height},
+        {"format",exr?"exr":"hdr"}};
+    QJsonArray names; for(const auto &n:spec.channelnames) names.append(QString::fromStdString(n)); meta["channelNames"]=names;
+    QRect region(0,0,spec.width,spec.height);
+    auto area=req["region"].toArray();
+    if(area.size()==4) region=region.intersected(QRect(area[0].toInt(),area[1].toInt(),area[2].toInt(),area[3].toInt()));
+    if(region.isEmpty()) fail("unsupported","预览区域为空");
+    int edge=std::clamp(req["edge"].toInt(384),64,2048);
+    double scale=std::min(1.,double(edge)/std::max(region.width(),region.height()));
+    int w=std::max(1,int(std::ceil(region.width()*scale))), h=std::max(1,int(std::ceil(region.height()*scale)));
+    // Area binning preserves tiny, bright HDR light sources in reduced previews.
+    QVector<double> accum(qint64(w)*h*4,0.); QVector<quint32> counts(qint64(w)*h,0);
+    auto consume=[&](const float *pixels,int bx,int by,int bw,int bh) {
+        int x0=std::max(bx,region.x()),x1=std::min(bx+bw,region.x()+region.width());
+        int y0=std::max(by,region.y()),y1=std::min(by+bh,region.y()+region.height());
+        for(int y=y0;y<y1;++y) for(int x=x0;x<x1;++x) {
+            auto p=pixels+(qint64(y-by)*bw+x-bx)*spec.nchannels;
+            float rr=p[r],gg=p[g],bb=p[b],aa=a>=0?p[a]:1.f;
+            auto clean=[](float v){return std::isfinite(v)?v:0.f;};
+            rr=clean(rr); gg=clean(gg); bb=clean(bb); aa=std::clamp(clean(aa),0.f,1.f);
+            if(convert) { auto t=transform.map(QRgbaFloat32::fromRgba(rr,gg,bb,aa)); rr=t.red(); gg=t.green(); bb=t.blue(); }
+            auto ox=std::min(w-1,int(qint64(x-region.x())*w/region.width()));
+            auto oy=std::min(h-1,int(qint64(y-region.y())*h/region.height()));
+            auto i=qint64(oy)*w+ox;
+            accum[i*4]+=rr*aa; accum[i*4+1]+=gg*aa; accum[i*4+2]+=bb*aa; accum[i*4+3]+=aa; ++counts[i];
+        }
+    };
+    if(spec.tile_width>0) {
+        int tw=spec.tile_width,th=spec.tile_height;
+        if(th<=0 || qint64(tw)*th*spec.nchannels*4>128LL*1024*1024) fail("memory","单个图像块超过 128 MB 限制");
+        for(int y=(region.y()/th)*th;y<region.y()+region.height();y+=th) {
+            for(int x=(region.x()/tw)*tw;x<region.x()+region.width();x+=tw) {
+                int bw=std::min(tw,spec.width-x),bh=std::min(th,spec.height-y);
+                QVector<float> pixels(qint64(bw)*bh*spec.nchannels);
+                if(!input->read_tiles(0,0,spec.x+x,spec.x+x+bw,spec.y+y,spec.y+y+bh,spec.z,spec.z+1,0,spec.nchannels,OIIO::TypeDesc::FLOAT,pixels.data()))
+                    fail("corrupt",QString::fromStdString(input->geterror()));
+                consume(pixels.data(),x,y,bw,bh);
+            }
+        }
+    } else {
+        const int rows=std::max(1,std::min(32,int((16LL*1024*1024)/(qint64(spec.width)*spec.nchannels*4))));
+        for(int y=region.y();y<region.y()+region.height();y+=rows) {
+            int n=std::min(rows,region.y()+region.height()-y);
+            QVector<float> pixels(qint64(spec.width)*n*spec.nchannels);
+            if(!input->read_scanlines(0,0,spec.y+y,spec.y+y+n,spec.z,0,spec.nchannels,OIIO::TypeDesc::FLOAT,pixels.data()))
+                fail("corrupt",QString::fromStdString(input->geterror()));
+            consume(pixels.data(),0,y,spec.width,n);
+        }
+    }
+    input->close();
+    QVector<float> result(qint64(w)*h*4);
+    for(qint64 i=0;i<qint64(w)*h;++i) {
+        double alpha=accum[i*4+3];
+        for(int c=0;c<3;++c) result[i*4+c]=alpha>0?float(accum[i*4+c]/alpha):0.f;
+        result[i*4+3]=counts[i]?float(alpha/counts[i]):0.f;
+    }
+    if(fileVersion(path)!=req["version"].toString()) fail("changed","解码期间文件发生变化");
+    QSaveFile out(output+".float");
+    qint64 bytes=qint64(result.size())*qint64(sizeof(float));
+    if(!out.open(QIODevice::WriteOnly) || out.write(reinterpret_cast<const char *>(result.constData()),bytes)!=bytes || !out.commit()) fail("io","无法写入临时预览数据");
+    return {{"metadata",meta},{"width",w},{"height",h},{"region",QJsonArray{region.x(),region.y(),region.width(),region.height()}}};
+}
+}
+int runWorker(const QString &request,const QString &response) {
+#ifndef Q_OS_WIN
+    // Limits apply only to this disposable decoder, never the GUI process.
+    struct rlimit limit{2ULL*1024*1024*1024,2ULL*1024*1024*1024};
+    setrlimit(RLIMIT_DATA,&limit);
+#endif
+    QJsonObject result;
+    try {
+        QFile f(request); if(!f.open(QIODevice::ReadOnly)) fail("io","无法读取解码请求");
+        auto req=QJsonDocument::fromJson(f.readAll()).object();
+        result=decode(req,response);
+    } catch(const DecodeError &e) { result={{"code",e.code},{"error",e.message}}; }
+      catch(const std::bad_alloc &) { result={{"code","memory"},{"error","图像超过解码内存限制"}}; }
+      catch(const std::exception &e) { result={{"code","corrupt"},{"error",QString::fromUtf8(e.what())}}; }
+    QSaveFile out(response);
+    if(!out.open(QIODevice::WriteOnly)) return 2;
+    out.write(QJsonDocument(result).toJson(QJsonDocument::Compact));
+    return out.commit()?0:2;
+}
+}

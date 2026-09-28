@@ -1,0 +1,6 @@
+{
+  "name": "hdr-shelf",
+  "version-string": "0.1.0",
+  "builtin-baseline": "07f4812200df3d3c931c0c8a6081d3b21fe2bf9f",
+  "dependencies": [ { "name": "openimageio", "default-features": false } ]
+}

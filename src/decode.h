@@ -1,0 +1,35 @@
+#pragma once
+#include "types.h"
+#include <QObject>
+#include <QProcess>
+#include <QTimer>
+#include <QTemporaryDir>
+#include <QQueue>
+namespace hdr {
+class DecodeService : public QObject {
+    Q_OBJECT
+public:
+    explicit DecodeService(const QString &cacheDirectory,QObject *parent=nullptr);
+    ~DecodeService();
+    quint64 request(const Entry &entry,bool preview=false,const QRect &region={});
+    void cancelPreview();
+    void cancelAll();
+    QString thumbnailPath(const Entry &entry) const;
+    void clearCache();
+    void trimCache(qint64 limit=5LL*1024*1024*1024);
+signals:
+    void ready(const hdr::DecodeResult &result);
+private:
+    struct Job { quint64 id=0; Entry entry; bool preview=false; QRect region; };
+    void startNext();
+    void complete(int code,QProcess::ExitStatus status);
+    QString cache_;
+    QProcess process_;
+    QTimer timeout_;
+    QQueue<Job> queue_;
+    Job active_;
+    quint64 serial_=0;
+    bool canceled_=false,timedOut_=false;
+    std::unique_ptr<QTemporaryDir> temp_;
+};
+}

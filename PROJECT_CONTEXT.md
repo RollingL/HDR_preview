@@ -1,0 +1,35 @@
+# 项目上下文
+
+## 用户目标
+
+在 Windows 电脑方便地预览、搜索与管理分散在不同目录的 HDR/EXR 素材，识别完全相同的副本，避免单个坏文件拖垮图库。
+
+## 已确定的产品选择
+
+- Windows 11 x64；约 1 万文件，典型 4K–16K HDRI。
+- 首版二维预览；普通 RGB/RGBA 或单通道、单 part、非 Deep EXR。
+- 个人/内部、中文、离线；便携 ZIP；无账号、自动更新或素材上传。
+- 查找完全重复并人工清理；视觉相似、360°、材质球、OCIO 工作流后置。
+- 不写入源图；只索引路径；删除默认回收站。
+
+## 实现决策
+
+- C++20 + Qt 6 Widgets + OpenImageIO + SQLite，CMake/Ninja。
+- 独立工作进程处理解码；主进程负责图库、调度和交互。
+- 扫描线/分块读取，区域预览，CPU 色调映射；避免完整展开多张 16K 图像。
+- 线性浮点曝光 → Reinhard/线性截断 → sRGB。缺少色度信息时明确标注线性 Rec.709 假设。
+- 收藏以独立 JSON 原子保存，SQLite 为索引，PNG 为可重建缩略图缓存。
+
+## 环境事实（2026-09-28）
+
+Mac mini M1 / 16 GB / macOS 27 / Xcode 27。原目录为空。Homebrew 标准目录需要管理员授权，本会话没有免密 sudo，因此使用项目 `.tools` 下的 micromamba/conda-forge 环境进行 Mac 验证。Qt 6.11.2，OpenImageIO 3.1.17，CMake 4.4.3。Windows 仍采用官方 Qt 和固定 vcpkg 基线，Mac 依赖来源差异要在验证记录中保留。
+
+## GitHub
+
+账号 RollingL 已通过连接器及 GitHub CLI 设备流程验证。经用户指定创建私有仓库 https://github.com/RollingL/HDR_preview ，本地 origin 使用 HTTPS。Git 提交使用 GitHub noreply 邮箱，不改全局 Git 身份。不得在日志、文档或聊天中记录访问令牌。
+
+## 协作要求
+
+用户要求：环境配置后按 phase 执行，并维护 README.md、AGENTS.md、docs/PROJECT_PLAN.md、docs/PROJECT_STATUS.md、PROJECT_CONTEXT.md，连接其 GitHub。
+
+完整状态及具体测试证据只在 `docs/PROJECT_STATUS.md` 更新，避免多个文档结论冲突。

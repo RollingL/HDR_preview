@@ -1,0 +1,44 @@
+name: Windows x64 build and risk tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.11.2'
+          arch: win64_msvc2022_64
+          cache: true
+      - name: Prepare pinned vcpkg
+        shell: pwsh
+        run: |
+          git clone https://github.com/microsoft/vcpkg.git .tools/vcpkg
+          git -C .tools/vcpkg checkout 07f4812200df3d3c931c0c8a6081d3b21fe2bf9f
+          & .tools/vcpkg/bootstrap-vcpkg.bat -disableMetrics
+          if ($LASTEXITCODE -ne 0) { throw 'vcpkg bootstrap failed' }
+      - name: Build and test
+        shell: pwsh
+        run: ./scripts/build-windows.ps1 -QtPrefix $env:QT_ROOT_DIR -VcpkgRoot "$pwd/.tools/vcpkg"
+      - name: Package
+        shell: pwsh
+        run: ./scripts/package-windows.ps1 -QtPrefix $env:QT_ROOT_DIR
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HDRShelf-windows-x64
+          path: build-windows/HDRShelf-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-test-logs
+          path: build-windows/Testing/Temporary/
