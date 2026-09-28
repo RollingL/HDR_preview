@@ -19,7 +19,8 @@ foreach ($archive in ($package.DownloadableArchives -split ', ')) {
   if ($LASTEXITCODE -ne 0) { throw "Extraction failed: $archive" }
   Remove-Item $file, "$file.sha1"
 }
-$prefix = Join-Path $Destination '6.11.2/msvc2022_64'
+# Qt 6.11 archives contain bin/lib/include directly at the archive root.
+$prefix = $Destination
 if (!(Test-Path "$prefix/bin/qmake.exe")) { throw 'Qt install layout does not match expected prefix' }
 "[Paths]`nPrefix=.." | Set-Content "$prefix/bin/qt.conf" -Encoding utf8
 if ($env:GITHUB_ENV) { "QT_ROOT_DIR=$prefix" >> $env:GITHUB_ENV; "$prefix/bin" >> $env:GITHUB_PATH }
