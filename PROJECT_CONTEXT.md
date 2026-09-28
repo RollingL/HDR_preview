@@ -32,4 +32,6 @@ Mac mini M1 / 16 GB / macOS 27 / Xcode 27。原目录为空。Homebrew 标准目
 
 用户要求：环境配置后按 phase 执行，并维护 README.md、AGENTS.md、docs/PROJECT_PLAN.md、docs/PROJECT_STATUS.md、PROJECT_CONTEXT.md，连接其 GitHub。
 
+用户后续已授权自动建立其他聊天或派生代理；当前优先使用派生代理处理独立子任务，避免共享文件冲突。
+
 完整状态及具体测试证据只在 `docs/PROJECT_STATUS.md` 更新，避免多个文档结论冲突。

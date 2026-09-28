@@ -44,8 +44,9 @@ QJsonObject decode(const QJsonObject &req, const QString &output) {
         const auto &n=spec.channelnames[c];
         if(n=="R") r=c; else if(n=="G") g=c; else if(n=="B") b=c; else if(n=="A") a=c;
     }
-    if(spec.nchannels==1) r=g=b=0;
+    if(spec.nchannels==1) { r=g=b=0; a=-1; }
     else if(r<0 || g<0 || b<0 || (spec.nchannels==4 && a<0)) fail("unsupported","暂不支持多层或非 RGB 通道布局");
+    const bool associatedAlpha=a>=0 && spec.get_int_attribute("oiio:UnassociatedAlpha",0)==0;
     QString color="按线性 sRGB / Rec.709 处理（未提供色度信息）";
     QColorSpace source=QColorSpace(QColorSpace::SRgbLinear);
     bool convert=false;
@@ -78,6 +79,7 @@ QJsonObject decode(const QJsonObject &req, const QString &output) {
             float rr=p[r],gg=p[g],bb=p[b],aa=a>=0?p[a]:1.f;
             auto clean=[](float v){return std::isfinite(v)?v:0.f;};
             rr=clean(rr); gg=clean(gg); bb=clean(bb); aa=std::clamp(clean(aa),0.f,1.f);
+            if(associatedAlpha && aa>0) { rr/=aa; gg/=aa; bb/=aa; }
             if(convert) { auto t=transform.map(QRgbaFloat32::fromRgba(rr,gg,bb,aa)); rr=t.red(); gg=t.green(); bb=t.blue(); }
             auto ox=std::min(w-1,int(qint64(x-region.x())*w/region.width()));
             auto oy=std::min(h-1,int(qint64(y-region.y())*h/region.height()));

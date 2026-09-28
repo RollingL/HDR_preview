@@ -18,7 +18,10 @@ bool Catalog::execute(const QString &sql) {
 bool Catalog::open() {
     QDir().mkpath(directory_);
     QFile favorites(directory_ + "/favorites.json");
-    if (favorites.open(QIODevice::ReadOnly)) {
+    if (favorites.exists()) {
+        if (!favorites.open(QIODevice::ReadOnly)) {
+            error_="无法读取收藏备份，已保留现有数据："+favorites.errorString(); return false;
+        }
         QJsonParseError err;
         auto doc = QJsonDocument::fromJson(favorites.readAll(), &err);
         if (err.error != QJsonParseError::NoError || !doc.isObject()) {

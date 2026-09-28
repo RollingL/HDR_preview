@@ -8,6 +8,7 @@
 namespace hdr {
 DecodeService::DecodeService(const QString &cache,QObject *p):QObject(p),cache_(cache) {
     QDir().mkpath(cache_); timeout_.setSingleShot(true); timeout_.setInterval(90000);
+    connect(&process_,&QProcess::started,this,[this]{emit started(active_.id);});
     connect(&process_,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),this,&DecodeService::complete);
     connect(&process_,&QProcess::errorOccurred,this,[this](QProcess::ProcessError e){ if(e==QProcess::FailedToStart) complete(-1,QProcess::CrashExit); });
     connect(&timeout_,&QTimer::timeout,this,[this]{timedOut_=true;process_.kill();});
@@ -64,7 +65,9 @@ void DecodeService::complete(int code,QProcess::ExitStatus status) {
                     if(!r.preview) {
                         auto image=toneMap(*r.image,0,true);
                         QSaveFile out(thumbnailPath(active_.entry));
-                        if(out.open(QIODevice::WriteOnly) && image.save(&out,"PNG")) out.commit();
+                        if(!out.open(QIODevice::WriteOnly) || !image.save(&out,"PNG") || !out.commit()) {
+                            r.code="cache_io"; r.error="无法保存缩略图，请检查缓存位置及可用空间："+out.errorString();
+                        }
                         r.image.reset();
                     }
                 }

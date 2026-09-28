@@ -18,6 +18,7 @@ public:
     void clearCache();
     void trimCache(qint64 limit=5LL*1024*1024*1024);
 signals:
+    void started(quint64 id);
     void ready(const hdr::DecodeResult &result);
 private:
     struct Job { quint64 id=0; Entry entry; bool preview=false; QRect region; };
