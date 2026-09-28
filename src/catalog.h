@@ -21,6 +21,7 @@ public:
     void upsert(const Entries &entries);
     void decoded(const DecodeResult &result);
     void setStatus(const QString &path, const QString &status, const QString &error);
+    void setStatuses(const QStringList &paths, const QString &status, const QString &error);
     void setFavorites(const Entries &entries, bool value);
     void removeFile(const QString &path);
     bool backupFavorites();

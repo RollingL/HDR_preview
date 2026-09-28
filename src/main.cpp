@@ -1,6 +1,7 @@
 #include "worker.h"
 #include "decode.h"
 #include "catalog.h"
+#include "gallery.h"
 #include <QApplication>
 #include <QCoreApplication>
 #include <QMainWindow>
@@ -45,13 +46,19 @@ int main(int argc,char **argv) {
         return hdr::runWorker(app.arguments()[2],app.arguments()[3]);
     }
     QApplication app(argc,argv);
-    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.1.0");
+    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.2.0");
     qRegisterMetaType<hdr::Entries>(); qRegisterMetaType<hdr::DecodeResult>();
     QTemporaryDir smokeDir;
     const bool smoke=app.arguments().contains("--smoke-test");
     auto data=smoke?smokeDir.path():QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     hdr::Catalog catalog(data); if(!catalog.open()) { if(smoke) qCritical().noquote()<<catalog.error(); else QMessageBox::critical(nullptr,"索引无法打开",catalog.error()); return 1; }
     hdr::DecodeService decoder(data+"/thumbnails");
+    if (!app.arguments().contains("--risk-probe")) {
+        hdr::GalleryWindow gallery(catalog,decoder);
+        gallery.show();
+        if(smoke) QTimer::singleShot(250,&app,&QCoreApplication::quit);
+        return app.exec();
+    }
     QMainWindow window; window.setWindowTitle("HDR Shelf · Phase 1 风险原型"); window.resize(1100,760);
     auto central=new QWidget; auto layout=new QVBoxLayout(central);
     auto title=new QLabel("HDR Shelf   /   HDR 素材预览"); title->setStyleSheet("font-size:24px;font-weight:600;padding:16px"); layout->addWidget(title);

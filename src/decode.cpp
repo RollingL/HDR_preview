@@ -17,7 +17,7 @@ DecodeService::~DecodeService() { disconnect(&process_,nullptr,this,nullptr); ca
 QString DecodeService::thumbnailPath(const Entry &e) const { return cache_+'/'+cacheKey(e.path,e.version)+".png"; }
 quint64 DecodeService::request(const Entry &e,bool preview,const QRect &region) {
     if(!preview) {
-        if(active_.id && !active_.preview && active_.entry.path==e.path && active_.entry.version==e.version) return active_.id;
+        if(active_.id && !canceled_ && !active_.preview && active_.entry.path==e.path && active_.entry.version==e.version) return active_.id;
         for(const auto &j:queue_) if(!j.preview && j.entry.path==e.path && j.entry.version==e.version) return j.id;
     } else cancelPreview();
     Job j{++serial_,e,preview,region};

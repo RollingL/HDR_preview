@@ -70,21 +70,31 @@ void Catalog::addRoot(const QString &path) {
     QSqlQuery q(db_); q.prepare("INSERT OR IGNORE INTO roots VALUES(?)"); q.addBindValue(normalizedPath(path));
     if (!q.exec()) emit failure(q.lastError().text()); emit changed();
 }
-void Catalog::removeRoot(const QString &path) { QSqlQuery q(db_); q.prepare("DELETE FROM roots WHERE path=?"); q.addBindValue(path); if (!q.exec()) emit failure(q.lastError().text()); prune(); emit changed(); }
+void Catalog::removeRoot(const QString &path) { QSqlQuery q(db_); q.prepare("DELETE FROM roots WHERE path=?"); q.addBindValue(normalizedPath(path)); if (!q.exec()) { emit failure(q.lastError().text()); return; } prune(); emit changed(); }
 void Catalog::setExclusions(const QStringList &paths) {
-    db_.transaction(); execute("DELETE FROM exclusions");
-    for (const auto &p : paths) { QSqlQuery q(db_); q.prepare("INSERT OR IGNORE INTO exclusions VALUES(?)"); q.addBindValue(normalizedPath(p)); if (!q.exec()) emit failure(q.lastError().text()); }
-    db_.commit(); prune(); emit changed();
+    if(!db_.transaction()) { emit failure(db_.lastError().text()); return; }
+    if(!execute("DELETE FROM exclusions")) { db_.rollback(); return; }
+    QSqlQuery q(db_); q.prepare("INSERT OR IGNORE INTO exclusions VALUES(?)");
+    for (const auto &p : paths) {
+        q.bindValue(0,normalizedPath(p));
+        if(!q.exec()) { db_.rollback(); emit failure(q.lastError().text()); return; }
+    }
+    if(!db_.commit()) { db_.rollback(); emit failure(db_.lastError().text()); return; }
+    prune(); emit changed();
 }
 void Catalog::prune() {
-    auto r = roots(), x = exclusions(); auto all = entries();
-    db_.transaction();
+    const auto r = roots(), x = exclusions(); const auto all = entries();
+    if(!db_.transaction()) { emit failure(db_.lastError().text()); return; }
+    QSqlQuery q(db_); q.prepare("DELETE FROM files WHERE id=?");
     for (const auto &e : all) {
         bool keep = false; for (const auto &p : r) if (inside(e.path,p)) keep = true;
         for (const auto &p : x) if (inside(e.path,p)) keep = false;
-        if (!keep) { QSqlQuery q(db_); q.prepare("DELETE FROM files WHERE id=?"); q.addBindValue(e.id); q.exec(); }
+        if(!keep) {
+            q.bindValue(0,e.id);
+            if(!q.exec()) { db_.rollback(); emit failure(q.lastError().text()); return; }
+        }
     }
-    db_.commit();
+    if(!db_.commit()) { db_.rollback(); emit failure(db_.lastError().text()); }
 }
 Entries Catalog::entries() const {
     QSqlQuery q(db_); q.exec("SELECT id,path,version,size,modified,format,width,height,channels,color,status,error,favorite FROM files");
@@ -97,6 +107,7 @@ Entries Catalog::entries() const {
     return out;
 }
 void Catalog::upsert(const Entries &list) {
+    if(list.isEmpty()) return;
     if (!db_.transaction()) { emit failure(db_.lastError().text()); return; }
     QSqlQuery q(db_);
     q.prepare("INSERT INTO files(path,version,size,modified,format,favorite) VALUES(?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET version=excluded.version,size=excluded.size,modified=excluded.modified,format=excluded.format,width=CASE WHEN files.version=excluded.version THEN files.width ELSE 0 END,height=CASE WHEN files.version=excluded.version THEN files.height ELSE 0 END,channels=CASE WHEN files.version=excluded.version THEN files.channels ELSE 0 END,color=CASE WHEN files.version=excluded.version THEN files.color ELSE '' END,status=CASE WHEN files.version=excluded.version AND files.status NOT IN ('offline','missing') THEN files.status ELSE 'pending' END,error=CASE WHEN files.version=excluded.version AND files.status NOT IN ('offline','missing') THEN files.error ELSE '' END");
@@ -104,7 +115,8 @@ void Catalog::upsert(const Entries &list) {
         q.bindValue(0,e.path); q.bindValue(1,e.version); q.bindValue(2,e.size); q.bindValue(3,e.modified); q.bindValue(4,e.format); q.bindValue(5,favorites_.value(e.path).toBool());
         if (!q.exec()) { db_.rollback(); emit failure(q.lastError().text()); return; }
     }
-    if (!db_.commit()) emit failure(db_.lastError().text()); emit changed();
+    if (!db_.commit()) { db_.rollback(); emit failure(db_.lastError().text()); return; }
+    emit changed();
 }
 void Catalog::decoded(const DecodeResult &r) {
     QSqlQuery q(db_);
@@ -118,15 +130,33 @@ void Catalog::decoded(const DecodeResult &r) {
     if (!q.exec()) emit failure(q.lastError().text()); emit changed();
 }
 void Catalog::setStatus(const QString &p,const QString &s,const QString &e) {
-    QSqlQuery q(db_); q.prepare("UPDATE files SET status=?,error=? WHERE path=?"); q.addBindValue(s); q.addBindValue(e); q.addBindValue(p); if(!q.exec()) emit failure(q.lastError().text()); emit changed();
+    setStatuses({p},s,e);
+}
+void Catalog::setStatuses(const QStringList &paths,const QString &status,const QString &error) {
+    if(paths.isEmpty()) return;
+    if(!db_.transaction()) { emit failure(db_.lastError().text()); return; }
+    QSqlQuery q(db_); q.prepare("UPDATE files SET status=?,error=? WHERE path=?");
+    for(const auto &path:paths) {
+        q.bindValue(0,status); q.bindValue(1,error); q.bindValue(2,path);
+        if(!q.exec()) { db_.rollback(); emit failure(q.lastError().text()); return; }
+    }
+    if(!db_.commit()) { db_.rollback(); emit failure(db_.lastError().text()); return; }
+    emit changed();
 }
 void Catalog::setFavorites(const Entries &entries, bool value) {
+    if(entries.isEmpty()) return;
     const auto before = favorites_;
     for (const auto &e : entries) { if (value) favorites_[e.path] = true; else favorites_.remove(e.path); }
     if (!backupFavorites()) { favorites_=before; return; }
-    db_.transaction();
-    for (const auto &e : entries) { QSqlQuery q(db_); q.prepare("UPDATE files SET favorite=? WHERE path=?"); q.addBindValue(value); q.addBindValue(e.path); q.exec(); }
-    db_.commit(); emit changed();
+    // JSON remains authoritative if SQLite fails; replayed on next startup.
+    if(!db_.transaction()) { emit failure(db_.lastError().text()); return; }
+    QSqlQuery q(db_); q.prepare("UPDATE files SET favorite=? WHERE path=?");
+    for (const auto &e : entries) {
+        q.bindValue(0,value); q.bindValue(1,e.path);
+        if(!q.exec()) { db_.rollback(); emit failure(q.lastError().text()); return; }
+    }
+    if(!db_.commit()) { db_.rollback(); emit failure(db_.lastError().text()); return; }
+    emit changed();
 }
 bool Catalog::backupFavorites() {
     QSaveFile f(directory_ + "/favorites.json");

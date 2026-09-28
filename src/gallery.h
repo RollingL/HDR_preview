@@ -1,0 +1,51 @@
+#pragma once
+#include "catalog.h"
+#include "decode.h"
+#include <QAbstractListModel>
+#include <QCache>
+#include <QMainWindow>
+#include <QPixmap>
+#include <QSortFilterProxyModel>
+#include <memory>
+
+namespace hdr {
+class GalleryModel : public QAbstractListModel {
+public:
+    explicit GalleryModel(DecodeService &decoder, QObject *parent=nullptr);
+    int rowCount(const QModelIndex &parent={}) const override;
+    QVariant data(const QModelIndex &index, int role=Qt::DisplayRole) const override;
+    void setEntries(Entries entries);
+    const Entry &entry(int row) const { return entries_.at(row); }
+    const Entries &entries() const { return entries_; }
+    void thumbnailReady(const QString &path);
+private:
+    Entries entries_;
+    DecodeService &decoder_;
+    mutable QCache<QString,QPixmap> images_{64*1024}; // KiB, bounded independently of library size.
+};
+class GalleryFilter : public QSortFilterProxyModel {
+public:
+    enum Sort { Name, Resolution, Size, Modified };
+    explicit GalleryFilter(QObject *parent=nullptr);
+    void setFilters(const QString &text,const QString &format,const QString &root,int resolution,bool favorite,int status);
+    void setSort(Sort field, Qt::SortOrder order);
+protected:
+    bool filterAcceptsRow(int row,const QModelIndex &parent) const override;
+    bool lessThan(const QModelIndex &a,const QModelIndex &b) const override;
+private:
+    QString text_,format_,root_;
+    int resolution_=0,status_=0;
+    bool favorite_=false;
+    Sort sort_=Name;
+};
+class GalleryWindow : public QMainWindow {
+public:
+    GalleryWindow(Catalog &catalog, DecodeService &decoder, QWidget *parent=nullptr);
+    ~GalleryWindow() override;
+protected:
+    bool eventFilter(QObject *watched,QEvent *event) override;
+private:
+    struct State;
+    std::unique_ptr<State> s_;
+};
+}

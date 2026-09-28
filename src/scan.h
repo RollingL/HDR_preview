@@ -14,6 +14,7 @@ public:
 signals:
     void batch(const hdr::Entries &entries);
     void unavailable(const QString &path, const QString &status, const QString &error);
+    void unavailableBatch(const QStringList &paths, const QString &status, const QString &error);
     void progress(int files, int errors);
     void finished(bool canceled);
 private:

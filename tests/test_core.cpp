@@ -141,6 +141,14 @@ private slots:
         QVERIFY(QFile::remove(cache));QVERIFY(QDir().mkpath(cache));decoder.request(e);
         QTRY_COMPARE_WITH_TIMEOUT(results.size(),2,15000);QVERIFY(qvariant_cast<DecodeResult>(results[1][0]).error.isEmpty());QVERIFY(QFile::exists(decoder.thumbnailPath(e)));
     }
+    void canceledThumbnailCanBeRequestedAgain(){
+        const auto path=sample("cancel-retry.exr");DecodeService decoder(temp.filePath("cancel-retry-cache"));
+        Entry e;e.path=path;e.version=fileVersion(path);QSignalSpy results(&decoder,&DecodeService::ready);
+        bool restarted=false;quint64 first=0,second=0;
+        connect(&decoder,&DecodeService::started,this,[&](quint64 id){if(restarted)return;restarted=true;first=id;decoder.cancelAll();second=decoder.request(e);});
+        decoder.request(e);QTRY_COMPARE_WITH_TIMEOUT(results.size(),1,15000);
+        QVERIFY(second!=first);QCOMPARE(qvariant_cast<DecodeResult>(results[0][0]).id,second);QVERIFY(qvariant_cast<DecodeResult>(results[0][0]).error.isEmpty());
+    }
     void scanOverlapExclude(){
         const auto root=temp.filePath("scan");QDir().mkpath(root+"/nested");QDir().mkpath(root+"/excluded");
         for(const auto &p:QStringList{root+"/one.HDR",root+"/nested/two.exr",root+"/excluded/skip.exr"}){QFile f(p);QVERIFY(f.open(QIODevice::WriteOnly));f.write("x");}
