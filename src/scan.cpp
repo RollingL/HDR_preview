@@ -12,7 +12,8 @@ void ScanService::start(const QStringList &roots,const QStringList &excluded,con
     if(busy()) return; cancel_=std::make_shared<std::atomic_bool>(false); auto stop=cancel_;
     watcher_.setFuture(QtConcurrent::run([this,roots,excluded,known,stop]{
         QSet<QString> visited, seen; QStringList unavailableRoots; int count=0, errors=0; Entries batchEntries;
-        auto excludedPath=[&](const QString &p){ for(const auto &x:excluded) if(inside(p,x)) return true; return false; };
+        QStringList normalizedExcluded; for(const auto &x:excluded) normalizedExcluded << normalizedPath(x);
+        auto excludedPath=[&](const QString &p){ for(const auto &x:normalizedExcluded) if(inside(p,x)) return true; return false; };
         QStringList queue=roots;
         while(!queue.isEmpty() && !*stop) {
             auto path=normalizedPath(queue.takeLast()); if(visited.contains(path) || excludedPath(path)) continue; visited.insert(path);

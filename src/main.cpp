@@ -27,7 +27,7 @@ int main(int argc,char **argv) {
     QTemporaryDir smokeDir;
     const bool smoke=app.arguments().contains("--smoke-test");
     auto data=smoke?smokeDir.path():QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-    hdr::Catalog catalog(data); if(!catalog.open()) { QMessageBox::critical(nullptr,"索引无法打开",catalog.error()); return 1; }
+    hdr::Catalog catalog(data); if(!catalog.open()) { if(smoke) qCritical().noquote()<<catalog.error(); else QMessageBox::critical(nullptr,"索引无法打开",catalog.error()); return 1; }
     hdr::DecodeService decoder(data+"/thumbnails");
     QMainWindow window; window.setWindowTitle("HDR Shelf · Phase 1 风险原型"); window.resize(1100,760);
     auto central=new QWidget; auto layout=new QVBoxLayout(central);

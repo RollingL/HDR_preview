@@ -15,11 +15,9 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      - uses: jurplel/install-qt-action@v4
-        with:
-          version: '6.11.2'
-          arch: win64_msvc2022_64
-          cache: true
+      - name: Install official Qt binaries
+        shell: pwsh
+        run: ./scripts/install-qt-windows.ps1
       - name: Prepare pinned vcpkg
         shell: pwsh
         run: |

@@ -46,6 +46,30 @@ private slots:
     void decodeFormats(){QFETCH(QString,ext);QFETCH(bool,tiled);auto path=sample("sample."+ext,tiled);QVERIFY(!path.isEmpty());auto r=run(path);QVERIFY2(r["error"].toString().isEmpty(),qPrintable(r["error"].toString()));QCOMPARE(r["width"].toInt(),64);QCOMPARE(r["metadata"].toObject()["channels"].toInt(),3);}
     void offsetAndRegion(){auto path=sample("offset.exr",true,-16,24,OIIO::TypeDesc::FLOAT);QVERIFY(!path.isEmpty());auto r=run(path,{5,3,20,10});QVERIFY2(r["error"].toString().isEmpty(),qPrintable(r["error"].toString()));QCOMPARE(r["width"].toInt(),20);QCOMPARE(r["height"].toInt(),10);QCOMPARE(r["metadata"].toObject()["x"].toInt(),-16);}
     void corruptDoesNotStopNext(){auto path=temp.filePath("bad.exr");QFile f(path);QVERIFY(f.open(QIODevice::WriteOnly));f.write("bad data");f.close();QCOMPARE(run(path)["code"].toString(),QString("corrupt"));auto good=sample("after.exr");QVERIFY(run(good)["error"].toString().isEmpty());}
+    void large16K(){
+        const auto path=temp.filePath("large16k.exr");
+        OIIO::ImageSpec spec(16384,8192,3,OIIO::TypeDesc::HALF);
+        auto output=OIIO::ImageOutput::create(path.toStdString());QVERIFY(output);QVERIFY(output->open(path.toStdString(),spec));
+        std::vector<float> row(16384*3,.18f);
+        for(int y=0;y<8192;++y) QVERIFY(output->write_scanline(y,0,OIIO::TypeDesc::FLOAT,row.data()));
+        QVERIFY(output->close());
+        auto r=run(path);QVERIFY2(r["error"].toString().isEmpty(),qPrintable(r["error"].toString()));
+        QCOMPARE(r["metadata"].toObject()["width"].toInt(),16384);QCOMPARE(r["width"].toInt(),64);QCOMPARE(r["height"].toInt(),32);
+    }
+    void unsupportedChannels(){
+        auto path=temp.filePath("layers.exr"); OIIO::ImageSpec spec(4,4,5,OIIO::TypeDesc::FLOAT);
+        auto out=OIIO::ImageOutput::create(path.toStdString());QVERIFY(out);QVERIFY(out->open(path.toStdString(),spec));
+        std::vector<float> pixels(4*4*5,1.f);QVERIFY(out->write_image(OIIO::TypeDesc::FLOAT,pixels.data()));QVERIFY(out->close());
+        QCOMPARE(run(path)["code"].toString(),QString("unsupported"));
+    }
+    void decoderQueueSurvivesFailure(){
+        auto bad=temp.filePath("queue-bad.exr");QFile f(bad);QVERIFY(f.open(QIODevice::WriteOnly));f.write("bad");f.close();
+        auto good=sample("queue-good.exr");DecodeService decoder(temp.filePath("thumbs"));QSignalSpy results(&decoder,&DecodeService::ready);
+        Entry a;a.path=bad;a.version=fileVersion(bad);Entry b;b.path=good;b.version=fileVersion(good);
+        decoder.request(a);decoder.request(b);QTRY_COMPARE_WITH_TIMEOUT(results.size(),2,15000);
+        QCOMPARE(qvariant_cast<DecodeResult>(results[0][0]).code,QString("corrupt"));
+        QVERIFY(qvariant_cast<DecodeResult>(results[1][0]).error.isEmpty());QVERIFY(QFile::exists(decoder.thumbnailPath(b)));
+    }
     void catalogPersistenceAndChange(){
         auto dir=temp.filePath("catalog");auto path=sample("catalog.exr");Entry e;e.path=normalizedPath(path);e.version=fileVersion(path);e.size=QFileInfo(path).size();e.format="exr";
         {Catalog c(dir);QVERIFY2(c.open(),qPrintable(c.error()));c.addRoot(temp.path());c.upsert({e,e});QCOMPARE(c.entries().size(),1);c.setFavorites({e},true);DecodeResult r;r.path=e.path;r.version=e.version;r.metadata={{"width",64},{"height",32},{"channels",3},{"color","linear"}};c.decoded(r);QCOMPARE(c.entries()[0].width,64);e.version+="changed";c.upsert({e});QCOMPARE(c.entries()[0].width,0);QVERIFY(c.entries()[0].favorite);c.decoded(r);QCOMPARE(c.entries()[0].width,0);}

@@ -1,0 +1,25 @@
+param([string]$Destination = "$pwd/.tools/Qt")
+$ErrorActionPreference = 'Stop'
+# Qt 6.11 repositories are split by compiler; aqt 3.3.0 still uses the old layout.
+$base = 'https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6112/qt6_6112_msvc2022_64'
+[xml]$index = (Invoke-WebRequest "$base/Updates.xml").Content
+$package = $index.Updates.PackageUpdate | Where-Object { $_.Name -eq 'qt.qt6.6112.win64_msvc2022_64' }
+if (!$package) { throw 'Official Qt package metadata was not found' }
+New-Item -ItemType Directory -Force $Destination | Out-Null
+foreach ($archive in ($package.DownloadableArchives -split ', ')) {
+  if ($archive -notmatch '^(qtbase|qttools|qtsvg|d3dcompiler|opengl32sw)') { continue }
+  $url = "$base/$($package.Name)/$($package.Version)$archive"
+  $file = Join-Path $Destination $archive
+  Invoke-WebRequest $url -OutFile $file
+  $expected = ((Invoke-WebRequest "$url.sha1").Content).Trim().ToLower()
+  $actual = (Get-FileHash $file -Algorithm SHA1).Hash.ToLower()
+  if ($actual -ne $expected) { throw "Checksum mismatch: $archive" }
+  & 7z x -y "-o$Destination" $file | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "Extraction failed: $archive" }
+  Remove-Item $file
+}
+$prefix = Join-Path $Destination '6.11.2/msvc2022_64'
+if (!(Test-Path "$prefix/bin/qmake.exe")) { throw 'Qt install layout does not match expected prefix' }
+"[Paths]`nPrefix=.." | Set-Content "$prefix/bin/qt.conf" -Encoding utf8
+if ($env:GITHUB_ENV) { "QT_ROOT_DIR=$prefix" >> $env:GITHUB_ENV; "$prefix/bin" >> $env:GITHUB_PATH }
+Write-Output "Qt prefix: $prefix"

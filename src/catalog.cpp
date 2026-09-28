@@ -34,8 +34,10 @@ bool Catalog::open() {
         error_ = "索引检查失败。请备份数据目录，再移走 catalog.sqlite 及其 -wal/-shm 文件，重启后重新添加目录。收藏备份应保留。";
         return false;
     }
+    check.finish();
     QSqlQuery v(db_); v.exec("PRAGMA user_version"); v.next();
     if (v.value(0).toInt() > 1) { error_ = "索引由更新版本创建，请使用更新的应用。"; return false; }
+    v.finish();
     // Schema 1 is the initial version. Future migrations must backup before changing it.
     return execute("PRAGMA journal_mode=WAL") && execute("PRAGMA busy_timeout=5000") &&
       execute("CREATE TABLE IF NOT EXISTS roots(path TEXT PRIMARY KEY)") &&

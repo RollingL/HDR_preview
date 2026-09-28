@@ -11,7 +11,9 @@
 #include <QElapsedTimer>
 #include <cmath>
 #include <algorithm>
-#ifndef Q_OS_WIN
+#ifdef Q_OS_WIN
+#include <windows.h>
+#else
 #include <sys/resource.h>
 #endif
 namespace hdr {
@@ -120,7 +122,17 @@ QJsonObject decode(const QJsonObject &req, const QString &output) {
 }
 }
 int runWorker(const QString &request,const QString &response) {
-#ifndef Q_OS_WIN
+#ifdef Q_OS_WIN
+    HANDLE job=CreateJobObjectW(nullptr,nullptr);
+    if(job) {
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
+        info.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+        info.ProcessMemoryLimit=2ULL*1024*1024*1024;
+        if(!SetInformationJobObject(job,JobObjectExtendedLimitInformation,&info,sizeof(info)) || !AssignProcessToJobObject(job,GetCurrentProcess())) {
+            CloseHandle(job); job=nullptr;
+        }
+    }
+#else
     // Limits apply only to this disposable decoder, never the GUI process.
     struct rlimit limit{2ULL*1024*1024*1024,2ULL*1024*1024*1024};
     setrlimit(RLIMIT_DATA,&limit);
