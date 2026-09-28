@@ -57,7 +57,7 @@ private slots:
         QVERIFY(times[28]<1000000000LL);
     }
     void backgroundDecodeSurvivesBadFile() {
-        QTemporaryDir tmp;const auto root=tmp.filePath("images");QVERIFY(QDir().mkpath(root));
+        QTemporaryDir tmp;const auto root=tmp.filePath(QString::fromUtf8("素材 空格"));QVERIFY(QDir().mkpath(root));
         auto output=OIIO::ImageOutput::create((root+"/good.hdr").toStdString());QVERIFY(output);
         OIIO::ImageSpec spec(4,2,3,OIIO::TypeDesc::FLOAT);QVERIFY(output->open((root+"/good.hdr").toStdString(),spec));
         float pixels[24];std::fill(std::begin(pixels),std::end(pixels),.5f);QVERIFY(output->write_image(OIIO::TypeDesc::FLOAT,pixels));QVERIFY(output->close());
