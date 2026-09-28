@@ -16,6 +16,28 @@
 #include <QFileInfo>
 #include <QMessageBox>
 #include <QScrollArea>
+#include <QDrag>
+#include <QMimeData>
+#include <QMouseEvent>
+#include <QHBoxLayout>
+#include <QFile>
+#include <QUrl>
+// A deliberately separate Phase 1 probe: it never operates on user artwork.
+class ProbeDragButton : public QPushButton {
+public:
+    QString path;
+    explicit ProbeDragButton(QWidget *parent=nullptr):QPushButton("拖动测试文件到资源管理器（复制）",parent) {}
+protected:
+    void mousePressEvent(QMouseEvent *e) override { start_=e->position().toPoint();QPushButton::mousePressEvent(e); }
+    void mouseMoveEvent(QMouseEvent *e) override {
+        if((e->buttons()&Qt::LeftButton) && (e->position().toPoint()-start_).manhattanLength()>=QApplication::startDragDistance() && QFile::exists(path)) {
+            QDrag drag(this);auto mime=new QMimeData;mime->setUrls({QUrl::fromLocalFile(path)});drag.setMimeData(mime);drag.exec(Qt::CopyAction,Qt::CopyAction);setDown(false);return;
+        }
+        QPushButton::mouseMoveEvent(e);
+    }
+private:
+    QPoint start_;
+};
 int main(int argc,char **argv) {
     if(argc==4 && QString::fromLocal8Bit(argv[1])=="--decode") {
         QCoreApplication app(argc,argv);
@@ -36,6 +58,20 @@ int main(int argc,char **argv) {
     auto info=new QLabel("Phase 1：验证本机图像解码、普通屏幕显示和独立进程恢复。"); info->setWordWrap(true); layout->addWidget(info);
     auto scroll=new QScrollArea; auto image=new QLabel; image->setAlignment(Qt::AlignCenter); scroll->setWidget(image); scroll->setWidgetResizable(true); layout->addWidget(scroll,1);
     auto exposure=new QSlider(Qt::Horizontal); exposure->setRange(-100,100); layout->addWidget(new QLabel("曝光 −10 EV 至 +10 EV")); layout->addWidget(exposure);
+    QTemporaryDir fileProbe;
+    auto probeInfo=new QLabel("Phase 1 文件操作验证：只操作本程序生成的临时文本文件。");probeInfo->setWordWrap(true);layout->addWidget(probeInfo);
+    auto probes=new QHBoxLayout;auto createProbe=new QPushButton("生成测试文件");auto dragProbe=new ProbeDragButton;auto trashProbe=new QPushButton("测试移入回收站");
+    dragProbe->path=fileProbe.filePath("hdrshelf-file-operation-probe.txt");probes->addWidget(createProbe);probes->addWidget(dragProbe);probes->addWidget(trashProbe);layout->addLayout(probes);
+    QObject::connect(createProbe,&QPushButton::clicked,&window,[&]{
+        QFile f(dragProbe->path);if(!f.open(QIODevice::WriteOnly)){probeInfo->setText(f.errorString());return;}
+        f.write("HDR Shelf native file-operation probe. Safe to remove.\n");f.close();probeInfo->setText("测试文件："+dragProbe->path+"\n拖出时仅允许复制，随后可验证移入回收站。");
+    });
+    QObject::connect(trashProbe,&QPushButton::clicked,&window,[&]{
+        if(!QFile::exists(dragProbe->path)){probeInfo->setText("请先生成测试文件。");return;}
+        QFile f(dragProbe->path);QString trashed;
+        if(f.moveToTrash(&trashed)) probeInfo->setText("测试文件已移入回收站。可在回收站检查；图像原文件未参与此测试。");
+        else probeInfo->setText("无法移入回收站，文件保留在原处："+f.errorString());
+    });
     window.setCentralWidget(central);
     std::shared_ptr<hdr::FloatImage> current;
     auto update=[&]{if(current) image->setPixmap(QPixmap::fromImage(hdr::toneMap(*current,exposure->value()/10.,true)));};
