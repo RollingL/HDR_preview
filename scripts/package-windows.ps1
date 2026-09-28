@@ -18,8 +18,21 @@ if (!(Test-Path "$crt/vcruntime140.dll") -or !(Test-Path "$crt/msvcp140.dll")) {
   throw "MSVC x64 redistributable DLL directory is missing: $crt"
 }
 Copy-Item "$crt/*.dll" $stage -Force
-Copy-Item README.md $stage -Force
+Copy-Item docs/PROTOTYPE_README.md (Join-Path $stage 'README.md') -Force
+Copy-Item docs/WINDOWS_ACCEPTANCE.md $stage -Force
 Copy-Item docs/THIRD_PARTY.md $stage -Force
+$revision = git rev-parse HEAD
+if ($LASTEXITCODE -ne 0) { throw 'Cannot identify packaged Git revision' }
+$qtVersion = & "$QtPrefix/bin/qmake.exe" -query QT_VERSION
+if ($LASTEXITCODE -ne 0) { throw 'Cannot identify packaged Qt version' }
+$manifest = Get-Content vcpkg.json -Raw | ConvertFrom-Json
+@"
+HDRShelf Windows x64 Phase 1 prototype
+Git revision: $revision
+Qt version: $qtVersion
+vcpkg baseline: $($manifest.'builtin-baseline')
+Build time (UTC): $([DateTime]::UtcNow.ToString('o'))
+"@ | Set-Content (Join-Path $stage 'BUILD_INFO.txt') -Encoding utf8
 $licenses = Join-Path $stage 'licenses'
 New-Item -ItemType Directory -Force $licenses | Out-Null
 @'
