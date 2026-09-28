@@ -2,7 +2,7 @@
 
 面向 Windows 11 x64 的离线 HDRI 预览与管理工具。C++20、Qt 6 Widgets、OpenImageIO、SQLite；Mac 用于开发与验证。
 
-> Phase 1 环境与风险原型已通过 Mac/Windows 自动化及用户 Windows 11 基础实机检查，Phase 2 索引与图库已实现，Mac/Windows 自动化各 5/5 通过，用户十项图库交互检查全部通过，Phase 3 预览已实现并通过 Mac 自动化，Windows 包验证中。请先读 [项目状态](docs/PROJECT_STATUS.md)，不能把源码存在视为功能验收通过。
+> Phase 1 环境与风险原型已通过 Mac/Windows 自动化及用户 Windows 11 基础实机检查，Phase 2 索引与图库已实现，Mac/Windows 自动化各 5/5 通过，用户十项图库交互检查全部通过，Phase 3 预览已实现，Mac/Windows 自动化各 7/7 通过，等待预览实机反馈。请先读 [项目状态](docs/PROJECT_STATUS.md)，不能把源码存在视为功能验收通过。
 
 ## 文档导航
 
@@ -32,11 +32,11 @@
 
 私有仓库：[RollingL/HDR_preview](https://github.com/RollingL/HDR_preview)。
 
-[下载 Phase 2 图库测试包](https://github.com/RollingL/HDR_preview/actions/runs/36384526202)：登录后在 Artifacts 下载 `HDRShelf-windows-x64`，解开产物及内部 ZIP，运行 `HDRShelf.exe`。测试步骤见 [Phase 2 验收](docs/PHASE_2_ACCEPTANCE.md)。
+[下载 Phase 3 预览测试包](https://github.com/RollingL/HDR_preview/actions/runs/36392949394)：登录后在 Artifacts 下载 `HDRShelf-windows-x64`，解开产物及内部 ZIP，运行 `HDRShelf.exe`。测试步骤见 [Phase 3 验收](docs/PHASE_3_ACCEPTANCE.md)。
 
 实机验收必须涵盖资源管理器复制拖放、回收站、长路径、高 DPI、干净系统运行。未完成这些测试之前不宣称可发布。
 
-## Phase 2 当前功能
+## 当前功能
 
 添加多个素材目录、排除子目录、增量扫描和取消；缩略图网格与尺寸调节；名称/路径搜索，格式/目录/分辨率/收藏/状态筛选；名称/尺寸/大小/时间排序；多选收藏和详情；双击简易曝光预览。Phase 3 已加入缩放/平移、适应/100%/全屏、上一张/下一张、异步曝光、自动曝光与区域预览。重复清理在 Phase 4 实现。
 

@@ -4,13 +4,13 @@
 
 ## 当前阶段
 
-**Phase 1、Phase 2 已通过自动化及用户实机验收。用户确认 Phase 2 十项检查全部成功，Phase 3 预览已实现并通过 Mac 自动化，正在验证 Windows 包。**
+**Phase 1、Phase 2 已通过自动化及用户实机验收。用户确认 Phase 2 十项检查全部成功，Phase 3 预览已实现，Mac/Windows 各 7/7 自动化通过，测试包已生成，用户预览交互验收待反馈。**
 
 | Phase | 状态 | 验收证据 |
 |---|---|---|
 | 1 环境与风险原型 | 通过 | 隔离依赖安装完成；Mac 构建、3 项 CTest 通过；Windows 构建、CTest、隔离环境打包自检通过；用户实机确认预览/曝光、拖拽复制且源文件保留、测试文件进入回收站 |
 | 2 索引与图库 | 通过 | 多目录图库、搜索筛选排序、收藏和扫描交互已实现；Mac/Windows CTest 各 5/5 通过 |
-| 3 预览 | Windows 验证中 | 缩放、平移、区域预览、导航、全屏与异步曝光已实现；Mac 7/7 CTest 通过 |
+| 3 预览 | 自动化通过，待实机反馈 | 缩放、平移、区域预览、导航、全屏与异步曝光已实现；Mac/Windows 各 7/7 CTest 通过 |
 | 4 管理与查重 | 待开始 | — |
 | 5 恢复与性能 | 未验收 | 进程隔离与收藏保护已有回归；完整性能/恢复流程尚未验收 |
 | 6 Windows 发行 | 待开始 | — |
@@ -76,12 +76,16 @@
 - M1 合成 2048×1024 输入、1536 代理，快速改变三次曝光后的最终像素反馈单次观测为 120 ms；取消过期计算前观测最高约 279 ms。该数据含测试轮询和截图开销，非 Windows 性能验收或 p95 承诺。
 - 已修复：渲染 finished 排队时重复 setFuture 的竞态、输出尺寸上限导致同一区域无限解码、ROI 更新丢失自动曝光意图，以及透明 proxy/detail 重复合成风险。
 - **显示边界**：100% 为源坐标与物理屏幕像素的比例；单次代理/区域最长边 1536 像素，大窗口或高 DPI 时区域可能仍降采样。状态栏显示实际采样比例；继续放大可查看更小区域的逐像素细节，整个 4K 全屏逐像素显示仍需后续优化。
-- Windows 包与实机交互待验证，步骤见 `PHASE_3_ACCEPTANCE.md`。
+- Windows [运行 36392949394](https://github.com/RollingL/HDR_preview/actions/runs/36392949394) 全部成功，源码提交 `c7376219cf74a35f93ac6cd5c039aaac6c93b678`。
+- Windows CTest 7/7：core 11.46 s、catalog 1.08 s、gallery 2.80 s、preview_math 0.48 s、preview 5.15 s、packaged_decode 0.20 s、gui_smoke 0.39 s；便携包隔离环境启动和解码自检通过。
+- 从该运行 Artifacts 下载 `HDRShelf-windows-x64`。内部 ZIP 31,772,923 字节、94 条文件，完整性检查通过，包含 Phase 3 验收指南。
+- ZIP SHA-256：`dfd42657ac2755561c4ee74ee602647f183ec71125d83fd54119f58a5887e35f`；本地副本：`build-windows-phase3/HDRShelf-windows-x64/HDRShelf-windows-x64.zip`。
+- 用户 Windows 11 预览交互验收仍待反馈，步骤见 `PHASE_3_ACCEPTANCE.md`。
 
 ## 下一步
 
-1. 完成 Windows 预览构建、自动化与打包，交付 Phase 3 测试包。
-2. 收集预览实机反馈，后续进入 Phase 4 文件管理与查重。
+1. 收集 Phase 3 预览实机反馈，修复实际图像与交互场景的问题。
+2. 后续进入 Phase 4 文件管理与完全重复识别。
 
 ## 已知限制/外部依赖
 
