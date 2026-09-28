@@ -2,7 +2,7 @@
 
 面向 Windows 11 x64 的离线 HDRI 预览与管理工具。C++20、Qt 6 Widgets、OpenImageIO、SQLite；Mac 用于开发与验证。
 
-> 当前处于 Phase 1 环境与风险原型，Mac 与 Windows 自动构建、测试和 Windows 便携包自检已通过，等待 Windows 11 实机验收。请先读 [项目状态](docs/PROJECT_STATUS.md)，不能把源码存在视为功能验收通过。
+> Phase 1 环境与风险原型已通过 Mac/Windows 自动化及用户 Windows 11 基础实机检查，正在开发 Phase 2 索引与图库。请先读 [项目状态](docs/PROJECT_STATUS.md)，不能把源码存在视为功能验收通过。
 
 ## 文档导航
 
