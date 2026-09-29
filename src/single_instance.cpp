@@ -9,6 +9,7 @@
 #include <QThread>
 #include <QTimer>
 #include <QVariant>
+#include <algorithm>
 #ifdef Q_OS_WIN
 #include <windows.h>
 #endif
@@ -32,7 +33,7 @@ void SingleInstance::acceptConnections() {
             *message+=socket->readAll();
             if(message->contains('\n') || message->size()>=64) {
                 socket->setProperty("activationHandled",true);
-                if(*message==Activate) emit activationRequested();
+                if(*message==Activate) { socket->write("ok\n"); emit activationRequested(); }
                 // Let the sender close after its write completes. Closing a Windows
                 // named pipe here can make waitForBytesWritten report failure even
                 // though the activation message has already arrived.
@@ -85,11 +86,18 @@ SingleInstance::Result SingleInstance::start(const QString &dataDirectory) {
             AllowSetForegroundWindow(static_cast<DWORD>(primaryPid));
 #endif
         QLocalSocket socket;
-        socket.connectToServer(name,QIODevice::WriteOnly);
+        socket.connectToServer(name,QIODevice::ReadWrite);
         if(socket.waitForConnected(100)) {
-            if(socket.write(Activate)==Activate.size() && (socket.bytesToWrite()==0 || socket.waitForBytesWritten(200))) {
-                // No acknowledgement wait: the primary may still be loading before its event loop starts.
-                socket.disconnectFromServer(); return Result::AlreadyRunning;
+            if(socket.write(Activate)==Activate.size()) {
+                // Confirm delivery with the receiver. On Windows a synchronous
+                // write may finish before waitForBytesWritten can observe it.
+                QByteArray reply;QElapsedTimer responseTime;responseTime.start();
+                while(responseTime.elapsed()<500) {
+                    reply+=socket.readAll();
+                    if(reply=="ok\n") { socket.disconnectFromServer(); return Result::AlreadyRunning; }
+                    if(socket.state()==QLocalSocket::UnconnectedState)break;
+                    socket.waitForReadyRead(std::max(1,500-int(responseTime.elapsed())));
+                }
             }
         }
         communicationError=socket.errorString();
