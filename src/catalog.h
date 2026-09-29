@@ -26,6 +26,8 @@ public:
     void setStatuses(const QStringList &paths, const QString &status, const QString &error);
     void setFavorites(const Entries &entries, bool value);
     void removeFile(const QString &path);
+    // Removes index rows only; independent favorites and recent history survive.
+    bool removeFiles(const QStringList &paths);
     bool backupFavorites();
     void invalidateCache();
     QStringList recentPaths() const { return recent_; }

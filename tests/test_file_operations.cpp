@@ -41,6 +41,14 @@ private slots:
         action->trigger();QVERIFY(confirmed);QVERIFY(window.readingPaused());QVERIFY(!window.fileOperationsBusy());QVERIFY(QFile::exists(entry.path));QCOMPARE(catalog.entries().front().version,entry.version);
         window.setReadingPaused(false);window.setFileOperationsBusy(true);QVERIFY(window.readingPaused());QVERIFY(!view->dragEnabled());window.setFileOperationsBusy(false);QVERIFY(!window.readingPaused());QVERIFY(view->dragEnabled());
     }
+    void missingRemovalOnlyChangesIndexAndProtectsRecoveredFiles() {
+        QTemporaryDir dir;auto gone=makeFile(dir.filePath("Gone.HDR")),present=makeFile(dir.filePath("Present.HDR"));Catalog catalog(dir.filePath("data"));QVERIFY(catalog.open());catalog.upsert({gone,present});catalog.setFavorites({gone},true);catalog.setStatuses({gone.path,present.path},"missing","fixture");QVERIFY(QFile::remove(gone.path));DecodeService decoder(dir.filePath("cache"));GalleryWindow window(catalog,decoder);window.setReadingPaused(true);
+        auto *view=window.findChild<QListView*>("galleryView");auto *action=window.findChild<QAction*>("removeMissingAction");QVERIFY(action);view->selectAll();
+        bool defaultCancel=false;QTimer::singleShot(0,&window,[&]{auto *dialog=window.findChild<QDialog*>("removeMissingConfirmation");if(!dialog)return;defaultCancel=dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::No)->isDefault();dialog->reject();});action->trigger();QVERIFY(defaultCancel);QCOMPARE(catalog.entries().size(),2);
+        QTimer::singleShot(0,&window,[&]{if(auto *dialog=window.findChild<QDialog*>("removeMissingConfirmation"))dialog->accept();});action->trigger();QTRY_VERIFY(!window.fileOperationsBusy());QCOMPARE(catalog.entries().size(),1);QCOMPARE(catalog.entries().front().path,present.path);QVERIFY(QFile::exists(present.path));QVERIFY(!QFile::exists(gone.path));
+        // Re-discovery keeps the separate favorite backup.
+        catalog.upsert({gone});bool favorite=false;for(const auto &e:catalog.entries())if(e.path==gone.path)favorite=e.favorite;QVERIFY(favorite);
+    }
     void canceledScanCannotOverwriteCompletedFileOperation() {
         QTemporaryDir dir;auto entry=makeFile(dir.filePath("Keep.HDR"));Catalog catalog(dir.filePath("data"));QVERIFY(catalog.open());catalog.upsert({entry});DecodeService decoder(dir.filePath("cache"));GalleryWindow window(catalog,decoder);window.setReadingPaused(true);
         auto *scanner=window.findChild<ScanService*>();QVERIFY(scanner);

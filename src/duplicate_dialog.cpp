@@ -1,136 +1,120 @@
 #include "duplicate_dialog.h"
 #include "catalog.h"
+#include "decode.h"
 #include "duplicates.h"
+#include <QCache>
 #include <QCloseEvent>
 #include <QCoreApplication>
-#include <QComboBox>
 #include <QDialogButtonBox>
+#include <QFileInfo>
 #include <QFutureWatcher>
 #include <QHeaderView>
 #include <QLabel>
-#include <QListWidget>
-#include <QMessageBox>
-#include <QTextCursor>
+#include <QPainter>
 #include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
-#include <QSignalBlocker>
-#include <QSplitter>
+#include <QScrollBar>
+#include <QSet>
+#include <QStyledItemDelegate>
 #include <QTextEdit>
+#include <QTextCursor>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QtConcurrent>
+#include <array>
+#include <algorithm>
 
 namespace hdr {
-struct DuplicateDialog::State {
-    DuplicateDialog *dialog; Catalog &catalog;
-    QListWidget *groups; QTreeWidget *members; QComboBox *keep;
-    QPushButton *scan,*cancel,*clean; QLabel *status; QProgressBar *progress; QTextEdit *log;
-    QFutureWatcher<DuplicateScanResult> scanJob;
-    QFutureWatcher<DuplicateCleanupResult> cleanupJob;
-    QVector<DuplicateGroup> results; Cancel stop; bool working=false,closing=false,updating=false; quint64 generation=0;
-    State(DuplicateDialog *d,Catalog &c):dialog(d),catalog(c) {}
-    int groupIndex() const {return groups->currentRow();}
-    QStringList selectedPaths() const {
-        QStringList paths;
-        for(int i=0;i<members->topLevelItemCount();++i){const auto *item=members->topLevelItem(i);if(item->checkState(0)==Qt::Checked)paths<<item->data(0,Qt::UserRole).toString();}
-        return paths;
+namespace {
+constexpr int GroupRole=Qt::UserRole, MemberRole=Qt::UserRole+1;
+struct CleanupTask {DuplicateGroup group;QStringList selected;int number=0;};
+struct CleanupReport {QVector<DuplicateCleanupResult> groups;QVector<int> numbers;bool cancelled=false;};
+class DuplicateDelegate final:public QStyledItemDelegate {
+public:
+    std::function<QPixmap(const QModelIndex &)> thumbnail;
+    explicit DuplicateDelegate(QObject *parent):QStyledItemDelegate(parent){}
+    QSize sizeHint(const QStyleOptionViewItem &,const QModelIndex &index)const override{return QSize(300,index.parent().isValid()?128:44);}
+    void paint(QPainter *p,const QStyleOptionViewItem &o,const QModelIndex &index)const override {
+        if(!index.parent().isValid()||index.column()!=1){QStyledItemDelegate::paint(p,o,index);return;}
+        p->save();p->fillRect(o.rect,(o.state&QStyle::State_Selected)?o.palette.highlight():o.palette.base());
+        QRect imageRect(o.rect.left()+10,o.rect.top()+12,176,104);p->fillRect(imageRect,QColor(25,29,35));const auto image=thumbnail(index);
+        if(!image.isNull()){QSize size=image.size();size.scale(imageRect.size(),Qt::KeepAspectRatio);QRect target(QPoint(),size);target.moveCenter(imageRect.center());p->drawPixmap(target,image);}
+        else {p->setPen(o.palette.mid().color());p->drawText(imageRect,Qt::AlignCenter,index.data(Qt::UserRole+2).toString().isEmpty()?QStringLiteral("缩略图待读取"):index.data(Qt::UserRole+2).toString());}
+        const int left=imageRect.right()+18,width=std::max(0,o.rect.right()-left-12);p->setPen(o.palette.text().color());auto font=o.font;font.setBold(true);p->setFont(font);QFontMetrics fm(font);
+        p->drawText(QRect(left,o.rect.top()+23,width,25),Qt::AlignVCenter,fm.elidedText(index.data(Qt::DisplayRole).toString(),Qt::ElideMiddle,width));
+        p->setFont(o.font);p->setPen(o.palette.mid().color());p->drawText(QRect(left,o.rect.top()+58,width,24),Qt::AlignVCenter,o.fontMetrics.elidedText(index.data(Qt::ToolTipRole).toString(),Qt::ElideMiddle,width));
+        p->restore();
     }
-    void appendLog(const QString &text) {log->moveCursor(QTextCursor::End);log->insertPlainText(text+"\n");}
-    void buttons() {
-        scan->setEnabled(!working);cancel->setEnabled(working);groups->setEnabled(!working);members->setEnabled(!working);keep->setEnabled(!working);
-        clean->setEnabled(!working&&groupIndex()>=0&&!keep->currentData().toString().isEmpty()&&!selectedPaths().isEmpty());
-    }
-    void setBusy(bool value) {working=value;dialog->setProperty("duplicateBusy",value);buttons();}
-    void chooseGroup() {
-        updating=true;members->clear();keep->clear();keep->addItem("请选择一份保留文件",QString());
-        const int index=groupIndex();
-        if(index>=0&&index<results.size()) {
-            const auto &group=results[index];
-            for(const auto &member:group.members){const auto &entry=member.entry;auto *item=new QTreeWidgetItem(members);
-                item->setText(1,entryDisplayPath(entry));item->setToolTip(1,entryDisplayPath(entry));item->setText(2,humanSize(entry.size));
-                item->setText(3,member.hardLink?"硬链接 · 不参与清理":"独立文件");item->setData(0,Qt::UserRole,entry.path);item->setData(0,Qt::UserRole+1,member.hardLink);
-                item->setFlags(item->flags()|Qt::ItemIsUserCheckable);item->setCheckState(0,Qt::Unchecked);
-                if(member.hardLink){item->setFlags(item->flags()&~Qt::ItemIsUserCheckable);item->setData(0,Qt::CheckStateRole,QVariant());}
-                keep->addItem(entryDisplayPath(entry),entry.path);
-            }
-        }
-        updating=false;buttons();
-    }
-    void chooseKeep() {
-        if(updating)return;updating=true;const auto retained=keep->currentData().toString();keep->setToolTip(keep->currentText());
-        for(int i=0;i<members->topLevelItemCount();++i){auto *item=members->topLevelItem(i);const bool available=!item->data(0,Qt::UserRole+1).toBool()&&item->data(0,Qt::UserRole).toString()!=retained;
-            if(!available)item->setData(0,Qt::CheckStateRole,QVariant());
-            else if(!item->data(0,Qt::CheckStateRole).isValid())item->setCheckState(0,Qt::Unchecked);
-            item->setFlags(available?item->flags()|Qt::ItemIsUserCheckable:item->flags()&~Qt::ItemIsUserCheckable);
-            item->setText(0,item->data(0,Qt::UserRole).toString()==retained?"保留":"");
-        }
-        updating=false;buttons();
-    }
-    void startScan() {
-        if(working)return;results.clear();groups->clear();chooseGroup();log->clear();progress->setRange(0,0);status->setText("正在筛选大小并核验完整内容…");
-        stop=std::make_shared<std::atomic_bool>(false);setBusy(true);const auto snapshot=catalog.entries();const auto token=stop;const auto epoch=++generation;QPointer<DuplicateDialog> guarded(dialog);
-        scanJob.setFuture(QtConcurrent::run([snapshot,token,guarded,epoch]{
-            return findDuplicates(snapshot,token,[guarded,epoch](qint64 done,qint64 total,const QString &path){
-                if(!guarded)return;
-                QMetaObject::invokeMethod(QCoreApplication::instance(),[guarded,epoch,done,total,path]{if(!guarded)return;auto &s=*guarded->s_;if(!s.working||s.closing||s.generation!=epoch)return;
-                    s.progress->setRange(0,1000);s.progress->setValue(total>0?int(double(done)/double(total)*1000):0);
-                    s.status->setText(QString("正在核验 %1 / %2\n%3").arg(done).arg(total).arg(s.catalog.displayPath(path)));
-                },Qt::QueuedConnection);
-            });
-        }));
-    }
-    void finishScan() {
-        const auto result=scanJob.result();results=result.groups;
-        for(int i=0;i<results.size();++i){const auto &group=results[i];groups->addItem(QString("第 %1 组 · %2 份文件\n可清理容量上限 %3").arg(i+1).arg(group.members.size()).arg(humanSize(group.reclaimableBytes)));}
-        for(const auto &issue:result.issues)appendLog(catalog.displayPath(issue.path)+"\n"+issue.code+"："+issue.message);
-        progress->setRange(0,1000);progress->setValue(result.cancelled?0:1000);status->setText(QString("%1 · 找到 %2 组 · %3 项提示").arg(result.cancelled?"查重已取消":"查重完成").arg(results.size()).arg(result.issues.size()));
-        setBusy(false);if(!results.isEmpty())groups->setCurrentRow(0);if(closing)dialog->reject();
-    }
-    void startCleanup() {
-        const int index=groupIndex();const auto selected=selectedPaths();const auto retained=keep->currentData().toString();
-        if(working||index<0||index>=results.size()||selected.isEmpty()||retained.isEmpty())return;
-        const auto group=results[index];QStringList labels;QString keepLabel=retained;
-        for(const auto &member:group.members){if(selected.contains(member.entry.path))labels<<entryDisplayPath(member.entry);if(member.entry.path==retained)keepLabel=entryDisplayPath(member.entry);}
-        QDialog confirm(dialog);confirm.setWindowTitle("确认清理完全重复文件");confirm.setObjectName("duplicateCleanupConfirmation");confirm.resize(760,520);
-        QVBoxLayout confirmationLayout(&confirm);QLabel explanation(QString("将 %1 个所选文件移入回收站。清理前会重新核验内容；失败时不会永久删除。").arg(selected.size()),&confirm);explanation.setWordWrap(true);confirmationLayout.addWidget(&explanation);
-        QTextEdit paths(&confirm);paths.setObjectName("duplicateConfirmationPaths");paths.setReadOnly(true);paths.setPlainText("保留：\n"+keepLabel+"\n\n移入回收站：\n"+labels.join('\n'));confirmationLayout.addWidget(&paths,1);
-        QDialogButtonBox choices(QDialogButtonBox::Yes|QDialogButtonBox::No,&confirm);choices.button(QDialogButtonBox::Yes)->setText("移入回收站");choices.button(QDialogButtonBox::Yes)->setAutoDefault(false);choices.button(QDialogButtonBox::No)->setText("取消");choices.button(QDialogButtonBox::No)->setDefault(true);choices.button(QDialogButtonBox::No)->setFocus();confirmationLayout.addWidget(&choices);
-        QObject::connect(&choices,&QDialogButtonBox::accepted,&confirm,&QDialog::accept);QObject::connect(&choices,&QDialogButtonBox::rejected,&confirm,&QDialog::reject);
-        if(confirm.exec()!=QDialog::Accepted)return;
-        ++generation;
-        stop=std::make_shared<std::atomic_bool>(false);const auto token=stop;setBusy(true);progress->setRange(0,0);status->setText("正在重新核验并移入回收站…");
-        cleanupJob.setFuture(QtConcurrent::run([group,retained,selected,token]{return verifyAndTrashDuplicateGroup(group,retained,selected,token);}));
-    }
-    void finishCleanup() {
-        const auto result=cleanupJob.result();int succeeded=0;
-        if(!result.error.isEmpty())appendLog("清理未完成："+result.error);
-        for(const auto &item:result.items){appendLog((item.success?QString("已移入回收站："):QString("未移除："))+catalog.displayPath(item.path)+(item.error.isEmpty()?QString():"\n"+item.error));if(item.success){++succeeded;catalog.setStatus(item.path,"missing","已由重复清理移入回收站");}}
-        // Every destructive attempt invalidates the scan snapshot, including partial failures.
-        results.clear();groups->clear();chooseGroup();progress->setRange(0,1000);progress->setValue(0);
-        status->setText(QString("%1 · 已移入回收站 %2 项。请重新查重后继续。").arg(result.cancelled?"清理已取消":"本次清理结束").arg(succeeded));setBusy(false);if(closing)dialog->reject();
-    }
-    void requestCancel() {if(stop)*stop=true;cancel->setEnabled(false);status->setText("正在取消，请稍候…");}
 };
-DuplicateDialog::DuplicateDialog(Catalog &catalog,QWidget *parent):QDialog(parent),s_(std::make_unique<State>(this,catalog)) {
-    setWindowTitle("完全重复文件");resize(1120,760);setMinimumSize(800,560);auto &s=*s_;auto *layout=new QVBoxLayout(this);layout->setContentsMargins(20,20,20,16);layout->setSpacing(12);
-    auto *hint=new QLabel("按文件大小、SHA-256 和逐字节比较核验完全重复。先选择保留文件，再勾选要移入回收站的副本。",this);hint->setWordWrap(true);layout->addWidget(hint);
-    auto *actions=new QHBoxLayout;s.scan=new QPushButton("重新查重",this);s.scan->setObjectName("duplicatesScanButton");s.cancel=new QPushButton("取消查重 / 清理",this);s.cancel->setObjectName("duplicatesCancelButton");actions->addWidget(s.scan);actions->addWidget(s.cancel);actions->addStretch();layout->addLayout(actions);
-    s.status=new QLabel(this);s.status->setObjectName("duplicateStatus");s.status->setWordWrap(true);s.status->setTextFormat(Qt::PlainText);layout->addWidget(s.status);s.progress=new QProgressBar(this);s.progress->setTextVisible(false);layout->addWidget(s.progress);
-    auto *splitter=new QSplitter(this);s.groups=new QListWidget(splitter);s.groups->setObjectName("duplicateGroups");s.groups->setMinimumWidth(220);s.groups->setWordWrap(true);
-    auto *pane=new QWidget(splitter);auto *paneLayout=new QVBoxLayout(pane);paneLayout->setContentsMargins(8,0,0,0);paneLayout->addWidget(new QLabel("保留文件",pane));s.keep=new QComboBox(pane);s.keep->setObjectName("duplicateKeepCombo");s.keep->setMinimumContentsLength(20);s.keep->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);paneLayout->addWidget(s.keep);
-    s.members=new QTreeWidget(pane);s.members->setObjectName("duplicateMembers");s.members->setRootIsDecorated(false);s.members->setHeaderLabels({"清理","完整路径","大小","存储关系"});s.members->setColumnWidth(0,100);s.members->setTextElideMode(Qt::ElideMiddle);s.members->setColumnWidth(1,380);s.members->setColumnWidth(2,90);s.members->setColumnWidth(3,170);s.members->header()->setStretchLastSection(false);s.members->header()->setSectionResizeMode(1,QHeaderView::Stretch);paneLayout->addWidget(s.members);splitter->setStretchFactor(1,1);splitter->setSizes({250,830});layout->addWidget(splitter,1);
-    auto *note=new QLabel("硬链接不会计入可清理容量，也不会在此删除。回收站中的文件仍占磁盘空间，最终释放量以系统为准。",this);note->setWordWrap(true);layout->addWidget(note);
-    s.log=new QTextEdit(this);s.log->setObjectName("duplicateLog");s.log->setReadOnly(true);s.log->setAcceptRichText(false);s.log->setMaximumHeight(115);s.log->setPlaceholderText("读取异常及逐项清理结果会显示在这里。");layout->addWidget(s.log);
-    auto *bottom=new QHBoxLayout;bottom->addStretch();s.clean=new QPushButton("清理所选副本…",this);s.clean->setObjectName("duplicatesCleanButton");s.clean->setAutoDefault(false);bottom->addWidget(s.clean);auto *close=new QPushButton("关闭",this);close->setAutoDefault(false);bottom->addWidget(close);layout->addLayout(bottom);
-    connect(s.scan,&QPushButton::clicked,this,[&s]{s.startScan();});connect(s.cancel,&QPushButton::clicked,this,[&s]{s.requestCancel();});connect(s.clean,&QPushButton::clicked,this,[&s]{s.startCleanup();});connect(close,&QPushButton::clicked,this,&DuplicateDialog::reject);
-    connect(s.groups,&QListWidget::currentRowChanged,this,[&s]{s.chooseGroup();});connect(s.keep,&QComboBox::currentIndexChanged,this,[&s]{s.chooseKeep();});connect(s.members,&QTreeWidget::itemChanged,this,[&s]{if(!s.updating)s.buttons();});
-    connect(&s.scanJob,&QFutureWatcher<DuplicateScanResult>::finished,this,[&s]{s.finishScan();});connect(&s.cleanupJob,&QFutureWatcher<DuplicateCleanupResult>::finished,this,[&s]{s.finishCleanup();});
-    s.chooseGroup();QTimer::singleShot(0,this,[&s]{if(!s.closing)s.startScan();});
 }
-DuplicateDialog::~DuplicateDialog(){if(s_->stop)*s_->stop=true;}
-bool DuplicateDialog::busy() const{return s_->working;}
-void DuplicateDialog::reject(){s_->closing=true;if(s_->working){s_->requestCancel();return;}QDialog::reject();}
-void DuplicateDialog::closeEvent(QCloseEvent *event){if(s_->working){s_->closing=true;s_->requestCancel();event->ignore();return;}QDialog::closeEvent(event);}
+struct DuplicateDialog::State {
+    DuplicateDialog *dialog;Catalog &catalog;QTreeWidget *tree;QPushButton *scan,*cancel,*clean;QLabel *status,*selectionHint;QProgressBar *progress;QTextEdit *log;
+    QFutureWatcher<DuplicateScanResult> scanJob;QFutureWatcher<CleanupReport> cleanupJob;
+    QVector<DuplicateGroup> results;Cancel stop;bool working=false,closing=false,updating=false,cleanupPending=false;quint64 generation=0;
+    std::array<std::unique_ptr<DecodeService>,4> decoders;std::array<quint64,4> running{};std::array<QString,4> activePaths;
+    QCache<QString,QPixmap> images{32*1024};QSet<QString> attempted;QTimer thumbnails,drain;QVector<CleanupTask> pending;DuplicateTrash trash;
+    State(DuplicateDialog *d,Catalog &c,const QString &cache,DuplicateTrash callback):dialog(d),catalog(c),trash(std::move(callback)){for(auto &decoder:decoders)decoder=std::make_unique<DecodeService>(cache);}
+    void appendLog(const QString &text){log->moveCursor(QTextCursor::End);log->insertPlainText(text+"\n");}
+    const Entry *entry(const QModelIndex &index)const{const int g=index.data(GroupRole).toInt(),m=index.data(MemberRole).toInt();if(!index.parent().isValid()||g<0||g>=results.size()||m<0||m>=results[g].members.size())return nullptr;return &results[g].members[m].entry;}
+    QPixmap thumbnail(const QModelIndex &index){const auto *e=entry(index);if(!e)return {};const auto key=cacheKey(e->path,e->version);if(auto *image=images.object(key))return *image;QPixmap image(decoders[0]->thumbnailPath(*e));if(!image.isNull()){images.insert(key,new QPixmap(image),std::max(1,int(image.width()*image.height()*4/1024)));dialog->setProperty("thumbnailCacheEntries",images.size());return image;}if(!working&&!closing&&!attempted.contains(key))thumbnails.start();return {};}
+    QVector<CleanupTask> selection(bool *valid=nullptr)const{
+        QVector<CleanupTask> tasks;bool safe=true;
+        for(int g=0;g<tree->topLevelItemCount();++g){auto *group=tree->topLevelItem(g);CleanupTask task{results[g],{},g+1};for(int m=0;m<group->childCount();++m)if(group->child(m)->checkState(0)==Qt::Checked)task.selected<<results[g].members[m].entry.path;
+            if(!task.selected.isEmpty()){if(task.selected.size()>=results[g].members.size())safe=false;tasks<<task;}}
+        if(valid)*valid=safe;return tasks;
+    }
+    void buttons(){bool safe=true;const auto selected=selection(&safe);int count=0;for(const auto &task:selected)count+=task.selected.size();scan->setEnabled(!working);cancel->setEnabled(working);tree->setEnabled(!working);clean->setEnabled(!working&&safe&&count>0);selectionHint->setText(safe?QString("已选择 %1 份副本 · 每组保留未选中的文件").arg(count):QString("不能清理整组文件：请在每个选中分组内至少保留一份。"));}
+    void setBusy(bool value){working=value;dialog->setProperty("duplicateBusy",value);buttons();}
+    void stopThumbnails(){thumbnails.stop();for(int i=0;i<4;++i){running[i]=0;activePaths[i].clear();decoders[i]->cancelAll();}}
+    bool thumbnailsIdle()const{for(const auto &decoder:decoders)if(!decoder->isIdle())return false;return true;}
+    void scheduleThumbnails(){
+        if(working||closing)return;QVector<const Entry*> visible;
+        const auto area=tree->viewport()->rect();auto *item=tree->itemAt(QPoint(5,1));if(!item&&tree->topLevelItemCount())item=tree->topLevelItem(0);
+        while(item){const auto rect=tree->visualItemRect(item);if(rect.top()>area.bottom())break;if(item->parent()&&rect.intersects(area)){const int g=item->data(1,GroupRole).toInt(),m=item->data(1,MemberRole).toInt();const auto &e=results[g].members[m].entry;const auto key=cacheKey(e.path,e.version);if(!attempted.contains(key)&&!QFileInfo::exists(decoders[0]->thumbnailPath(e)))visible<<&e;}item=tree->itemBelow(item);}
+        for(int i=0;i<4;++i){if(running[i])continue;while(!visible.isEmpty()){const auto *e=visible.takeFirst();const auto key=cacheKey(e->path,e->version);if(attempted.contains(key))continue;attempted.insert(key);activePaths[i]=e->path;running[i]=decoders[i]->request(*e);break;}}
+    }
+    void startScan(){
+        if(working||closing)return;stopThumbnails();results.clear();tree->clear();attempted.clear();images.clear();log->clear();progress->setRange(0,0);status->setText("正在核验完整文件内容…");stop=std::make_shared<std::atomic_bool>(false);setBusy(true);
+        const auto snapshot=catalog.entries();const auto token=stop;const auto epoch=++generation;QPointer<DuplicateDialog> guarded(dialog);
+        scanJob.setFuture(QtConcurrent::run([snapshot,token,guarded,epoch]{return findDuplicates(snapshot,token,[guarded,epoch](qint64 done,qint64 total,const QString &path){QMetaObject::invokeMethod(QCoreApplication::instance(),[guarded,epoch,done,total,path]{if(!guarded)return;auto &s=*guarded->s_;if(!s.working||s.closing||s.generation!=epoch)return;s.progress->setRange(0,1000);s.progress->setValue(total>0?int(double(done)/double(total)*1000):0);s.status->setText(QString("正在核验 %1 / %2 · %3").arg(done).arg(total).arg(s.catalog.displayPath(path)));},Qt::QueuedConnection);});}));
+    }
+    void finishScan(){
+        const auto result=scanJob.result();results=result.groups;updating=true;
+        for(int g=0;g<results.size();++g){const auto &group=results[g];auto *header=new QTreeWidgetItem(tree);header->setText(0,QString("第 %1 组 · %2 份文件 · 可清理容量上限 %3").arg(g+1).arg(group.members.size()).arg(humanSize(group.reclaimableBytes)));header->setFirstColumnSpanned(true);header->setFlags(header->flags()&~Qt::ItemIsSelectable);
+            for(int m=0;m<group.members.size();++m){const auto &member=group.members[m];const auto &e=member.entry;auto *item=new QTreeWidgetItem(header);for(int c=0;c<4;++c){item->setData(c,GroupRole,g);item->setData(c,MemberRole,m);}item->setText(1,QFileInfo(entryDisplayPath(e)).fileName());item->setToolTip(1,entryDisplayPath(e));item->setText(2,humanSize(e.size));item->setText(3,member.hardLink?"硬链接\n保留":"独立文件");item->setFlags(item->flags()|Qt::ItemIsUserCheckable);item->setCheckState(0,Qt::Unchecked);if(member.hardLink)item->setFlags(item->flags()&~Qt::ItemIsUserCheckable);}
+            header->setExpanded(true);
+        }
+        updating=false;for(const auto &issue:result.issues)appendLog(catalog.displayPath(issue.path)+"\n"+issue.code+"："+issue.message);progress->setRange(0,1000);progress->setValue(result.cancelled?0:1000);status->setText(QString("%1 · %2 组 · %3 项提示").arg(result.cancelled?"查重已取消":"查重完成").arg(results.size()).arg(result.issues.size()));setBusy(false);if(closing)drain.start();else thumbnails.start();
+    }
+    void startCleanup(){
+        bool safe=true;auto tasks=selection(&safe);if(working||!safe||tasks.isEmpty())return;int count=0;QStringList details;
+        for(const auto &task:tasks){count+=task.selected.size();details<<QString("第 %1 组").arg(task.number)<<"保留未选中的文件：";for(const auto &m:task.group.members)if(!task.selected.contains(m.entry.path))details<<entryDisplayPath(m.entry);details<<"移入回收站：";for(const auto &m:task.group.members)if(task.selected.contains(m.entry.path))details<<entryDisplayPath(m.entry);details<<"";}
+        QDialog confirm(dialog);confirm.setWindowTitle("确认删除所选副本");confirm.setObjectName("duplicateCleanupConfirmation");confirm.resize(760,520);QVBoxLayout box(&confirm);QLabel hint(QString("将 %1 组中的 %2 份所选副本移入回收站。每组清理前重新核验内容及保留文件；失败时不会永久删除。").arg(tasks.size()).arg(count),&confirm);hint.setWordWrap(true);box.addWidget(&hint);QTextEdit paths(&confirm);paths.setObjectName("duplicateConfirmationPaths");paths.setReadOnly(true);paths.setPlainText(details.join('\n'));box.addWidget(&paths,1);QDialogButtonBox choices(QDialogButtonBox::Yes|QDialogButtonBox::No,&confirm);choices.button(QDialogButtonBox::Yes)->setText("移入回收站");choices.button(QDialogButtonBox::Yes)->setAutoDefault(false);choices.button(QDialogButtonBox::No)->setText("取消");choices.button(QDialogButtonBox::No)->setDefault(true);choices.button(QDialogButtonBox::No)->setFocus();box.addWidget(&choices);QObject::connect(&choices,&QDialogButtonBox::accepted,&confirm,&QDialog::accept);QObject::connect(&choices,&QDialogButtonBox::rejected,&confirm,&QDialog::reject);if(confirm.exec()!=QDialog::Accepted)return;
+        ++generation;stopThumbnails();pending=std::move(tasks);cleanupPending=true;stop=std::make_shared<std::atomic_bool>(false);setBusy(true);progress->setRange(0,0);status->setText("正在停止缩略图读取，准备重新核验…");drain.start();
+    }
+    void drained(){
+        if(!thumbnailsIdle()){drain.start();return;}
+        if(cleanupPending){cleanupPending=false;if(closing||stop->load()){pending.clear();setBusy(false);status->setText("清理已取消，未删除文件。");if(closing)dialog->QDialog::reject();else {attempted.clear();thumbnails.start();}return;}
+            const auto tasks=std::move(pending);const auto token=stop;const auto trashCallback=trash;status->setText("正在逐组核验并移入回收站…");cleanupJob.setFuture(QtConcurrent::run([tasks,token,trashCallback]{CleanupReport report;for(const auto &task:tasks){if(token->load()){report.cancelled=true;break;}QString retained;for(const auto &member:task.group.members)if(!task.selected.contains(member.entry.path)&&QFileInfo(member.entry.path).isReadable()&&fileVersion(member.entry.path)==member.entry.version){retained=member.entry.path;break;}DuplicateCleanupResult result;if(retained.isEmpty())result.error="没有已确认可访问的保留文件，该组未清理。";else result=verifyAndTrashDuplicateGroup(task.group,retained,task.selected,token,trashCallback);report.numbers<<task.number;report.groups<<result;if(result.cancelled){report.cancelled=true;break;}}return report;}));
+        }else if(closing&&!working)dialog->QDialog::reject();
+    }
+    void finishCleanup(){const auto report=cleanupJob.result();QStringList removed;for(int g=0;g<report.groups.size();++g){const auto &result=report.groups[g];appendLog(QString("第 %1 组").arg(report.numbers[g]));if(!result.error.isEmpty())appendLog(result.error);for(const auto &item:result.items){appendLog((item.success?QString("已移入回收站："):QString("未移除："))+catalog.displayPath(item.path)+(item.error.isEmpty()?QString():"\n"+item.error));if(item.success)removed<<item.path;}}
+        if(!removed.isEmpty()&&!catalog.removeFiles(removed))appendLog("文件已移入回收站，但索引更新失败，请刷新图库。");results.clear();tree->clear();images.clear();progress->setRange(0,1000);progress->setValue(0);status->setText(QString("%1 · 已移入回收站 %2 项。请重新查重后继续。").arg(report.cancelled?"清理已取消":"本次清理结束").arg(removed.size()));setBusy(false);if(closing)drain.start();}
+    void requestCancel(){if(stop)*stop=true;cancel->setEnabled(false);status->setText("正在取消，请稍候…");}
+};
+DuplicateDialog::DuplicateDialog(Catalog &catalog,const QString &cacheDirectory,QWidget *parent,DuplicateTrash trash):QDialog(parent),s_(std::make_unique<State>(this,catalog,cacheDirectory,std::move(trash))){
+    setWindowTitle("文件查重");resize(1280,820);setMinimumSize(800,560);auto &s=*s_;auto *layout=new QVBoxLayout(this);layout->setContentsMargins(20,20,20,16);layout->setSpacing(12);auto *actions=new QHBoxLayout;auto *back=new QPushButton("返回素材库",this);back->setObjectName("duplicatesBackButton");actions->addWidget(back);auto *title=new QLabel("文件查重",this);title->setObjectName("appTitle");actions->addWidget(title);actions->addStretch();s.scan=new QPushButton("重新查重",this);s.scan->setObjectName("duplicatesScanButton");s.cancel=new QPushButton("取消任务",this);s.cancel->setObjectName("duplicatesCancelButton");actions->addWidget(s.scan);actions->addWidget(s.cancel);layout->addLayout(actions);
+    auto *hint=new QLabel("以下文件已通过完整 SHA-256 和逐字节核验。勾选要删除的副本，每组至少保留一份；硬链接保留。",this);hint->setWordWrap(true);layout->addWidget(hint);s.status=new QLabel(this);s.status->setObjectName("duplicateStatus");s.status->setWordWrap(true);s.status->setTextFormat(Qt::PlainText);layout->addWidget(s.status);s.progress=new QProgressBar(this);s.progress->setTextVisible(false);layout->addWidget(s.progress);
+    s.tree=new QTreeWidget(this);s.tree->setObjectName("duplicateGroups");s.tree->setHeaderLabels({"删除","预览 / 文件名 / 完整路径","大小","存储关系"});s.tree->setColumnWidth(0,70);s.tree->setColumnWidth(2,110);s.tree->setColumnWidth(3,130);s.tree->header()->setStretchLastSection(false);s.tree->header()->setSectionResizeMode(1,QHeaderView::Stretch);s.tree->setIndentation(16);s.tree->setSelectionMode(QAbstractItemView::ExtendedSelection);s.tree->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);auto *delegate=new DuplicateDelegate(s.tree);delegate->thumbnail=[&s](const QModelIndex &index){return s.thumbnail(index);};s.tree->setItemDelegate(delegate);layout->addWidget(s.tree,1);
+    s.selectionHint=new QLabel(this);s.selectionHint->setObjectName("duplicateSelectionHint");layout->addWidget(s.selectionHint);s.log=new QTextEdit(this);s.log->setObjectName("duplicateLog");s.log->setReadOnly(true);s.log->setMaximumHeight(90);s.log->setPlaceholderText("读取异常及逐项清理结果");layout->addWidget(s.log);auto *bottom=new QHBoxLayout;auto *note=new QLabel("移入回收站后文件仍占磁盘空间，最终释放量以系统为准。",this);note->setWordWrap(true);bottom->addWidget(note,1);s.clean=new QPushButton("删除所选副本…",this);s.clean->setObjectName("duplicatesCleanButton");s.clean->setAutoDefault(false);bottom->addWidget(s.clean);layout->addLayout(bottom);
+    s.thumbnails.setSingleShot(true);s.thumbnails.setInterval(0);s.drain.setSingleShot(true);s.drain.setInterval(20);connect(&s.thumbnails,&QTimer::timeout,this,[&s]{s.scheduleThumbnails();});connect(&s.drain,&QTimer::timeout,this,[&s]{s.drained();});connect(s.tree->verticalScrollBar(),&QScrollBar::valueChanged,this,[&s]{s.thumbnails.start();});
+    for(int i=0;i<4;++i)connect(s.decoders[i].get(),&DecodeService::ready,this,[&s,i](const DecodeResult &r){if(r.id!=s.running[i])return;s.running[i]=0;s.activePaths[i].clear();s.catalog.decoded(r);s.images.remove(cacheKey(r.path,r.version));if(!r.error.isEmpty()){for(int g=0;g<s.tree->topLevelItemCount();++g)for(int m=0;m<s.tree->topLevelItem(g)->childCount();++m)if(s.results[g].members[m].entry.path==r.path)s.tree->topLevelItem(g)->child(m)->setData(1,Qt::UserRole+2,"缩略图读取异常");s.appendLog("缩略图读取失败："+s.catalog.displayPath(r.path)+"\n"+r.error);}s.tree->viewport()->update();s.thumbnails.start();});
+    connect(s.scan,&QPushButton::clicked,this,[&s]{s.startScan();});connect(s.cancel,&QPushButton::clicked,this,[&s]{s.requestCancel();});connect(s.clean,&QPushButton::clicked,this,[&s]{s.startCleanup();});connect(back,&QPushButton::clicked,this,&DuplicateDialog::reject);connect(s.tree,&QTreeWidget::itemChanged,this,[&s]{if(!s.updating)s.buttons();});connect(&s.scanJob,&QFutureWatcher<DuplicateScanResult>::finished,this,[&s]{s.finishScan();});connect(&s.cleanupJob,&QFutureWatcher<CleanupReport>::finished,this,[&s]{s.finishCleanup();});s.buttons();QTimer::singleShot(0,this,[&s]{if(!s.closing)s.startScan();});
+}
+DuplicateDialog::~DuplicateDialog(){if(s_->stop)*s_->stop=true;s_->stopThumbnails();}
+bool DuplicateDialog::busy()const{return s_->working;}
+void DuplicateDialog::reject(){s_->closing=true;s_->stopThumbnails();if(s_->working)s_->requestCancel();s_->drain.start();}
+void DuplicateDialog::closeEvent(QCloseEvent *event){event->ignore();reject();}
 }

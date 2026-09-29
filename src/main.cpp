@@ -8,6 +8,8 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QMainWindow>
+#include <QStackedWidget>
+#include <QPointer>
 #include <QLabel>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -51,7 +53,7 @@ int main(int argc,char **argv) {
     hdr::configureGraphics();
     QApplication app(argc,argv);
     hdr::applyTheme(app);
-    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.4.0");
+    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.4.1");
     qRegisterMetaType<hdr::Entries>(); qRegisterMetaType<hdr::DecodeResult>();
     QTemporaryDir smokeDir;
     const bool smoke=app.arguments().contains("--smoke-test");
@@ -72,15 +74,55 @@ int main(int argc,char **argv) {
     hdr::DecodeService decoder(hdr::CacheStore::thumbnails(cacheRoot));
     if (!app.arguments().contains("--risk-probe")) {
         hdr::GalleryWindow gallery(catalog,decoder);
+        auto *library = gallery.takeCentralWidget();
+        auto *pages = new QStackedWidget(&gallery);
+        pages->addWidget(library);
+        gallery.setCentralWidget(pages);
+        QPointer<hdr::DuplicateDialog> duplicatePage;
+        bool closeAfterDuplicates = false;
+        QObject::connect(&gallery, &hdr::GalleryWindow::fileOperationsCloseRequested, &gallery, [&] {
+            if (duplicatePage) { closeAfterDuplicates = true; duplicatePage->reject(); }
+        });
         QObject::connect(&gallery, &hdr::GalleryWindow::duplicatesRequested, &gallery, [&] {
             if (gallery.fileOperationsBusy()) return;
             gallery.setFileOperationsBusy(true);
-            hdr::DuplicateDialog dialog(catalog, &gallery);
-            dialog.exec();
-            gallery.setFileOperationsBusy(false);
+            auto *page = new hdr::DuplicateDialog(catalog, gallery.cacheDirectory(), pages);
+            page->setWindowFlags(Qt::Widget);
+            duplicatePage = page;
+            pages->addWidget(page);
+            pages->setCurrentWidget(page);
+            QObject::connect(page, &QDialog::finished, &gallery, [&, page] {
+                pages->setCurrentWidget(library);
+                pages->removeWidget(page);
+                duplicatePage.clear();
+                page->deleteLater();
+                gallery.setFileOperationsBusy(false);
+                if (closeAfterDuplicates) QTimer::singleShot(0, &gallery, &QWidget::close);
+            });
         });
         gallery.show();
-        if(smoke) QTimer::singleShot(250,&app,&QCoreApplication::quit);
+        bool smokeEntered = false, smokeReturning = false;
+        if(smoke && app.arguments().contains("--duplicates-smoke-test")) {
+            QTimer::singleShot(0, &gallery, &hdr::GalleryWindow::duplicatesRequested);
+            auto *check = new QTimer(&gallery);
+            check->setInterval(25);
+            QObject::connect(check, &QTimer::timeout, &gallery, [&] {
+                if (smokeReturning) {
+                    if (duplicatePage) return;
+                    const bool returned = pages->currentWidget() == library && !gallery.fileOperationsBusy();
+                    app.exit(smokeEntered && returned ? 0 : 1);
+                } else if (duplicatePage && !duplicatePage->busy()) {
+                    smokeEntered = pages->currentWidget() == duplicatePage && gallery.fileOperationsBusy();
+                    smokeReturning = true;
+                    if (app.arguments().contains("--close-mainwindow")) {
+                        if (!smokeEntered) { app.exit(1); return; }
+                        gallery.close();
+                    } else duplicatePage->reject();
+                }
+            });
+            check->start();
+            QTimer::singleShot(10000, &app, [&app] { app.exit(1); });
+        } else if(smoke) QTimer::singleShot(250,&app,&QCoreApplication::quit);
         return app.exec();
     }
     QMainWindow window; window.setWindowTitle("HDR Shelf · Phase 1 风险原型"); window.resize(1100,760);

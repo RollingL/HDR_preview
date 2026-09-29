@@ -76,6 +76,53 @@ private slots:
         QVERIFY(q.exec("SELECT path,favorite FROM files")); QVERIFY(q.next()); QCOMPARE(q.value(0).toString(),e.path); QVERIFY(q.value(1).toBool());}
         QSqlDatabase::removeDatabase(connection);
     }
+    void removeFilesBatchesAndPreservesUserHistory() {
+        QTemporaryDir tmp; const auto directory=tmp.filePath("data");
+        const auto first=file(tmp.filePath("first.hdr")), second=file(tmp.filePath("second.hdr"));
+        const auto untouched=file(tmp.filePath("untouched.hdr"));
+        QByteArray favoritesBefore,recentBefore;
+        {
+            Catalog c(directory); QVERIFY(c.open()); c.upsert({first,second,untouched});
+            c.decoded(decoded(first)); c.setFavorites({first},true); c.recordPreview(first.path);
+            QFile favorites(directory+"/favorites.json"),recent(directory+"/recent-previews.json");
+            QVERIFY(favorites.open(QIODevice::ReadOnly)); QVERIFY(recent.open(QIODevice::ReadOnly));
+            favoritesBefore=favorites.readAll(); recentBefore=recent.readAll(); favorites.close(); recent.close();
+            QSignalSpy changes(&c,&Catalog::changed),failures(&c,&Catalog::failure);
+            QVERIFY(c.removeFiles({first.path,second.path,first.path})); QCOMPARE(changes.size(),1);
+            QCOMPARE(c.entries().size(),1); QCOMPARE(c.entries().first().path,untouched.path);
+            QVERIFY(c.removeFiles({})); QCOMPARE(changes.size(),1); QVERIFY(failures.isEmpty());
+            QCOMPARE(c.recentPaths(),QStringList({first.path}));
+            QVERIFY(favorites.open(QIODevice::ReadOnly)); QVERIFY(recent.open(QIODevice::ReadOnly));
+            QCOMPARE(favorites.readAll(),favoritesBefore); QCOMPARE(recent.readAll(),recentBefore);
+            QVERIFY(QFileInfo::exists(first.path)); QVERIFY(QFileInfo::exists(second.path));
+        }
+        {
+            Catalog c(directory); QVERIFY(c.open()); QCOMPARE(c.entries().size(),1);
+            QCOMPARE(c.recentPaths(),QStringList({first.path}));
+            c.upsert({first,second}); const auto restored=c.entries(); QCOMPARE(restored.size(),3);
+            bool found=false;
+            for(const auto &entry:restored) if(entry.path==first.path) {
+                found=true; QVERIFY(entry.favorite); QCOMPARE(entry.width,0); QCOMPARE(entry.height,0);
+                QCOMPARE(entry.channels,0); QCOMPARE(entry.status,"pending"); QVERIFY(entry.error.isEmpty());
+            }
+            QVERIFY(found); QSignalSpy changes(&c,&Catalog::changed);
+            c.removeFile(first.path); QCOMPARE(changes.size(),1); QCOMPARE(c.entries().size(),2);
+        }
+    }
+    void removeFilesRollsBackWholeBatchOnFailure() {
+        QTemporaryDir tmp; const auto directory=tmp.filePath("data");
+        Catalog c(directory); QVERIFY(c.open()); const auto first=file(tmp.filePath("first.hdr")),second=file(tmp.filePath("second.hdr"));
+        c.upsert({first,second}); const auto connection=QUuid::createUuid().toString();
+        {
+            auto db=QSqlDatabase::addDatabase("QSQLITE",connection); db.setDatabaseName(directory+"/catalog.sqlite"); QVERIFY(db.open());
+            QSqlQuery query(db); QVERIFY(query.exec("CREATE TRIGGER prevent_second BEFORE DELETE ON files WHEN OLD.path LIKE '%/second.hdr' BEGIN SELECT RAISE(ABORT,'test deletion blocked'); END"));
+        }
+        QSqlDatabase::removeDatabase(connection);
+        QSignalSpy changes(&c,&Catalog::changed),failures(&c,&Catalog::failure);
+        QVERIFY(!c.removeFiles({first.path,second.path})); QCOMPARE(changes.size(),0); QCOMPARE(failures.size(),1);
+        QVERIFY(!c.error().isEmpty()); QCOMPARE(c.entries().size(),2);
+        QVERIFY(QFileInfo::exists(first.path)); QVERIFY(QFileInfo::exists(second.path));
+    }
     void incrementalState() {
         QTemporaryDir tmp; Catalog catalog(tmp.filePath("data")); QVERIFY(catalog.open());
         auto e=file(tmp.filePath("a.hdr")); catalog.upsert({e}); catalog.decoded(decoded(e)); catalog.setFavorites({e},true);

@@ -60,6 +60,7 @@ public:
     void setCacheDirectory(const QString &directory);
 signals:
     void duplicatesRequested();
+    void fileOperationsCloseRequested();
 protected:
     void closeEvent(QCloseEvent *event) override;
     bool eventFilter(QObject *watched,QEvent *event) override;

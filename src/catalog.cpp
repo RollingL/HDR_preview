@@ -220,7 +220,24 @@ bool Catalog::backupFavorites() {
     if (!f.open(QIODevice::WriteOnly) || f.write(QJsonDocument(favorites_).toJson()) < 0 || !f.commit()) { emit failure("无法保存收藏备份：" + f.errorString()); return false; }
     return true;
 }
-void Catalog::removeFile(const QString &p) { QSqlQuery q(db_); q.prepare("DELETE FROM files WHERE path=?"); q.addBindValue(p); if(!q.exec()) emit failure(q.lastError().text()); emit changed(); }
+void Catalog::removeFile(const QString &path) { removeFiles({path}); }
+bool Catalog::removeFiles(const QStringList &paths) {
+    if(paths.isEmpty()) return true;
+    if(!db_.transaction()) { error_=db_.lastError().text(); emit failure(error_); return false; }
+    QSqlQuery query(db_);
+    if(!query.prepare("DELETE FROM files WHERE path=?")) {
+        error_=query.lastError().text(); db_.rollback(); emit failure(error_); return false;
+    }
+    for(const auto &path:paths) {
+        query.bindValue(0,path);
+        if(!query.exec()) {
+            error_=query.lastError().text(); db_.rollback(); emit failure(error_); return false;
+        }
+    }
+    if(!db_.commit()) { error_=db_.lastError().text(); db_.rollback(); emit failure(error_); return false; }
+    emit changed();
+    return true;
+}
 void Catalog::invalidateCache() { execute("UPDATE files SET status='pending',error='' WHERE status NOT IN ('offline','missing')"); emit changed(); }
 bool Catalog::saveRecent(const QStringList &paths) {
     QSaveFile file(directory_+"/recent-previews.json");const auto data=QJsonDocument(QJsonArray::fromStringList(paths)).toJson();
