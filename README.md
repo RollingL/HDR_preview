@@ -32,7 +32,7 @@
 
 私有仓库：[RollingL/HDR_preview](https://github.com/RollingL/HDR_preview)。
 
-[下载 Phase 4 Windows 测试包](https://github.com/RollingL/HDR_preview/actions/runs/36515334031)：登录后在 Artifacts 下载 `HDRShelf-windows-x64`，解开产物及内部 ZIP，运行 `HDRShelf.exe`。测试步骤见 [Phase 4 验收](docs/PHASE_4_ACCEPTANCE.md)。Mac/Windows CTest 各 12/12 通过；新增文件操作和重复清理的 Windows 实机验收待完成。
+[下载 Phase 4.1 Windows 测试包](https://github.com/RollingL/HDR_preview/actions/runs/36531607527)：登录后在 Artifacts 下载 `HDRShelf-windows-x64`，解开产物及内部 ZIP，运行 `HDRShelf.exe`。测试步骤见 [Phase 4.1 验收](docs/PHASE_4_1_ACCEPTANCE.md)。Mac/Windows CTest 各 14/14 通过；本次交互与原生文件操作仍待实机验收。
 
 实机验收必须涵盖资源管理器复制拖放、回收站、长路径、高 DPI、干净系统运行。未完成这些测试之前不宣称可发布。
 

@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-**当前 Phase 4.1：七项反馈已实现，Mac 自动化 14/14 通过；Windows 构建和实机验收待完成。Phase 4 历史版本两端自动化通过。**
+**当前 Phase 4.1：七项反馈已实现，Mac/Windows 自动化均 14/14 通过；便携包自检与完整性检查通过，实机验收待完成。**
 
 | Phase | 状态 | 验收证据 |
 |---|---|---|
@@ -15,7 +15,7 @@
 | 3.2 反馈修正 | 已实现，两端自动化通过，待实机 | 大图纹理数组、任务恢复、暂停和缓存管理；Mac/Windows CTest 各 9/9 |
 | 3.3 交互修正 | 已实现，两端自动化通过，待实机 | 读取控制、目录菜单、手动刷新、显示大小写 |
 | 4 管理与查重 | 已实现，两端自动化通过，待实机 | 文件操作、重复核验及人工清理；Mac/Windows CTest 各 12/12 |
-| 4.1 交互调整 | 已实现，Mac 自动化通过 | 手动刷新、索引移除、主窗口分组缩略图查重；Windows 待验证 |
+| 4.1 交互调整 | 已实现，两端自动化通过，待实机 | 手动刷新、索引移除、主窗口分组缩略图查重；Mac/Windows CTest 各 14/14 |
 | 5 恢复与性能 | 未验收 | 进程隔离与收藏保护已有回归；完整性能/恢复流程尚未验收 |
 | 6 Windows 发行 | 待开始 | — |
 
@@ -178,9 +178,18 @@
 - 回归覆盖批量移除/事务回滚/收藏恢复、不启动自动扫描、缺失记录确认/恢复保护、右键选择、分组缓存缩略图、真实 HDR 独立进程缩略图、跨组模拟清理成功与部分失败、禁止整组删除、嵌入返回与主窗口关闭。清理测试仅重命名临时夹具，不执行系统回收站。
 - 已检查图库 3840×2160 /200% 与分组查重页面 /200% 截图，缩略图、文件名/路径、全部素材入口和滚动条无重叠。Windows 原生 4K 行为待实机。
 
+### Phase 4.1 Windows 验证与交付
+
+- [成功运行 36531607527 / 下载入口](https://github.com/RollingL/HDR_preview/actions/runs/36531607527)，源码提交 `96398d23f5de2d686fb508e4a79c4647b0125378`。
+- Windows CTest 14/14：core 10.61 s、catalog 1.89 s、gallery 9.39 s、preview_math 0.48 s、preview 5.09 s、full_decode 5.54 s、cache_store 0.11 s、duplicates 0.11 s、file_operations 0.39 s、duplicate_dialog 1.68 s、packaged_decode 0.24 s、gui_duplicate_smoke 0.22 s、gui_duplicate_close_smoke 0.19 s、gui_smoke 0.39 s。便携包隔离环境窗口启动与解码自检通过。
+- 新增索引批量移除/回滚、图库简化、丢失记录移除、分组缩略图、跨组模拟清理、嵌入页面返回/退出全部通过。延续跳过两项 Windows ACL、offscreen GPU 和 Unix 链接夹具。
+- ZIP 32,385,960 字节、101 条文件，完整性检查通过，包含 `PHASE_4_1_ACCEPTANCE.md`。
+- SHA-256：`5500dc8cc35c0445c488e438bf3518bb36d590b2d9271e54bf6d9c9234153173`。
+- 本地副本：`build-windows-phase41/HDRShelf-windows-x64/HDRShelf-windows-x64.zip`。GitHub 页面 Artifacts 下载 `HDRShelf-windows-x64`，解开两层 ZIP 后运行。
+
 ## 下一步
 
-1. Windows 构建通过后交付 Phase 4.1 包，用户按 PHASE_4_1_ACCEPTANCE.md 验证七项修改。
+1. 用户按 PHASE_4_1_ACCEPTANCE.md 验证七项修改，尤其回收站成功移出图库、丢失记录移除和分组缩略图清理。
 2. 保留 Phase 3.1–3.3 尚未明确反馈的实机项，特别是 4K / RTX 5090、大图和显示大小写。
 3. Phase 4 实机反馈处理后进入 Phase 5 恢复、异常与性能。
 
