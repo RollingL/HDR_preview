@@ -35,7 +35,7 @@ private slots:
             SingleInstance primary; QCOMPARE(primary.start(temporary.path()),SingleInstance::Result::Primary);
             QSignalSpy activation(&primary,&SingleInstance::activationRequested);
             QProcess secondary;secondary.start(QCoreApplication::applicationFilePath(),helperArguments(temporary.path()));
-            QTRY_COMPARE_WITH_TIMEOUT(secondary.state(),QProcess::NotRunning,5000); QCOMPARE(secondary.exitCode(),0); QVERIFY(secondary.readAllStandardOutput().contains("SECONDARY"));
+            QTRY_COMPARE_WITH_TIMEOUT(secondary.state(),QProcess::NotRunning,5000); const auto output=secondary.readAllStandardOutput()+secondary.readAllStandardError(); QVERIFY2(secondary.exitCode()==0,output.constData()); QVERIFY(output.contains("SECONDARY"));
             QTRY_COMPARE(activation.size(),1); QCOMPARE(primary.start(temporary.path()),SingleInstance::Result::Primary);
         }
         SingleInstance next; QCOMPARE(next.start(temporary.path()),SingleInstance::Result::Primary);

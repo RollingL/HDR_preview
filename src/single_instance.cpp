@@ -33,7 +33,10 @@ void SingleInstance::acceptConnections() {
             if(message->contains('\n') || message->size()>=64) {
                 socket->setProperty("activationHandled",true);
                 if(*message==Activate) emit activationRequested();
-                socket->disconnectFromServer();
+                // Let the sender close after its write completes. Closing a Windows
+                // named pipe here can make waitForBytesWritten report failure even
+                // though the activation message has already arrived.
+
             }
         };
         connect(socket,&QLocalSocket::readyRead,this,receive);
@@ -62,6 +65,7 @@ SingleInstance::Result SingleInstance::start(const QString &dataDirectory) {
     // Never consider a live lock stale merely because it is old. Qt may recover a dead owner.
     lock_->setStaleLockTime(0);
     const auto name="HDRShelf-"+QString::fromLatin1(QCryptographicHash::hash(directory_.toUtf8(),QCryptographicHash::Sha256).toHex().left(40));
+    QString communicationError;
     QElapsedTimer elapsed; elapsed.start();
     do {
         if(lock_->tryLock(0)) {
@@ -88,9 +92,10 @@ SingleInstance::Result SingleInstance::start(const QString &dataDirectory) {
                 socket.disconnectFromServer(); return Result::AlreadyRunning;
             }
         }
+        communicationError=socket.errorString();
         QThread::msleep(25);
     } while(elapsed.elapsed()<2000);
-    error_=QStringLiteral("程序已在运行，但暂时无法激活窗口。请稍候后重试。");
+    error_=QStringLiteral("程序已在运行，但暂时无法激活窗口。请稍候后重试。\n")+communicationError;
     return Result::Error;
 }
 }
