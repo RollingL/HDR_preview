@@ -24,6 +24,7 @@
 #include <QShortcut>
 #include <QFileInfo>
 #include <QSignalBlocker>
+#include <QStandardItemModel>
 #include <cmath>
 #include <algorithm>
 #include <exception>
@@ -92,7 +93,8 @@ struct PreviewDialog::State {
     QLabel *status,*color,*zoom;
     QSlider *slider;
     QDoubleSpinBox *ev;
-    QComboBox *mapping;
+    QComboBox *mapping,*mode;
+    QPushButton *fitButton,*oneButton;
     QFutureWatcher<Rendered> watcher;
     Cancel renderCancel;
     Qt::WindowStates previousWindowState;
@@ -100,7 +102,8 @@ struct PreviewDialog::State {
         q->setWindowModality(Qt::WindowModal);q->setWindowTitle("HDR Shelf · 图像预览");q->resize(1100,780);
         auto *layout=new QVBoxLayout(q);auto *nav=new QHBoxLayout;layout->addLayout(nav);
         auto button=[&](const QString &text,const char *name){auto *b=new QPushButton(text,q);b->setObjectName(name);nav->addWidget(b);return b;};
-        auto *fit=button("适应窗口","previewFit");auto *one=button("100%","previewActualSize");auto *full=button("全屏 F11","previewFullscreen");nav->addStretch();zoom=new QLabel(q);zoom->setObjectName("previewZoom");nav->addWidget(zoom);
+        mode=new QComboBox(q);mode->setObjectName("previewMode");mode->addItems({"二维图像","360° 环视"});nav->addWidget(mode);
+        auto *fit=button("适应窗口","previewFit");fitButton=fit;auto *one=button("100%","previewActualSize");oneButton=one;auto *full=button("全屏 F11","previewFullscreen");nav->addStretch();zoom=new QLabel(q);zoom->setObjectName("previewZoom");zoom->setWordWrap(true);nav->addWidget(zoom);
         view=new ImageView(q);auto *scene=new QGraphicsScene(view);view->setScene(scene);item=new ImageItem;scene->addItem(item);stack=new QStackedWidget(q);stack->addWidget(view);layout->addWidget(stack,1);
         // Offscreen CI and machines without a usable GL context use the complete CPU image.
         if(QApplication::platformName()!="offscreen"&&QApplication::platformName()!="minimal") {
@@ -131,13 +134,31 @@ struct PreviewDialog::State {
         QObject::connect(mapping,&QComboBox::currentIndexChanged,q,[this]{schedule();});
         QObject::connect(reset,&QPushButton::clicked,q,[this]{wantAuto=false;ev->setValue(0);mapping->setCurrentIndex(0);schedule();});
         QObject::connect(automatic,&QPushButton::clicked,q,[this]{if(original){wantAuto=true;schedule();}});
+        QObject::connect(mode,&QComboBox::currentIndexChanged,q,[this](int value){
+            if(value==1&&!panoramaAvailable()){QSignalBlocker block(mode);mode->setCurrentIndex(0);return;}
+            if(gpu)gpu->setPanorama(value==1);
+            fitButton->setText(value==1?"重置视角":"适应窗口");oneButton->setEnabled(value==0);updateZoom();showStatus();
+        });
+        updateMode();
         view->changed=[this]{updateZoom();};
         QObject::connect(&decoder,&DecodeService::ready,q,[this](const DecodeResult &r){decoded(r);});
         QObject::connect(&watcher,&QFutureWatcher<Rendered>::finished,q,[this]{rendered();});
     }
-    void updateZoom(){if(zoom)zoom->setText(QString("缩放 %1%").arg(owner->zoomScale()*owner->devicePixelRatioF()*100,0,'f',1));}
-    void showStatus(){if(original)status->setText(QString("%1 × %2 · %3 · 原图像素已完整载入").arg(original->width).arg(original->height).arg(renderer));}
-    void fallback(const QString &reason){if(!gpuActive)return;gpuActive=false;renderer="CPU 全分辨率（"+reason+"）";stack->setCurrentWidget(view);gpu->setImage({});view->fit();schedule();}
+    bool panoramaAvailable() const {return gpuActive&&original&&std::abs(qint64(original->width)-qint64(original->height)*2)<=1;}
+    void updateMode(){
+        auto *model=qobject_cast<QStandardItemModel*>(mode->model());model->item(1)->setEnabled(panoramaAvailable());
+        mode->setToolTip(!gpuActive?"360° 环视需要 OpenGL 3.3 GPU 显示支持；当前使用二维 CPU 预览。":"360° 环视按完整 2:1 经纬度全景解释图像；拖动环视，滚轮调整视角。立方体贴图和普通照片不适用。");
+        if(!panoramaAvailable())mode->setCurrentIndex(0);
+    }
+    void updateZoom(){if(gpuActive&&gpu->panorama()){zoom->setText(QString("视角 %1°\n方位 %2° · 俯仰 %3°").arg(gpu->fieldOfView(),0,'f',0).arg(gpu->yawDegrees(),0,'f',0).arg(gpu->pitchDegrees(),0,'f',0));return;}if(zoom)zoom->setText(QString("缩放 %1%").arg(owner->zoomScale()*owner->devicePixelRatioF()*100,0,'f',1));}
+    void showStatus(){
+        if(!original)return;
+        QString hint;
+        if(gpuActive&&gpu->panorama())hint=" · 拖动环视，滚轮调整视角；按 2:1 经纬度全景显示";
+        else if(!panoramaAvailable())hint=" · 360° 环视需 GPU 和 2:1 经纬度全景";
+        status->setText(QString("%1 × %2 · %3 · 原图像素已完整载入").arg(original->width).arg(original->height).arg(renderer)+hint);
+    }
+    void fallback(const QString &reason){if(!gpuActive)return;gpuActive=false;updateMode();renderer="CPU 全分辨率（"+reason+"）";stack->setCurrentWidget(view);gpu->setImage({});view->fit();schedule();}
     void schedule() { ++revision;if(renderCancel)renderCancel->store(true);pending=bool(original);startRender(); }
     void startRender() {
         if(rendering||!pending||!original)return;
@@ -184,7 +205,7 @@ struct PreviewDialog::State {
         item->reset(QSize(original->width,original->height));view->setSceneRect(item->bounds);
         color->setText(r.metadata["color"].toString()+"；曝光仅影响显示，透明区域使用棋盘格。");
         if(gpuActive)gpu->setImage(original);else view->fit();
-        schedule();
+        updateMode();schedule();
     }
 };
 PreviewDialog::PreviewDialog(Entries entries,int current,const QString &cache,QWidget *parent):QDialog(parent),d(std::make_unique<State>(this,std::move(entries),cache)) {setCurrentIndex(current);}
@@ -196,12 +217,12 @@ bool PreviewDialog::renderBusy() const{return d->rendering||d->pending||d->reque
 void PreviewDialog::setCurrentIndex(int index){
     if(index<0||index>=d->entries.size())return;
     ++d->generation;++d->revision;if(d->renderCancel)d->renderCancel->store(true);d->index=index;d->pending=false;d->wantAuto=false;d->decoder.cancelPreview();d->requestId=0;
-    d->original.reset();if(d->gpu)d->gpu->setImage({});d->item->reset({});d->view->setSceneRect({});d->view->resetTransform();
+    d->mode->setCurrentIndex(0);d->original.reset();d->updateMode();if(d->gpu)d->gpu->setImage({});d->item->reset({});d->view->setSceneRect({});d->view->resetTransform();
     {QSignalBlocker b(d->ev),s(d->slider),m(d->mapping);d->ev->setValue(0);d->slider->setValue(0);d->mapping->setCurrentIndex(0);}
     setWindowTitle("HDR Shelf · "+QFileInfo(entryDisplayPath(d->entries[index])).fileName());d->color->clear();d->status->setText("正在完整载入原图…大图首次加载需等待，载入后缩放和平移不会重新解码。");
     d->requestId=d->decoder.requestFull(d->entries[index]);
 }
-void PreviewDialog::fitImage(){if(d->gpuActive)d->gpu->fit();else d->view->fit();}
+void PreviewDialog::fitImage(){if(d->gpuActive&&d->gpu->panorama())d->gpu->resetPanorama();else if(d->gpuActive)d->gpu->fit();else d->view->fit();}
 void PreviewDialog::actualSize(){if(d->gpuActive)d->gpu->one();else d->view->one();}
 void PreviewDialog::reject(){if(isFullScreen()){setWindowState(d->previousWindowState);return;}QDialog::reject();}
 }

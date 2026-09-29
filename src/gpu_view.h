@@ -11,6 +11,12 @@ public:
     ~GpuImageView() override;
     void setImage(std::shared_ptr<FloatImage> image);
     void setDisplay(double exposure,bool reinhard);
+    void setPanorama(bool enabled);
+    bool panorama() const { return panorama_; }
+    void resetPanorama();
+    double yawDegrees() const { return yaw_; }
+    double pitchDegrees() const { return pitch_; }
+    double fieldOfView() const { return fov_; }
     void fit();
     void one();
     double zoomScale() const { return scale_; }
@@ -36,7 +42,8 @@ private:
     int tileWidth_=1,tileHeight_=1,tileColumns_=1;
     bool dirty_=false,ready_=false,broken_=false,fitting_=true,dragging_=false;
     double scale_=1,exposure_=0;
-    bool reinhard_=true;
+    bool reinhard_=true,panorama_=false;
+    double yaw_=0,pitch_=0,fov_=75;
     QPointF center_,lastMouse_;
 };
 }

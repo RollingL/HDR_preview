@@ -89,6 +89,19 @@ private slots:
         QCOMPARE(qvariant_cast<DecodeResult>(results[0][0]).code,QString("decoder_crash"));
         QVERIFY(qvariant_cast<DecodeResult>(results[1][0]).error.isEmpty());
     }
+    void workerTimeoutAndProtocolRecovery(){
+        const auto slow=sample("timeout-fixture.exr"),bad=sample("protocol-fixture.exr"),good=sample("timeout-recovery.exr");
+        DecodeService decoder(temp.filePath("timeout-cache"));decoder.setWorkerTimeout(3000);
+        QSignalSpy results(&decoder,&DecodeService::ready);
+        for(const auto &path:{slow,bad,good}){Entry e;e.path=path;e.version=fileVersion(path);decoder.request(e);}
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(),3,15000);
+        QCOMPARE(qvariant_cast<DecodeResult>(results[0][0]).code,QString("timeout"));
+        QCOMPARE(qvariant_cast<DecodeResult>(results[1][0]).code,QString("protocol"));
+        const auto recovered=qvariant_cast<DecodeResult>(results[2][0]);
+        QCOMPARE(recovered.path,good);QVERIFY2(recovered.error.isEmpty(),qPrintable(recovered.error));
+        QTRY_VERIFY(decoder.isIdle());
+        QCOMPARE(QDir(temp.filePath("work")).entryList({"job-*"},QDir::Dirs|QDir::NoDotAndDotDot).size(),0);
+    }
     void canceledDecodeDropsResult(){
         auto path=sample("cancel.exr");DecodeService decoder(temp.filePath("cancel-cache"));QSignalSpy results(&decoder,&DecodeService::ready);
         Entry e;e.path=path;e.version=fileVersion(path);decoder.request(e,true);decoder.cancelAll();
@@ -171,6 +184,10 @@ int main(int argc,char **argv){QCoreApplication app(argc,argv);if(argc==4&&app.a
 #else
         std::abort();
 #endif
+    }
+    if(QFileInfo(path).fileName()=="timeout-fixture.exr") QThread::msleep(10000);
+    if(QFileInfo(path).fileName()=="protocol-fixture.exr") {
+        QFile out(app.arguments()[3]);if(!out.open(QIODevice::WriteOnly))return 2;out.write("{broken");return 0;
     }
     if(QFileInfo(path).fileName()=="cancel-running-fixture.exr") QThread::msleep(5000);
     return runWorker(app.arguments()[2],app.arguments()[3]);

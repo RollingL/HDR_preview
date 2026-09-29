@@ -11,6 +11,8 @@ public:
     static QString work(const QString &root);
     static bool prepare(const QString &root, QString *error=nullptr);
     static bool migrateLegacy(const QString &dataDirectory, const QString &root, QString *error=nullptr);
+    // Run off the UI thread. Only marked-cache hash PNGs are eligible.
+    static bool trim(const QString &root, qint64 limit, QString *error=nullptr);
     static bool clear(const QString &root, QString *error=nullptr);
 };
 }

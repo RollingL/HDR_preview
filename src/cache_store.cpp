@@ -1,5 +1,6 @@
 #include "cache_store.h"
 #include <QDir>
+#include <QDateTime>
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -92,6 +93,26 @@ bool CacheStore::migrateLegacy(const QString &dataDirectory,const QString &root,
     if(QDir().rename(oldPath,destination))return true;
     QDir().mkpath(destination);
     return fail(error,QStringLiteral("无法迁移旧缓存；原缓存仍保留：%1").arg(oldPath));
+}
+bool CacheStore::trim(const QString &root,qint64 limit,QString *error) {
+    if(error)error->clear();
+    if(limit<0)return fail(error,QStringLiteral("缓存容量不能为负数。"));
+    if(!validateRoot(root,error))return false;
+    if(!hasMarker(root))return fail(error,QStringLiteral("没有有效的 HDRShelf 缓存标识，拒绝清理：%1").arg(root));
+    const QRegularExpression png(QStringLiteral("^[0-9a-fA-F]{64}\\.png$"));
+    QList<QFileInfo> owned; qint64 total=0;
+    const auto files=QDir(thumbnails(root)).entryInfoList({"*.png"},QDir::Files|QDir::NoSymLinks,QDir::Time|QDir::Reversed);
+    for(const auto &file:files)if(png.match(file.fileName()).hasMatch()){owned.append(file);total+=file.size();}
+    for(const auto &file:owned) {
+        if(total<=limit)break;
+        // Another writer may have replaced a thumbnail while enumeration ran.
+        const QFileInfo current(file.filePath());
+        if(!current.exists()){total-=file.size();continue;}
+        if(current.isSymLink()||current.size()!=file.size()||current.lastModified()!=file.lastModified())continue;
+        if(!QFile::remove(file.filePath()))return fail(error,QStringLiteral("无法删除缩略图：%1").arg(file.filePath()));
+        total-=file.size();
+    }
+    return true;
 }
 bool CacheStore::clear(const QString &root,QString *error) {
     if(error)error->clear();

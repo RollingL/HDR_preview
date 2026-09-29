@@ -401,6 +401,7 @@ GalleryWindow::GalleryWindow(Catalog &catalog,DecodeService &decoder,QWidget *pa
     for(int i=0;i<4;++i)connect(s.workers[i].service,&DecodeService::ready,this,[&s,i](const DecodeResult &r){auto &slot=s.workers[i];if(r.id!=slot.running)return;slot.running=0;s.catalog.decoded(r);s.model.thumbnailReady(r.path);++s.processed;s.tick.start();});
     connect(s.pause,&QPushButton::toggled,this,[this](bool paused){setReadingPaused(paused);});
 
+    auto *diagnostics=new QPushButton("导出诊断…",this);diagnostics->setObjectName("diagnosticsButton");diagnostics->setToolTip("导出版本和错误日志，可能包含本地路径；分享前请检查内容。");statusBar()->addPermanentWidget(diagnostics);connect(diagnostics,&QPushButton::clicked,this,&GalleryWindow::diagnosticsRequested);
     auto *cacheSettings=new QPushButton("缓存设置…",this);cacheSettings->setObjectName("cacheSettingsButton");
     statusBar()->addPermanentWidget(cacheSettings);
     connect(cacheSettings,&QPushButton::clicked,this,[this]{CacheSettingsDialog dialog(*this);dialog.exec();});

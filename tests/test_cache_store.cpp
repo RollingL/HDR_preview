@@ -49,6 +49,22 @@ private slots:
         for(const auto &path:untouched){QFile f(path);QVERIFY(f.open(QIODevice::ReadOnly));QCOMPARE(f.readAll(),QByteArray("keep"));}
         QVERIFY(CacheStore::prepare(root,&error));QVERIFY(CacheStore::clear(root,&error));
     }
+    void trimmingPreservesSourcesAndRecentThumbnails() {
+        QTemporaryDir tmp;const auto root=tmp.filePath("HDRShelf-cache-v1");QString error;
+        QVERIFY(CacheStore::prepare(root));
+        const auto old=CacheStore::thumbnails(root)+"/"+QString(64,'a')+".png";
+        const auto recent=CacheStore::thumbnails(root)+"/"+QString(64,'b')+".png";
+        const auto source=CacheStore::thumbnails(root)+"/source.png";
+        QVERIFY(write(old,"1234"));QVERIFY(write(recent,"5678"));QVERIFY(write(source,"source"));
+        QFile oldFile(old);QVERIFY(oldFile.open(QIODevice::ReadWrite));
+        QVERIFY(oldFile.setFileTime(QDateTime::currentDateTimeUtc().addDays(-1),QFileDevice::FileModificationTime));oldFile.close();
+        QVERIFY2(CacheStore::trim(root,4,&error),qPrintable(error));
+        QVERIFY(!QFileInfo::exists(old));QVERIFY(QFileInfo::exists(recent));QVERIFY(QFileInfo::exists(source));
+        QVERIFY(!CacheStore::trim(root,-1));QVERIFY(QFileInfo::exists(recent));
+        QVERIFY(CacheStore::trim(root,0));QVERIFY(!QFileInfo::exists(recent));QVERIFY(QFileInfo::exists(source));
+        QVERIFY(QFile::remove(root+"/.hdrshelf-cache"));QVERIFY(write(recent));
+        QVERIFY(!CacheStore::trim(root,0));QVERIFY(QFileInfo::exists(recent));
+    }
     void invalidAndUnmarkedRoots() {
         QTemporaryDir tmp;QString error;
         QVERIFY(!CacheStore::prepare(tmp.path(),&error));QVERIFY(!error.isEmpty());

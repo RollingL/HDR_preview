@@ -6,6 +6,9 @@
 #include "duplicate_dialog.h"
 #include "theme.h"
 #include "single_instance.h"
+#include "diagnostics.h"
+#include <QtConcurrent>
+#include <QFutureWatcher>
 #include <QApplication>
 #include <QCoreApplication>
 #include <QMainWindow>
@@ -53,7 +56,7 @@ int main(int argc,char **argv) {
     hdr::configureGraphics();
     QApplication app(argc,argv);
     hdr::applyTheme(app);
-    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.4.2");
+    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.5.0");
     qRegisterMetaType<hdr::Entries>(); qRegisterMetaType<hdr::DecodeResult>();
     QTemporaryDir smokeDir;
     const bool smoke=app.arguments().contains("--smoke-test");
@@ -78,7 +81,9 @@ int main(int argc,char **argv) {
         else QMessageBox::critical(nullptr, "无法启动 HDR Shelf", instance.error());
         return 1;
     }
-    hdr::Catalog catalog(data); if(!catalog.open()) { if(smoke) qCritical().noquote()<<catalog.error(); else QMessageBox::critical(nullptr,"索引无法打开",catalog.error()); return 1; }
+    hdr::Diagnostics diagnostics(data);
+    hdr::Catalog catalog(data);
+    QObject::connect(&catalog,&hdr::Catalog::failure,&app,[](const QString &error){hdr::Diagnostics::record("索引异常："+error);}); if(!catalog.open()) { if(smoke) qCritical().noquote()<<catalog.error(); else QMessageBox::critical(nullptr,"索引无法打开",catalog.error()); return 1; }
     auto cacheRoot=smoke?data+"/HDRShelf-cache-v1":hdr::CacheStore::rootFor(data);
     QString cacheError;
     if(!hdr::CacheStore::prepare(cacheRoot,&cacheError)) {
@@ -95,6 +100,13 @@ int main(int argc,char **argv) {
     if (!app.arguments().contains("--risk-probe")) {
         hdr::GalleryWindow gallery(catalog,decoder);
         primaryWindow = &gallery;
+        QObject::connect(&gallery,&hdr::GalleryWindow::diagnosticsRequested,&gallery,[&]{
+            const auto destination=QFileDialog::getSaveFileName(&gallery,"导出诊断（包含本地路径，分享前请检查）","HDRShelf-diagnostics.txt","文本文件 (*.txt)");
+            if(destination.isEmpty())return;
+            auto *job=new QFutureWatcher<QString>(&gallery);
+            QObject::connect(job,&QFutureWatcher<QString>::finished,&gallery,[job,&gallery]{const auto error=job->result();job->deleteLater();if(error.isEmpty())QMessageBox::information(&gallery,"诊断已导出","已导出版本与错误日志。日志可能包含本地路径，请在分享前检查。");else QMessageBox::warning(&gallery,"导出失败",error);});
+            job->setFuture(QtConcurrent::run([destination]{QString error;hdr::Diagnostics::exportReport(destination,&error);return error;}));
+        });
         QPointer<hdr::DuplicateDialog> duplicatePage;
         bool closeAfterDuplicates = false;
         QObject::connect(&gallery, &hdr::GalleryWindow::fileOperationsCloseRequested, &gallery, [&] {

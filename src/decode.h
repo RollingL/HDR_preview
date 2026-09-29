@@ -13,12 +13,14 @@ class DecodeService : public QObject {
 public:
     explicit DecodeService(const QString &cacheDirectory,QObject *parent=nullptr);
     ~DecodeService();
+    // Applies to subsequently started jobs; zero/negative deadlines are rejected.
+    void setWorkerTimeout(int milliseconds);
     quint64 request(const Entry &entry,bool preview=false,const QRect &region={});
     quint64 requestFull(const Entry &entry);
     void cancelPreview();
     void cancelAll();
     QString cacheDirectory() const { return cache_; }
-    bool isIdle() const { return !active_.id && !reading_ && queue_.isEmpty(); }
+    bool isIdle() const { return !active_.id && !reading_ && queue_.isEmpty() && !maintenanceBusy_ && pendingTrimLimit_<0; }
     void setCacheDirectory(const QString &directory);
     QString thumbnailPath(const Entry &entry) const;
     void clearCache();
@@ -32,6 +34,10 @@ private:
     void complete(int code,QProcess::ExitStatus status);
     void deliver(DecodeResult result);
     QFutureWatcher<DecodeResult> reader_;
+    QFutureWatcher<void> maintenance_;
+    bool maintenanceBusy_=false;
+    int completedThumbnails_=0;
+    qint64 pendingTrimLimit_=-1;
     std::shared_ptr<std::atomic_bool> readCanceled_;
     bool reading_=false;
     QString cache_;

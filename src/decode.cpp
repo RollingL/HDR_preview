@@ -1,4 +1,6 @@
 #include "decode.h"
+#include "diagnostics.h"
+#include "cache_store.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -12,14 +14,26 @@ DecodeService::DecodeService(const QString &cache,QObject *p):QObject(p),cache_(
         if(!reading_ || !active_.id) return;
         auto result=reader_.result(); reading_=false; deliver(std::move(result));
     });
-    QDir().mkpath(cache_); timeout_.setSingleShot(true); timeout_.setInterval(90000);
+    connect(&maintenance_,&QFutureWatcher<void>::finished,this,[this]{
+        maintenanceBusy_=false;
+        if(pendingTrimLimit_<0)return;
+        const auto limit=pendingTrimLimit_;pendingTrimLimit_=-1;trimCache(limit);
+    });
+    QDir().mkpath(cache_); trimCache(); timeout_.setSingleShot(true); timeout_.setInterval(90000);
     connect(&process_,&QProcess::started,this,[this]{emit started(active_.id);});
     connect(&process_,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),this,&DecodeService::complete);
     connect(&process_,&QProcess::errorOccurred,this,[this](QProcess::ProcessError e){ if(e==QProcess::FailedToStart) complete(-1,QProcess::CrashExit); });
     connect(&timeout_,&QTimer::timeout,this,[this]{timedOut_=true;process_.kill();});
 }
-DecodeService::~DecodeService() { disconnect(&reader_,nullptr,this,nullptr); disconnect(&process_,nullptr,this,nullptr); cancelAll(); process_.waitForFinished(3000); reader_.waitForFinished(); }
-void DecodeService::setCacheDirectory(const QString &directory) { cancelAll(); cache_=directory; QDir().mkpath(cache_); }
+DecodeService::~DecodeService() { disconnect(&reader_,nullptr,this,nullptr); disconnect(&maintenance_,nullptr,this,nullptr); disconnect(&process_,nullptr,this,nullptr); cancelAll(); process_.waitForFinished(3000); reader_.waitForFinished(); maintenance_.waitForFinished(); }
+void DecodeService::setWorkerTimeout(int milliseconds) { if(milliseconds>0 && !active_.id) timeout_.setInterval(milliseconds); }
+void DecodeService::setCacheDirectory(const QString &directory) {
+    cancelAll();
+    // Existing maintenance captures its original root. A pending clear of that
+    // root must never become a clear of the newly selected destination.
+    if(cache_!=directory)pendingTrimLimit_=-1;
+    cache_=directory;QDir().mkpath(cache_);trimCache();
+}
 QString DecodeService::thumbnailPath(const Entry &e) const { return cache_+'/'+cacheKey(e.path,e.version)+".png"; }
 quint64 DecodeService::request(const Entry &e,bool preview,const QRect &region) {
     if(!preview) {
@@ -70,9 +84,15 @@ void DecodeService::complete(int code,QProcess::ExitStatus status) {
     if(!canceled_) {
         QFile f(temp_->filePath("response.json"));
         if(code!=0 || status!=QProcess::NormalExit || !f.open(QIODevice::ReadOnly)) {
-            r.code=timedOut_?"timeout":"decoder_crash"; r.error=timedOut_?"解码超过 90 秒；可重试或检查文件":"独立解码进程未正常完成；其他文件仍可继续处理";
+            r.code=timedOut_?"timeout":"decoder_crash"; r.error=timedOut_?QString("解码超过 %1 秒；可重试或检查文件").arg(timeout_.interval()/1000.0):QString("独立解码进程未正常完成；其他文件仍可继续处理");
         } else {
-            auto obj=QJsonDocument::fromJson(f.readAll()).object();
+            if(f.size()>1024*1024) {r.code="protocol";r.error="解码响应超过大小限制";deliver(std::move(r));return;}
+            QJsonParseError parseError;
+            const auto document=QJsonDocument::fromJson(f.readAll(),&parseError);
+            if(parseError.error!=QJsonParseError::NoError || !document.isObject()) {
+                r.code="protocol";r.error="解码响应格式无效";deliver(std::move(r));return;
+            }
+            auto obj=document.object();
             r.error=obj["error"].toString(); r.code=obj["code"].toString(); r.metadata=obj["metadata"].toObject();
             int w=obj["width"].toInt(),h=obj["height"].toInt();
             if(r.error.isEmpty()) {
@@ -130,17 +150,21 @@ void DecodeService::complete(int code,QProcess::ExitStatus status) {
     deliver(std::move(r));
 }
 void DecodeService::deliver(DecodeResult r) {
+    if(!r.error.isEmpty()&&!canceled_)Diagnostics::record("解码失败 ["+r.code+"] "+r.path+" · "+r.error);
     if(!active_.id || active_.id!=r.id) return;
     if(!canceled_) {
         if(fileVersion(r.path)!=r.version) { r.code="changed";r.error="文件已变化，请刷新";r.image.reset(); }
         emit ready(r);
     }
+    if(!canceled_ && !active_.preview && r.error.isEmpty() && ++completedThumbnails_%64==0) trimCache();
     active_={}; temp_.reset(); readCanceled_.reset(); QTimer::singleShot(0,this,&DecodeService::startNext);
 }
-void DecodeService::clearCache() { cancelAll(); for(const auto &f:QDir(cache_).entryInfoList({"*.png"},QDir::Files)) QFile::remove(f.absoluteFilePath()); }
+void DecodeService::clearCache() { cancelAll(); trimCache(0); }
 void DecodeService::trimCache(qint64 limit) {
-    auto files=QDir(cache_).entryInfoList({"*.png"},QDir::Files,QDir::Time|QDir::Reversed); qint64 total=0;
-    for(const auto &f:files) total+=f.size();
-    for(const auto &f:files) { if(total<=limit) break; if(QFile::remove(f.absoluteFilePath())) total-=f.size(); }
+    if(limit<0)return;
+    if(maintenanceBusy_){pendingTrimLimit_=pendingTrimLimit_<0?limit:std::min(pendingTrimLimit_,limit);return;}
+    const auto root=QDir::cleanPath(QDir(cache_).absoluteFilePath(".."));
+    maintenanceBusy_=true;
+    maintenance_.setFuture(QtConcurrent::run([root,limit]{CacheStore::trim(root,limit);}));
 }
 }

@@ -11,6 +11,7 @@
 #include <QComboBox>
 #include <QPushButton>
 #include <QSettings>
+#include <QStandardItemModel>
 #include <QWheelEvent>
 #include <QMouseEvent>
 #include <QElapsedTimer>
@@ -28,6 +29,7 @@ class PreviewTests final:public QObject {
         auto output=OIIO::ImageOutput::create(e.path.toUtf8().toStdString());if(!output)return {};
         OIIO::ImageSpec spec(width,height,4,OIIO::TypeDesc::HALF);spec.tile_width=64;spec.tile_height=64;
         QVector<float> pixels(width*height*4);for(int i=0;i<pixels.size();i+=4){pixels[i]=pixels[i+1]=pixels[i+2]=value;pixels[i+3]=alpha;}
+        if(name=="panorama.exr")for(int y=0;y<height;++y)for(int x=0;x<width;++x){const auto i=(y*width+x)*4;pixels[i]=float(.4+.3*std::cos(x*6.28318530718/width));pixels[i+1]=float(.2+.6*y/height);pixels[i+2]=.6f;if(x%64<2||y%64<2)pixels[i]=pixels[i+1]=pixels[i+2]=1.5f;}
         if(!output->open(e.path.toUtf8().toStdString(),spec)||!output->write_image(OIIO::TypeDesc::FLOAT,pixels.data())||!output->close())return {};
         e.version=fileVersion(e.path);return e;
     }
@@ -67,6 +69,22 @@ private slots:
         QVERIFY2((seamRed>=109&&seamRed<=113)||(seamRed>=125&&seamRed<=129),qPrintable(QString("Tile seam red: %1").arg(seamRed)));
         auto oversized=std::make_shared<FloatImage>();oversized->width=100000;oversized->height=1;view.setImage(oversized);
         QTRY_VERIFY_WITH_TIMEOUT(!errors.isEmpty(),5000);QVERIFY(errors[0][0].toString().contains("纹理上限"));
+    }
+    void panoramaModeAvailabilityAndSwitch(){
+        const auto e=fixture("panorama.exr",512,256);
+        PreviewDialog dialog({e},0,temp.filePath("cache"));QSignalSpy shown(&dialog,&PreviewDialog::imageDisplayed);dialog.show();
+        QTRY_VERIFY_WITH_TIMEOUT(!shown.isEmpty(),15000);
+        auto *mode=dialog.findChild<QComboBox*>("previewMode");QVERIFY(mode);
+        auto *model=qobject_cast<QStandardItemModel*>(mode->model());QVERIFY(model);
+        auto *gpu=dialog.findChild<GpuImageView*>();
+        if(!gpu){QVERIFY(!model->item(1)->isEnabled());return;}
+        QVERIFY(model->item(1)->isEnabled());dialog.actualSize();const auto scale=dialog.zoomScale();const auto uploads=gpu->textureUploads();
+        mode->setCurrentIndex(1);QVERIFY(gpu->panorama());QVERIFY(!dialog.findChild<QPushButton*>("previewActualSize")->isEnabled());
+        dialog.findChild<QDoubleSpinBox*>("previewExposure")->setValue(1.5);QCOMPARE(gpu->textureUploads(),uploads);
+        dialog.fitImage();QCOMPARE(gpu->fieldOfView(),75.);
+        QTest::qWait(100);if(!qEnvironmentVariableIsEmpty("HDRSHELF_PANORAMA_SCREENSHOT"))dialog.grab().save(qEnvironmentVariable("HDRSHELF_PANORAMA_SCREENSHOT"));
+        mode->setCurrentIndex(0);QVERIFY(!gpu->panorama());QCOMPARE(dialog.zoomScale(),scale);QVERIFY(dialog.findChild<QPushButton*>("previewActualSize")->isEnabled());
+        dialog.setCurrentIndex(0);QCOMPARE(mode->currentIndex(),0);QVERIFY(!model->item(1)->isEnabled());
     }
     void fullImageZoomAndExposure(){
         const auto e=fixture("large.exr");QVERIFY(!e.version.isEmpty());
