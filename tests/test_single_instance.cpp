@@ -9,6 +9,7 @@
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <QTimer>
+#include <QSysInfo>
 #include <vector>
 using namespace hdr;
 namespace {
@@ -34,7 +35,7 @@ private slots:
             SingleInstance primary; QCOMPARE(primary.start(temporary.path()),SingleInstance::Result::Primary);
             QSignalSpy activation(&primary,&SingleInstance::activationRequested);
             QProcess secondary;secondary.start(QCoreApplication::applicationFilePath(),helperArguments(temporary.path()));
-            QVERIFY(secondary.waitForFinished(5000)); QCOMPARE(secondary.exitCode(),0); QVERIFY(secondary.readAllStandardOutput().contains("SECONDARY"));
+            QTRY_COMPARE_WITH_TIMEOUT(secondary.state(),QProcess::NotRunning,5000); QCOMPARE(secondary.exitCode(),0); QVERIFY(secondary.readAllStandardOutput().contains("SECONDARY"));
             QTRY_COMPARE(activation.size(),1); QCOMPARE(primary.start(temporary.path()),SingleInstance::Result::Primary);
         }
         SingleInstance next; QCOMPARE(next.start(temporary.path()),SingleInstance::Result::Primary);
@@ -59,10 +60,15 @@ private slots:
     void oldLiveLockIsNeverStolen() {
         QTemporaryDir temporary;QVERIFY(temporary.isValid());
         const auto path=temporary.filePath(".hdrshelf-instance.lock");QLockFile existing(path);existing.setStaleLockTime(0);QVERIFY(existing.tryLock(0));
-        QFile stamp(path);QVERIFY(stamp.open(QIODevice::ReadWrite));QVERIFY(stamp.setFileTime(QDateTime::currentDateTime().addDays(-100),QFileDevice::FileModificationTime));stamp.close();
+        // Create an old lock record with this live owner's identity. Windows holds
+        // real QLockFile handles exclusively, so their timestamp cannot be edited.
+        qint64 pid=0;QString host,name;QVERIFY(existing.getLockInfo(&pid,&host,&name));existing.unlock();
+        QFile stamp(path);QVERIFY(stamp.open(QIODevice::ReadWrite));
+        const auto record=QByteArray::number(pid)+'\n'+name.toUtf8()+'\n'+host.toUtf8()+'\n'+QSysInfo::machineUniqueId()+'\n'+QSysInfo::bootUniqueId()+'\n';
+        QCOMPARE(stamp.write(record),record.size());QVERIFY(stamp.flush());QVERIFY(stamp.setFileTime(QDateTime::currentDateTime().addDays(-100),QFileDevice::FileModificationTime));stamp.close();
         QProcess other;other.start(QCoreApplication::applicationFilePath(),helperArguments(temporary.path()));
-        QVERIFY(other.waitForFinished(5000));QCOMPARE(other.exitCode(),3);QVERIFY(other.readAllStandardOutput().contains("ERROR"));QVERIFY(existing.isLocked());
-        existing.unlock();SingleInstance next;QCOMPARE(next.start(temporary.path()),SingleInstance::Result::Primary);
+        QVERIFY(other.waitForFinished(5000));QCOMPARE(other.exitCode(),3);QVERIFY(other.readAllStandardOutput().contains("ERROR"));QVERIFY(QFileInfo::exists(path));
+        QVERIFY(QFile::remove(path));SingleInstance next;QCOMPARE(next.start(temporary.path()),SingleInstance::Result::Primary);
     }
     void invalidDirectoryFailsClosed() {
         QTemporaryDir temporary;QFile file(temporary.filePath("ordinary-file"));QVERIFY(file.open(QIODevice::WriteOnly));file.close();
