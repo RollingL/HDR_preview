@@ -50,7 +50,7 @@ void ScanService::start(const QStringList &roots,const QStringList &excluded,con
                 const auto p=normalizedPath(info.absoluteFilePath()); if(excludedPath(p)) continue;
                 if(info.isDir()) { queue << p; continue; }
                 const auto suffix=info.suffix().toLower(); if(!info.isFile() || (suffix!="hdr" && suffix!="exr") || seen.contains(p)) continue;
-                seen.insert(p); Entry e; e.path=p; e.format=suffix; e.size=info.size(); e.modified=info.lastModified().toMSecsSinceEpoch(); e.version=fileVersion(p);
+                seen.insert(p); Entry e; e.path=p; e.displayPath=displayPathForFile(info.absoluteFilePath()); e.format=suffix; e.size=info.size(); e.modified=info.lastModified().toMSecsSinceEpoch(); e.version=fileVersion(p);
                 batchEntries << e; ++count;
                 if(batchEntries.size()>=64) { emit batch(batchEntries); batchEntries.clear(); emit progress(count,errors); }
             }

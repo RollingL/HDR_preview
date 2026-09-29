@@ -6,6 +6,8 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QProcess>
+#include <QSqlQuery>
+#include <QUuid>
 #ifdef Q_OS_UNIX
 #include <unistd.h>
 #endif
@@ -30,6 +32,49 @@ private slots:
         c.recordPreview(first);c.recordPreview(second);c.recordPreview(first);QCOMPARE(c.recentPaths(),QStringList({first,second}));QVERIFY(QFile::remove(first));}
         {Catalog c(tmp.filePath("data"));QVERIFY(c.open());QCOMPARE(c.recentPaths(),QStringList({first,second}));c.clearRecent();QVERIFY(c.recentPaths().isEmpty());}
         {Catalog c(tmp.filePath("data"));QVERIFY(c.open());QVERIFY(c.recentPaths().isEmpty());}
+    }
+    void casePreservingPathsKeepIdentity() {
+        QTemporaryDir tmp; const auto root=tmp.filePath("StudioHDR");
+        const auto sub=root+"/SunSet"; QVERIFY(QDir().mkpath(sub));
+        const auto source=sub+"/GoldenSky.HDR"; const auto entry=file(source);
+        const auto key=normalizedPath(source); const auto display=displayPathForFile(source);
+        QVERIFY(display.endsWith("/StudioHDR/SunSet/GoldenSky.HDR"));
+        {Catalog c(tmp.filePath("data")); QVERIFY(c.open()); c.addRoot(normalizedPath(root));
+        QCOMPARE(c.displayPath(normalizedPath(root)), displayPathForFile(root));
+        c.upsert({entry}); c.setFavorites({entry},true); c.recordPreview(key);
+        ScanService scan; connect(&scan,&ScanService::batch,&c,&Catalog::upsert); QSignalSpy done(&scan,&ScanService::finished);
+        scan.start(c.roots(),{},c.entries()); QTRY_COMPARE(done.size(),1);
+        QCOMPARE(c.entries().size(),1); QCOMPARE(c.entries().first().path,key);
+        QCOMPARE(entryDisplayPath(c.entries().first()),display); QVERIFY(c.entries().first().favorite);
+        QCOMPARE(c.displayPath(normalizedPath(sub)),displayPathForFile(sub));
+        QCOMPARE(c.recentPaths(),QStringList({key}));
+#ifdef Q_OS_WIN
+        c.addRoot(root.toUpper()); QCOMPARE(c.roots().size(),1);
+        c.recordPreview(source.toUpper()); QCOMPARE(c.recentPaths(),QStringList({key}));
+#endif
+        c.setStatus(key,"offline","fixture"); }
+        QVERIFY(QFile::remove(source));
+        {Catalog c(tmp.filePath("data")); QVERIFY(c.open()); QCOMPARE(c.entries().size(),1);
+        QCOMPARE(entryDisplayPath(c.entries().first()),display); QVERIFY(c.entries().first().favorite);
+        QCOMPARE(c.recentPaths(),QStringList({key}));}
+    }
+    void schemaMigrationBacksUpAndPreservesEntries() {
+        QTemporaryDir tmp; const auto directory=tmp.filePath("data"); QVERIFY(QDir().mkpath(directory));
+        const auto source=tmp.filePath("OldSky.HDR"); const auto e=file(source);
+        const auto connection=QUuid::createUuid().toString();
+        {auto db=QSqlDatabase::addDatabase("QSQLITE",connection); db.setDatabaseName(directory+"/catalog.sqlite"); QVERIFY(db.open());
+        QSqlQuery q(db); QVERIFY(q.exec("PRAGMA journal_mode=WAL"));
+        QVERIFY(q.exec("CREATE TABLE files(id INTEGER PRIMARY KEY,path TEXT UNIQUE NOT NULL,version TEXT,size INTEGER,modified INTEGER,format TEXT,width INTEGER DEFAULT 0,height INTEGER DEFAULT 0,channels INTEGER DEFAULT 0,color TEXT DEFAULT '',status TEXT DEFAULT 'pending',error TEXT DEFAULT '',favorite INTEGER DEFAULT 0)"));
+        q.prepare("INSERT INTO files(path,version,favorite) VALUES(?,?,1)"); q.addBindValue(e.path); q.addBindValue(e.version); QVERIFY(q.exec());
+        QVERIFY(q.exec("PRAGMA user_version=1")); }
+        QSqlDatabase::removeDatabase(connection);
+        Catalog c(directory); QVERIFY2(c.open(),qPrintable(c.error())); QCOMPARE(c.entries().size(),1); QVERIFY(c.entries().first().favorite);
+        QCOMPARE(entryDisplayPath(c.entries().first()),e.path);
+        const auto backups=QDir(directory).entryList({"catalog-before-v2-*.sqlite"},QDir::Files); QCOMPARE(backups.size(),1);
+        {auto db=QSqlDatabase::addDatabase("QSQLITE",connection); db.setDatabaseName(directory+"/"+backups.first()); QVERIFY(db.open());
+        QSqlQuery q(db); QVERIFY(q.exec("PRAGMA user_version")); QVERIFY(q.next()); QCOMPARE(q.value(0).toInt(),1);
+        QVERIFY(q.exec("SELECT path,favorite FROM files")); QVERIFY(q.next()); QCOMPARE(q.value(0).toString(),e.path); QVERIFY(q.value(1).toBool());}
+        QSqlDatabase::removeDatabase(connection);
     }
     void incrementalState() {
         QTemporaryDir tmp; Catalog catalog(tmp.filePath("data")); QVERIFY(catalog.open());

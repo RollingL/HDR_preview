@@ -8,6 +8,7 @@
 #include "worker.h"
 #include <QtTest>
 #include <QApplication>
+#include <QAbstractButton>
 #include <QComboBox>
 #include <QLineEdit>
 #include <QListView>
@@ -21,6 +22,9 @@
 #include <QElapsedTimer>
 #include <algorithm>
 #include <QSettings>
+#include <QMenu>
+#include <QMessageBox>
+#include <QTreeWidgetItemIterator>
 #include <OpenImageIO/imageio.h>
 using namespace hdr;
 class GalleryTests final : public QObject {
@@ -53,6 +57,14 @@ private slots:
         entries[2].status="ready";entries[2].width=16384;model.setEntries(entries);
         proxy.setFilters("","","",4,false,1);QCOMPARE(proxy.rowCount(),1);
     }
+    void displayCaseChangesWithoutIdentityChange() {
+        QTemporaryDir tmp;DecodeService decoder(tmp.filePath("cache"));GalleryModel model(decoder);
+        Entry e;e.path="/library/mixed.exr";e.displayPath="/Library/Mixed.EXR";model.setEntries({e});
+        QCOMPARE(model.index(0,0).data().toString(),QString("Mixed.EXR"));
+        e.displayPath="/Library/MIXED.exr";model.setEntries({e});
+        QCOMPARE(model.index(0,0).data().toString(),QString("MIXED.exr"));
+        QVERIFY(model.index(0,0).data(Qt::ToolTipRole).toString().startsWith(e.displayPath));
+    }
     void recentOrderingAndUnavailableThumbnails() {
         QTemporaryDir tmp; DecodeService decoder(tmp.filePath("cache"));GalleryModel model(decoder);GalleryFilter proxy;
         Entry a;a.path="/library/a.hdr";a.version="1";a.status="ready";
@@ -74,7 +86,7 @@ private slots:
         paths->setCurrentIndex(paths->findData(normalizedPath(child)));QCOMPARE(view->model()->rowCount(),1);
         paths->setCurrentIndex(0);recent->click();QCOMPARE(view->model()->rowCount(),1);QCOMPARE(view->model()->index(0,0).data().toString(),"b.exr");
         QVERIFY(banner->isVisible());banner->click();QCOMPARE(view->model()->rowCount(),1);QVERIFY(!recent->isChecked());
-        auto *pool=window.findChild<QComboBox*>("concurrencyCombo");QVERIFY(pool);QCOMPARE(pool->count(),5);QVERIFY(pool->findData(16)>=0);
+        QVERIFY(!window.findChild<QComboBox*>("concurrencyCombo"));QVERIFY(!window.findChild<QCheckBox*>("backgroundDecode"));
     }
     void tenThousandFilterLatency() {
         QTemporaryDir tmp;DecodeService decoder(tmp.filePath("cache"));GalleryModel model(decoder);GalleryFilter proxy;
@@ -93,7 +105,7 @@ private slots:
         QFile bad(root+"/bad.exr");QVERIFY(bad.open(QIODevice::WriteOnly));bad.write("not an EXR");bad.close();
         Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());catalog.addRoot(root);DecodeService decoder(tmp.filePath("cache"));
         GalleryWindow window(catalog,decoder);window.show();
-        auto background=window.findChild<QCheckBox*>("backgroundDecode");QVERIFY(background);background->setChecked(true);
+        QVERIFY(!window.findChild<QCheckBox*>("backgroundDecode"));
         auto completed=[&] {const auto entries=catalog.entries();return entries.size()==2 && std::all_of(entries.begin(),entries.end(),[](const Entry &e){return e.status!="pending";});};
         QTRY_VERIFY_WITH_TIMEOUT(completed(),20000);
         int ready=0,errors=0;for(const auto &e:catalog.entries()) {if(e.status=="ready"){++ready;QCOMPARE(e.width,4);QVERIFY(QFile::exists(decoder.thumbnailPath(e)));}else{++errors;QVERIFY(!e.error.isEmpty());}}
@@ -128,6 +140,41 @@ private slots:
         window.setReadingPaused(false);QTRY_VERIFY_WITH_TIMEOUT(window.readingPaused(),10000);disconnect(connection);QTest::qWait(150);QCOMPARE(catalog.entries().front().status,QString("pending"));
         window.setReadingPaused(false);QTRY_COMPARE_WITH_TIMEOUT(catalog.entries().front().status,QString("ready"),20000);
     }
+    void selectedRefreshRunsWhilePaused() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));
+        const auto root=tmp.filePath("library");QVERIFY(QDir().mkpath(root));catalog.addRoot(root);
+        const auto path=root+"/Refresh.HDR";
+        auto write=[&](int width){auto out=OIIO::ImageOutput::create(path.toStdString());if(!out)return false;OIIO::ImageSpec spec(width,2,3,OIIO::TypeDesc::FLOAT);QVector<float> pixels(width*2*3,.5f);return out->open(path.toStdString(),spec)&&out->write_image(OIIO::TypeDesc::FLOAT,pixels.constData())&&out->close();};
+        QVERIFY(write(4));Entry e;e.path=normalizedPath(path);e.version=fileVersion(path);e.format="hdr";catalog.upsert({e});
+        GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.show();
+        auto *view=window.findChild<QListView*>("galleryView");auto *refresh=window.findChild<QPushButton*>("retryButton");QVERIFY(refresh);QCOMPARE(refresh->text(),QString("刷新所选"));
+        QSignalSpy started(&decoder,&DecodeService::started);QTest::qWait(700);QCOMPARE(started.count(),0);
+        auto select=[&]{view->selectionModel()->select(view->model()->index(0,0),QItemSelectionModel::ClearAndSelect);};
+        select();refresh->click();QTRY_COMPARE_WITH_TIMEOUT(catalog.entries().front().status,QString("ready"),20000);QCOMPARE(catalog.entries().front().width,4);QVERIFY(window.readingPaused());
+        QTRY_VERIFY(window.readsIdle());QTest::qWait(150);select();const int previous=started.count();refresh->click();
+        QTRY_VERIFY_WITH_TIMEOUT(started.count()>previous,10000);QTRY_COMPARE_WITH_TIMEOUT(catalog.entries().front().status,QString("ready"),20000);QVERIFY(window.readingPaused());
+        QTRY_VERIFY(window.readsIdle());QTest::qWait(150);QVERIFY(write(17));select();refresh->click();
+        // A selected refresh is independent of subsequent filters and stays explicitly scoped.
+        window.findChild<QLineEdit*>("searchEdit")->setText("no-match");
+        QTRY_COMPARE_WITH_TIMEOUT(catalog.entries().front().width,17,20000);QCOMPARE(catalog.entries().front().size,QFileInfo(path).size());QVERIFY(window.readingPaused());
+        QVERIFY(QFile::exists(decoder.thumbnailPath(catalog.entries().front())));
+    }
+    void directoryContextRemovalProtectsSources() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));
+        const auto root=tmp.filePath("library"),child=root+"/Child";QVERIFY(QDir().mkpath(child));catalog.addRoot(root);
+        auto a=add(catalog,decoder,root+"/a.hdr",4);auto b=add(catalog,decoder,child+"/b.hdr",4);
+        GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.show();auto *tree=window.findChild<QTreeWidget*>("directoryTree");
+        auto remove=[&](const QString &path){
+            QTreeWidgetItem *found=nullptr;QTreeWidgetItemIterator it(tree);while(*it){if((*it)->data(0,Qt::UserRole).toString()==normalizedPath(path)){found=*it;break;}++it;}if(!found)return false;
+            tree->scrollToItem(found);QTimer pump;connect(&pump,&QTimer::timeout,&window,[&]{
+                if(auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){box->button(QMessageBox::Yes)->click();return;}
+                if(auto *menu=qobject_cast<QMenu*>(QApplication::activePopupWidget())){if(!menu->actions().isEmpty()){menu->setActiveAction(menu->actions().front());QTimer::singleShot(0,&window,[]{if(auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))box->button(QMessageBox::Yes)->click();});QTest::keyClick(menu,Qt::Key_Return);}}
+            });pump.start(20);
+            return QMetaObject::invokeMethod(tree,"customContextMenuRequested",Qt::DirectConnection,Q_ARG(QPoint,tree->visualItemRect(found).center()));
+        };
+        QVERIFY(remove(child));QCOMPARE(catalog.entries().size(),1);QVERIFY(catalog.exclusions().contains(normalizedPath(child)));QVERIFY(QFile::exists(b.path));
+        QTest::qWait(150);QVERIFY(remove(root));QVERIFY(catalog.roots().isEmpty());QVERIFY(catalog.entries().isEmpty());QVERIFY(QFile::exists(a.path));QVERIFY(QFile::exists(b.path));
+    }
     void previewFromRecentPreservesOrder() {
         QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));
         const auto root=tmp.filePath("library");QVERIFY(QDir().mkpath(root));catalog.addRoot(root);
@@ -145,13 +192,13 @@ private slots:
     void thumbnailPoolBenchmark(){
         QTemporaryDir tmp;const auto root=tmp.filePath("pool");QVERIFY(QDir().mkpath(root));
         for(int i=0;i<8;++i){const auto path=root+QString("/%1.exr").arg(i);auto out=OIIO::ImageOutput::create(path.toStdString());QVERIFY(out);OIIO::ImageSpec spec(256,128,3,OIIO::TypeDesc::HALF);QVERIFY(out->open(path.toStdString(),spec));QVector<float> pixels(256*128*3,.5f);QVERIFY(out->write_image(OIIO::TypeDesc::FLOAT,pixels.constData()));QVERIFY(out->close());}
-        for(int workers:{1,4}){
+        for(int workers:{4}){
             Catalog catalog(tmp.filePath(QString("data%1").arg(workers)));QVERIFY(catalog.open());catalog.addRoot(root);DecodeService decoder(tmp.filePath(QString("cache%1").arg(workers)));
-            GalleryWindow window(catalog,decoder);auto *combo=window.findChild<QComboBox*>("concurrencyCombo");QVERIFY(combo);combo->setCurrentIndex(combo->findData(workers));window.show();
+            GalleryWindow window(catalog,decoder);QVERIFY(!window.findChild<QComboBox*>("concurrencyCombo"));window.show();
             int peak=0;QTimer sample;connect(&sample,&QTimer::timeout,&window,[&]{peak=std::max(peak,window.property("activeDecodeTasks").toInt());});sample.start(10);
             QElapsedTimer timer;timer.start();auto done=[&]{auto entries=catalog.entries();return entries.size()==8&&std::all_of(entries.begin(),entries.end(),[](const Entry &e){return e.status=="ready";});};
             QTRY_VERIFY_WITH_TIMEOUT(done(),30000);qInfo()<<"8 synthetic 256x128 EXR thumbnails workers"<<workers<<"elapsed ms"<<timer.elapsed()<<"peak active"<<peak;
-            if(workers==4)QVERIFY(peak>1);
+            QCOMPARE(peak,4);
         }
     }
     void cacheLocationAndClear() {

@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QSqlDatabase>
 #include <QStringList>
+#include <QHash>
 namespace hdr {
 class Catalog : public QObject {
     Q_OBJECT
@@ -14,6 +15,7 @@ public:
     QString directory() const { return directory_; }
     QStringList roots() const;
     QStringList exclusions() const;
+    QString displayPath(const QString &path) const { return pathLabels_.value(path, path); }
     void addRoot(const QString &path);
     void removeRoot(const QString &path);
     void setExclusions(const QStringList &paths);
@@ -34,6 +36,8 @@ signals:
     void failure(const QString &message);
 private:
     bool execute(const QString &sql);
+    bool savePathLabels(const QString &path, QHash<QString, QString> &pending);
+    QHash<QString, QString> pathLabels_;
     void prune();
     QSqlDatabase db_;
     QString directory_, error_, connection_;

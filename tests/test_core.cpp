@@ -38,6 +38,11 @@ class CoreTests:public QObject {
     }
 private slots:
     void initTestCase(){qRegisterMetaType<Entries>();qRegisterMetaType<DecodeResult>();QVERIFY(temp.isValid());}
+    void displayPathFallback() {
+        Entry e; e.path="C:/key/fallback.hdr"; QCOMPARE(entryDisplayPath(e),e.path);
+        e.displayPath="C:/Key/FallBack.HDR"; QCOMPARE(entryDisplayPath(e),e.displayPath);
+        QCOMPARE(e.path,QString("C:/key/fallback.hdr"));
+    }
     void toneMapping(){
         FloatImage f{1,1,QRect(0,0,1,1),{1.f,0.f,std::numeric_limits<float>::quiet_NaN(),.5f}};
         auto p=toneMap(f,0,true).pixelColor(0,0);QVERIFY(std::abs(p.red()-188)<=1);QCOMPARE(p.green(),0);QCOMPARE(p.blue(),0);QVERIFY(std::abs(p.alpha()-128)<=1);

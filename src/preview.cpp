@@ -198,7 +198,7 @@ void PreviewDialog::setCurrentIndex(int index){
     ++d->generation;++d->revision;if(d->renderCancel)d->renderCancel->store(true);d->index=index;d->pending=false;d->wantAuto=false;d->decoder.cancelPreview();d->requestId=0;
     d->original.reset();if(d->gpu)d->gpu->setImage({});d->item->reset({});d->view->setSceneRect({});d->view->resetTransform();
     {QSignalBlocker b(d->ev),s(d->slider),m(d->mapping);d->ev->setValue(0);d->slider->setValue(0);d->mapping->setCurrentIndex(0);}
-    setWindowTitle("HDR Shelf · "+QFileInfo(d->entries[index].path).fileName());d->color->clear();d->status->setText("正在完整载入原图…大图首次加载需等待，载入后缩放和平移不会重新解码。");
+    setWindowTitle("HDR Shelf · "+QFileInfo(entryDisplayPath(d->entries[index])).fileName());d->color->clear();d->status->setText("正在完整载入原图…大图首次加载需等待，载入后缩放和平移不会重新解码。");
     d->requestId=d->decoder.requestFull(d->entries[index]);
 }
 void PreviewDialog::fitImage(){if(d->gpuActive)d->gpu->fit();else d->view->fit();}

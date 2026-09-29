@@ -3,6 +3,7 @@
 #include <QSqlError>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QSaveFile>
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -47,15 +48,35 @@ bool Catalog::open() {
     }
     check.finish();
     QSqlQuery v(db_); v.exec("PRAGMA user_version"); v.next();
-    if (v.value(0).toInt() > 1) { error_ = "索引由更新版本创建，请使用更新的应用。"; return false; }
+    const int schemaVersion = v.value(0).toInt();
+    if (schemaVersion > 2) { error_ = "索引由更新版本创建，请使用更新的应用。"; return false; }
     v.finish();
-    // Schema 1 is the initial version. Future migrations must backup before changing it.
+    if (schemaVersion == 1) {
+        // VACUUM INTO includes committed WAL contents; never copy only the main DB.
+        const auto backup = directory_ + "/catalog-before-v2-" + QUuid::createUuid().toString(QUuid::WithoutBraces) + ".sqlite";
+        QSqlQuery copy(db_); copy.prepare("VACUUM INTO ?"); copy.addBindValue(backup);
+        if (!copy.exec()) { error_ = "索引升级前备份失败：" + copy.lastError().text(); return false; }
+    }
+
     bool initialized = execute("PRAGMA journal_mode=WAL") && execute("PRAGMA busy_timeout=5000") &&
       execute("CREATE TABLE IF NOT EXISTS roots(path TEXT PRIMARY KEY)") &&
       execute("CREATE TABLE IF NOT EXISTS exclusions(path TEXT PRIMARY KEY)") &&
-      execute("CREATE TABLE IF NOT EXISTS files(id INTEGER PRIMARY KEY,path TEXT UNIQUE NOT NULL,version TEXT,size INTEGER,modified INTEGER,format TEXT,width INTEGER DEFAULT 0,height INTEGER DEFAULT 0,channels INTEGER DEFAULT 0,color TEXT DEFAULT '',status TEXT DEFAULT 'pending',error TEXT DEFAULT '',favorite INTEGER DEFAULT 0)") &&
-      execute("CREATE INDEX IF NOT EXISTS files_size ON files(size)") && execute("PRAGMA user_version=1");
+      execute("CREATE TABLE IF NOT EXISTS files(id INTEGER PRIMARY KEY,path TEXT UNIQUE NOT NULL,version TEXT,size INTEGER,modified INTEGER,format TEXT,width INTEGER DEFAULT 0,height INTEGER DEFAULT 0,channels INTEGER DEFAULT 0,color TEXT DEFAULT '',status TEXT DEFAULT 'pending',error TEXT DEFAULT '',favorite INTEGER DEFAULT 0,display_path TEXT DEFAULT '')") &&
+      execute("CREATE INDEX IF NOT EXISTS files_size ON files(size)");
     if (!initialized) return false;
+    if (!db_.transaction()) { error_=db_.lastError().text(); return false; }
+    if ((schemaVersion == 1 && !execute("ALTER TABLE files ADD COLUMN display_path TEXT DEFAULT ''")) ||
+        !execute("CREATE TABLE IF NOT EXISTS path_labels(path TEXT PRIMARY KEY,display_path TEXT NOT NULL)") ||
+        !execute("PRAGMA user_version=2")) { db_.rollback(); return false; }
+    if (!db_.commit()) { error_=db_.lastError().text(); return false; }
+    QSqlQuery labels(db_); labels.exec("SELECT path,display_path FROM path_labels");
+    while(labels.next()) pathLabels_.insert(labels.value(0).toString(),labels.value(1).toString());
+
+    QHash<QString,QString> refreshedLabels;
+    for(const auto &path: roots()+exclusions()) {
+        if(QFileInfo::exists(path) && !savePathLabels(displayPathForFile(path),refreshedLabels)) return false;
+    }
+    pathLabels_.insert(refreshedLabels);
     // JSON is the authoritative user-data backup, also across a crash between
     // saving it and committing the derived SQLite favorite flag.
     if (favorites.exists()) {
@@ -74,20 +95,45 @@ bool Catalog::open() {
 }
 QStringList Catalog::roots() const { QSqlQuery q(db_); q.exec("SELECT path FROM roots ORDER BY path"); QStringList out; while(q.next()) out << q.value(0).toString(); return out; }
 QStringList Catalog::exclusions() const { QSqlQuery q(db_); q.exec("SELECT path FROM exclusions ORDER BY path"); QStringList out; while(q.next()) out << q.value(0).toString(); return out; }
+bool Catalog::savePathLabels(const QString &path, QHash<QString, QString> &pending) {
+    QString display = QDir::cleanPath(QDir::fromNativeSeparators(path));
+    QSqlQuery q(db_); q.prepare("INSERT INTO path_labels(path,display_path) VALUES(?,?) ON CONFLICT(path) DO UPDATE SET display_path=excluded.display_path");
+    while (!display.isEmpty()) {
+        QString key = display;
+#ifdef Q_OS_WIN
+        key = key.toCaseFolded();
+#endif
+        if (pending.value(key, pathLabels_.value(key)) != display) {
+            q.bindValue(0,key); q.bindValue(1,display);
+            if (!q.exec()) { emit failure(q.lastError().text()); return false; }
+            pending.insert(key,display);
+        }
+        const auto parent = QFileInfo(display).path();
+        if (parent == display || parent == ".") break;
+        display = parent;
+    }
+    return true;
+}
 void Catalog::addRoot(const QString &path) {
     QSqlQuery q(db_); q.prepare("INSERT OR IGNORE INTO roots VALUES(?)"); q.addBindValue(normalizedPath(path));
-    if (!q.exec()) emit failure(q.lastError().text()); emit changed();
+    if (!q.exec()) { emit failure(q.lastError().text()); return; }
+    QHash<QString,QString> labels;
+    if(savePathLabels(displayPathForFile(path),labels)) pathLabels_.insert(labels);
+    emit changed();
 }
 void Catalog::removeRoot(const QString &path) { QSqlQuery q(db_); q.prepare("DELETE FROM roots WHERE path=?"); q.addBindValue(normalizedPath(path)); if (!q.exec()) { emit failure(q.lastError().text()); return; } prune(); emit changed(); }
 void Catalog::setExclusions(const QStringList &paths) {
     if(!db_.transaction()) { emit failure(db_.lastError().text()); return; }
     if(!execute("DELETE FROM exclusions")) { db_.rollback(); return; }
     QSqlQuery q(db_); q.prepare("INSERT OR IGNORE INTO exclusions VALUES(?)");
+    QHash<QString,QString> labels;
     for (const auto &p : paths) {
+        if(!savePathLabels(displayPathForFile(p),labels)) { db_.rollback(); return; }
         q.bindValue(0,normalizedPath(p));
         if(!q.exec()) { db_.rollback(); emit failure(q.lastError().text()); return; }
     }
     if(!db_.commit()) { db_.rollback(); emit failure(db_.lastError().text()); return; }
+    pathLabels_.insert(labels);
     prune(); emit changed();
 }
 void Catalog::prune() {
@@ -105,12 +151,12 @@ void Catalog::prune() {
     if(!db_.commit()) { db_.rollback(); emit failure(db_.lastError().text()); }
 }
 Entries Catalog::entries() const {
-    QSqlQuery q(db_); q.exec("SELECT id,path,version,size,modified,format,width,height,channels,color,status,error,favorite FROM files");
+    QSqlQuery q(db_); q.exec("SELECT id,path,version,size,modified,format,width,height,channels,color,status,error,favorite,display_path FROM files");
     Entries out;
     while(q.next()) {
         Entry e; e.id=q.value(0).toLongLong(); e.path=q.value(1).toString(); e.version=q.value(2).toString(); e.size=q.value(3).toLongLong();
         e.modified=q.value(4).toLongLong(); e.format=q.value(5).toString(); e.width=q.value(6).toInt(); e.height=q.value(7).toInt(); e.channels=q.value(8).toInt();
-        e.color=q.value(9).toString(); e.status=q.value(10).toString(); e.error=q.value(11).toString(); e.favorite=q.value(12).toBool(); out << e;
+        e.color=q.value(9).toString(); e.status=q.value(10).toString(); e.error=q.value(11).toString(); e.favorite=q.value(12).toBool(); e.displayPath=q.value(13).toString(); out << e;
     }
     return out;
 }
@@ -118,12 +164,15 @@ void Catalog::upsert(const Entries &list) {
     if(list.isEmpty()) return;
     if (!db_.transaction()) { emit failure(db_.lastError().text()); return; }
     QSqlQuery q(db_);
-    q.prepare("INSERT INTO files(path,version,size,modified,format,favorite) VALUES(?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET version=excluded.version,size=excluded.size,modified=excluded.modified,format=excluded.format,width=CASE WHEN files.version=excluded.version THEN files.width ELSE 0 END,height=CASE WHEN files.version=excluded.version THEN files.height ELSE 0 END,channels=CASE WHEN files.version=excluded.version THEN files.channels ELSE 0 END,color=CASE WHEN files.version=excluded.version THEN files.color ELSE '' END,status=CASE WHEN files.version=excluded.version AND files.status NOT IN ('offline','missing') THEN files.status ELSE 'pending' END,error=CASE WHEN files.version=excluded.version AND files.status NOT IN ('offline','missing') THEN files.error ELSE '' END");
+    q.prepare("INSERT INTO files(path,version,size,modified,format,favorite,display_path) VALUES(?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET display_path=CASE WHEN excluded.display_path!='' THEN excluded.display_path ELSE files.display_path END,version=excluded.version,size=excluded.size,modified=excluded.modified,format=excluded.format,width=CASE WHEN files.version=excluded.version THEN files.width ELSE 0 END,height=CASE WHEN files.version=excluded.version THEN files.height ELSE 0 END,channels=CASE WHEN files.version=excluded.version THEN files.channels ELSE 0 END,color=CASE WHEN files.version=excluded.version THEN files.color ELSE '' END,status=CASE WHEN files.version=excluded.version AND files.status NOT IN ('offline','missing') THEN files.status ELSE 'pending' END,error=CASE WHEN files.version=excluded.version AND files.status NOT IN ('offline','missing') THEN files.error ELSE '' END");
+    QHash<QString,QString> labels;
     for (const auto &e : list) {
-        q.bindValue(0,e.path); q.bindValue(1,e.version); q.bindValue(2,e.size); q.bindValue(3,e.modified); q.bindValue(4,e.format); q.bindValue(5,favorites_.value(e.path).toBool());
+        q.bindValue(0,e.path); q.bindValue(1,e.version); q.bindValue(2,e.size); q.bindValue(3,e.modified); q.bindValue(4,e.format); q.bindValue(5,favorites_.value(e.path).toBool()); q.bindValue(6,e.displayPath);
+        if(!e.displayPath.isEmpty() && !savePathLabels(e.displayPath,labels)) { db_.rollback(); return; }
         if (!q.exec()) { db_.rollback(); emit failure(q.lastError().text()); return; }
     }
     if (!db_.commit()) { db_.rollback(); emit failure(db_.lastError().text()); return; }
+    pathLabels_.insert(labels);
     emit changed();
 }
 void Catalog::decoded(const DecodeResult &r) {

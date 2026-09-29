@@ -22,6 +22,30 @@ QString normalizedPath(const QString &path) {
 #endif
     return p;
 }
+QString displayPathForFile(const QString &path) {
+    QString result;
+#ifdef Q_OS_WIN
+    const auto native = QDir::toNativeSeparators(QFileInfo(path).absoluteFilePath());
+    HANDLE handle = CreateFileW(reinterpret_cast<LPCWSTR>(native.utf16()), 0,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (handle != INVALID_HANDLE_VALUE) {
+        const DWORD length = GetFinalPathNameByHandleW(handle, nullptr, 0, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+        if (length) {
+            std::wstring buffer(length, L'\0');
+            const DWORD written = GetFinalPathNameByHandleW(handle, buffer.data(), length, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+            if (written && written < length) result = QString::fromWCharArray(buffer.data(), written);
+        }
+        CloseHandle(handle);
+    }
+    result = QDir::fromNativeSeparators(result);
+    if (result.startsWith("//?/UNC/")) result = "//" + result.mid(8);
+    else if (result.startsWith("//?/")) result = result.mid(4);
+#else
+    result = QFileInfo(path).canonicalFilePath();
+#endif
+    if (result.isEmpty()) result = QFileInfo(path).absoluteFilePath();
+    return QDir::cleanPath(QDir::fromNativeSeparators(result));
+}
 bool inside(const QString &path, const QString &root) {
     return path == root || path.startsWith(root.endsWith('/') ? root : root + '/');
 }
