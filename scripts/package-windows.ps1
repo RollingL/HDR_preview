@@ -27,6 +27,7 @@ Copy-Item docs/PHASE_3_ACCEPTANCE.md $stage -Force
 Copy-Item docs/UX_PERFORMANCE_REVISION.md $stage -Force
 Copy-Item docs/PHASE_3_2_ACCEPTANCE.md $stage -Force
 Copy-Item docs/PHASE_3_3_ACCEPTANCE.md $stage -Force
+Copy-Item docs/PHASE_4_ACCEPTANCE.md $stage -Force
 Copy-Item docs/THIRD_PARTY.md $stage -Force
 $revision = git rev-parse HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Cannot identify packaged Git revision' }
@@ -34,7 +35,7 @@ $qtVersion = & "$QtPrefix/bin/qmake.exe" -query QT_VERSION
 if ($LASTEXITCODE -ne 0) { throw 'Cannot identify packaged Qt version' }
 $manifest = Get-Content vcpkg.json -Raw | ConvertFrom-Json
 @"
-HDRShelf Windows x64 Phase 3.3 reading controls and case-preserving names test build
+HDRShelf Windows x64 Phase 4 file management and verified duplicates test build
 Git revision: $revision
 Qt version: $qtVersion
 vcpkg baseline: $($manifest.'builtin-baseline')

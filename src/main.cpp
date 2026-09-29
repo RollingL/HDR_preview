@@ -3,6 +3,7 @@
 #include "decode.h"
 #include "catalog.h"
 #include "gallery.h"
+#include "duplicate_dialog.h"
 #include "theme.h"
 #include <QApplication>
 #include <QCoreApplication>
@@ -50,7 +51,7 @@ int main(int argc,char **argv) {
     hdr::configureGraphics();
     QApplication app(argc,argv);
     hdr::applyTheme(app);
-    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.3.3");
+    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.4.0");
     qRegisterMetaType<hdr::Entries>(); qRegisterMetaType<hdr::DecodeResult>();
     QTemporaryDir smokeDir;
     const bool smoke=app.arguments().contains("--smoke-test");
@@ -71,6 +72,13 @@ int main(int argc,char **argv) {
     hdr::DecodeService decoder(hdr::CacheStore::thumbnails(cacheRoot));
     if (!app.arguments().contains("--risk-probe")) {
         hdr::GalleryWindow gallery(catalog,decoder);
+        QObject::connect(&gallery, &hdr::GalleryWindow::duplicatesRequested, &gallery, [&] {
+            if (gallery.fileOperationsBusy()) return;
+            gallery.setFileOperationsBusy(true);
+            hdr::DuplicateDialog dialog(catalog, &gallery);
+            dialog.exec();
+            gallery.setFileOperationsBusy(false);
+        });
         gallery.show();
         if(smoke) QTimer::singleShot(250,&app,&QCoreApplication::quit);
         return app.exec();

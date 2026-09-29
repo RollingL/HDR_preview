@@ -1,0 +1,17 @@
+#pragma once
+#include "types.h"
+#include <QUrl>
+#include <functional>
+namespace hdr {
+struct FileOperationResult {
+    QString path, displayPath, code, error;
+    bool success=false;
+};
+using FileOperationResults=QVector<FileOperationResult>;
+using TrashFunction=std::function<bool(const QString &,QString *)>;
+// Run on a worker thread. Never falls back to permanent deletion.
+FileOperationResults trashFiles(const Entries &entries,const Cancel &cancel={},const TrashFunction &trash={});
+QList<QUrl> fileUrls(const Entries &entries);
+QString filePathsText(const Entries &entries);
+bool revealFile(const QString &path);
+}

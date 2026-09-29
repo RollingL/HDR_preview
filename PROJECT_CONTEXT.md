@@ -25,6 +25,8 @@
 - Phase 3.3 手动“刷新所选”可在暂停状态执行，完成后仍暂停；目录树右键可取消管理。显示名称保留原始大小写，Windows 内部路径键仍不区分大小写，索引 schema 2 升级前备份。
 - 收藏以独立 JSON 原子保存，SQLite 为索引，PNG 为可重建缩略图缓存。
 
+- Phase 4 查重与清理在后台线程执行：大小筛选、完整 SHA-256、逐字节核验；显示物理身份/硬链接，清理前重新核验。哈希每轮重新计算，不复用数据库旧值。删除仅回收站；保留索引和收藏以便还原后恢复。
+
 ## 环境事实（2026-09-28）
 
 Mac mini M1 / 16 GB / macOS 27 / Xcode 27。原目录为空。Homebrew 标准目录需要管理员授权，本会话没有免密 sudo，因此使用项目 `.tools` 下的 micromamba/conda-forge 环境进行 Mac 验证。Qt 6.11.2，OpenImageIO 3.1.17，CMake 4.4.3。Windows 仍采用官方 Qt 和固定 vcpkg 基线，Mac 依赖来源差异要在验证记录中保留。
@@ -39,6 +41,6 @@ Mac mini M1 / 16 GB / macOS 27 / Xcode 27。原目录为空。Homebrew 标准目
 
 用户后续已授权自动建立其他聊天或派生代理；当前优先使用派生代理处理独立子任务，避免共享文件冲突。
 
-用户确认有 Windows 11 电脑，已按 `docs/WINDOWS_ACCEPTANCE.md` 完成 Phase 1 HDR/EXR 曝光、复制拖放源文件保留、回收站三项实机检查，结果均成功。用户随后确认 Phase 2 图库十项检查全成功，包括移动盘离线重连与收藏保留，详见 `docs/PHASE_2_ACCEPTANCE.md`。用户现已确认 Phase 3 全部验收成功；Phase 3.1 已交付测试包；用户提出大图限制、目录重加、暂停、缓存设置和最近排序五项修正，Phase 3.2 已交付；当前 Phase 3.3 继续处理读取控制、目录菜单、手动刷新和大小写显示，再进入 Phase 4。
+用户确认有 Windows 11 电脑，已按 `docs/WINDOWS_ACCEPTANCE.md` 完成 Phase 1 HDR/EXR 曝光、复制拖放源文件保留、回收站三项实机检查，结果均成功。用户随后确认 Phase 2 图库十项检查全成功，包括移动盘离线重连与收藏保留，详见 `docs/PHASE_2_ACCEPTANCE.md`。用户现已确认 Phase 3 全部验收成功；Phase 3.1 已交付测试包；用户提出大图限制、目录重加、暂停、缓存设置和最近排序五项修正，Phase 3.2 已交付；Phase 3.3 已交付。用户现要求开始下一阶段，进入 Phase 4；未明确反馈的新版本实机项仍标为待验收。
 
 完整状态及具体测试证据只在 `docs/PROJECT_STATUS.md` 更新，避免多个文档结论冲突。

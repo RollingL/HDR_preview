@@ -15,6 +15,10 @@ public:
     int rowCount(const QModelIndex &parent={}) const override;
     QVariant data(const QModelIndex &index, int role=Qt::DisplayRole) const override;
     void setEntries(Entries entries);
+    Qt::ItemFlags flags(const QModelIndex &index) const override;
+    QStringList mimeTypes() const override;
+    QMimeData *mimeData(const QModelIndexList &indexes) const override;
+    Qt::DropActions supportedDragActions() const override;
     const Entry &entry(int row) const { return entries_.at(row); }
     const Entries &entries() const { return entries_; }
     void thumbnailReady(const QString &path);
@@ -42,16 +46,22 @@ private:
     QStringList recent_; bool recentOnly_=false;
 };
 class GalleryWindow : public QMainWindow {
+    Q_OBJECT
 public:
     GalleryWindow(Catalog &catalog, DecodeService &decoder, QWidget *parent=nullptr);
     ~GalleryWindow() override;
+    void setFileOperationsBusy(bool busy);
+    bool fileOperationsBusy() const;
     void setReadingPaused(bool paused);
     bool readingPaused() const;
     void resetThumbnailScheduling();
     bool readsIdle() const;
     QString cacheDirectory() const;
     void setCacheDirectory(const QString &directory);
+signals:
+    void duplicatesRequested();
 protected:
+    void closeEvent(QCloseEvent *event) override;
     bool eventFilter(QObject *watched,QEvent *event) override;
 private:
     struct State;
