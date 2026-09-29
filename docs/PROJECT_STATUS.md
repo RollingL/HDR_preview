@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-**Phase 1–3 已通过历史自动化及实机验收。Phase 3.1 反馈中的五项修正作为 Phase 3.2 实施：大图、目录重加、暂停、缓存设置和最近排序。Mac 新增回归通过，Windows 新包待验证；新改动尚未实机验收。**
+**Phase 1–3 已通过历史自动化及实机验收。Phase 3.1 反馈中的五项修正作为 Phase 3.2 实施：大图、目录重加、暂停、缓存设置和最近排序。Mac/Windows CTest 各 9/9 通过，Windows 新包启动和解码自检通过；新改动尚未实机验收。**
 
 | Phase | 状态 | 验收证据 |
 |---|---|---|
@@ -12,7 +12,7 @@
 | 2 索引与图库 | 通过 | 多目录图库、搜索筛选排序、收藏和扫描交互已实现；Mac/Windows CTest 各 5/5 通过 |
 | 3 预览 | 通过（历史版本） | 缩放、平移、区域预览、导航、全屏与异步曝光已实现；Mac/Windows 各 7/7 CTest 通过 |
 | 3.1 体验改进 | 已实现，两端自动化通过，待实机 | 完整原图/GPU、并行缩略图、子目录、最近预览、丢失提示、4K 界面；Mac/Windows CTest 各 8/8 |
-| 3.2 反馈修正 | 已实现，Mac 自动化通过 | 大图纹理数组、任务恢复、暂停和缓存管理；Windows 新包待验证 |
+| 3.2 反馈修正 | 已实现，两端自动化通过，待实机 | 大图纹理数组、任务恢复、暂停和缓存管理；Mac/Windows CTest 各 9/9 |
 | 4 管理与查重 | 待开始 | — |
 | 5 恢复与性能 | 未验收 | 进程隔离与收藏保护已有回归；完整性能/恢复流程尚未验收 |
 | 6 Windows 发行 | 待开始 | — |
@@ -115,9 +115,18 @@
 - 缓存设置 200% 缩放截图已检查；清理后暂停、设置切换、源文件和用户数据保留均有界面回归。
 - Mac 原生 Cocoa GPU 回归 3/3（含初始化/清理），检查 32768 宽纹理数组、跨图块透明插值及曝光；实际 32K×16K 内存/RTX 性能仍未测。
 
+### Phase 3.2 Windows 验证与交付
+
+- [成功运行 36509508326 / 下载入口](https://github.com/RollingL/HDR_preview/actions/runs/36509508326)，源码提交 `643f9fe69fd8cf58f2a876f8d0a42368666ebd4e`。
+- Windows CTest 9/9：core 13.55 s、catalog 1.93 s、gallery 10.15 s、preview_math 0.54 s、preview 5.21 s、full_decode 5.66 s、cache_store 0.11 s、packaged_decode 0.22 s、gui_smoke 0.41 s。便携包隔离环境启动/解码自检通过。
+- Windows 明确跳过两项 ACL、原生 GPU 像素和 Unix 符号链接夹具；Mac 原生 GPU 及链接保护已测，Windows RTX/目录链接仍待实机。
+- ZIP 32,305,736 字节、98 条文件，完整性检查通过，包含 `PHASE_3_2_ACCEPTANCE.md`。
+- SHA-256：`500d21ac118e1109ed59052ef823c82fcc8f63ed6974109f681f5df73e010266`。
+- 本地副本：`build-windows-phase32/HDRShelf-windows-x64/HDRShelf-windows-x64.zip`。下载 GitHub Artifacts 的 `HDRShelf-windows-x64`，解开两层 ZIP 后运行。
+
 ## 下一步
 
-1. 交付 Phase 3.2 新包，按 PHASE_3_2_ACCEPTANCE.md 验证五项修正。
+1. 用户按 PHASE_3_2_ACCEPTANCE.md 验证原先报错的大素材及其他四项修正。
 2. 后续进入 Phase 4 文件管理与完全重复识别。
 
 ## 已知限制/外部依赖
