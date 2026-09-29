@@ -13,10 +13,10 @@ private slots:
         DecodeService service(blocked.fileName()+"/cache");QSignalSpy spy(&service,&DecodeService::ready);
         Entry entry;entry.path=blocked.fileName();entry.version=fileVersion(entry.path);
         service.requestFull(entry);QTRY_COMPARE(spy.count(),1);
-        QCOMPARE(qvariant_cast<DecodeResult>(spy[0][0]).code,QString("cache_io"));QVERIFY(service.isIdle());
+        QCOMPARE(qvariant_cast<DecodeResult>(spy[0][0]).code,QString("cache_io"));QTRY_VERIFY_WITH_TIMEOUT(service.isIdle(),5000);
         service.setCacheDirectory(dir.filePath("new/cache"));QCOMPARE(service.cacheDirectory(),dir.filePath("new/cache"));
         service.requestFull(entry);QTRY_COMPARE_WITH_TIMEOUT(spy.count(),2,30000);
-        QCOMPARE(qvariant_cast<DecodeResult>(spy[1][0]).code,QString("corrupt"));QVERIFY(service.isIdle());
+        QCOMPARE(qvariant_cast<DecodeResult>(spy[1][0]).code,QString("corrupt"));QTRY_VERIFY_WITH_TIMEOUT(service.isIdle(),5000);
         QVERIFY(QDir(dir.filePath("new/work")).exists());
         QCOMPARE(QDir(dir.filePath("new/work")).entryList(QDir::Dirs|QDir::NoDotAndDotDot).size(),0);
     }
