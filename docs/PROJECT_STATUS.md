@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-**当前 Phase 3.3：简化读取控制、固定 4 路、目录右键移除、暂停时刷新所选及大小写显示。已实现，Mac 自动化 9/9 通过，Windows 新包和实机验收待完成。Phase 3.2 历史自动化两端 9/9 通过。**
+**当前 Phase 3.3：简化读取控制、固定 4 路、目录右键移除、暂停时刷新所选及大小写显示。已实现，Mac/Windows 自动化均 9/9 通过，便携包自检通过，实机验收待完成。Phase 3.2 历史自动化两端 9/9 通过。**
 
 | Phase | 状态 | 验收证据 |
 |---|---|---|
@@ -13,7 +13,7 @@
 | 3 预览 | 通过（历史版本） | 缩放、平移、区域预览、导航、全屏与异步曝光已实现；Mac/Windows 各 7/7 CTest 通过 |
 | 3.1 体验改进 | 已实现，两端自动化通过，待实机 | 完整原图/GPU、并行缩略图、子目录、最近预览、丢失提示、4K 界面；Mac/Windows CTest 各 8/8 |
 | 3.2 反馈修正 | 已实现，两端自动化通过，待实机 | 大图纹理数组、任务恢复、暂停和缓存管理；Mac/Windows CTest 各 9/9 |
-| 3.3 交互修正 | 已实现，Mac 自动化通过 | 读取控制、目录菜单、手动刷新、显示大小写 |
+| 3.3 交互修正 | 已实现，两端自动化通过，待实机 | 读取控制、目录菜单、手动刷新、显示大小写 |
 | 4 管理与查重 | 待开始 | — |
 | 5 恢复与性能 | 未验收 | 进程隔离与收藏保护已有回归；完整性能/恢复流程尚未验收 |
 | 6 Windows 发行 | 待开始 | — |
@@ -133,11 +133,20 @@
 - schema 1→2 前用 VACUUM INTO 备份包含 WAL 的完整索引；新增 display_path 与路径标签，收藏和最近记录的键不变。
 - Mac Release CTest 9/9：core 4.53 s、catalog 0.58 s、gallery 8.24 s、preview_math 0.59 s、preview 2.87 s、full_decode 4.92 s、cache_store 0.12 s、packaged_decode 0.74 s、gui_smoke 0.56 s。
 - 回归覆盖固定并发峰值 4、暂停状态刷新未变与已变素材、筛选切换不丢手动任务、目录菜单实际确认与源文件保护、显示大小写更新、旧索引备份及收藏/最近关联。首轮菜单测试模拟 done() 未代表点击确认，改为点击真实“是”按钮后通过。
-- 已检查 3840×2160 /200% 图库截图；Windows 大小写 API 与实机交互尚待验证。
+- 已检查 3840×2160 /200% 图库截图；Windows 大小写 API 已由 CI 验证，实际 4K 菜单交互仍待用户测试。
+
+### Phase 3.3 Windows 验证与交付
+
+- [成功运行 36513089759 / 下载入口](https://github.com/RollingL/HDR_preview/actions/runs/36513089759)，源码提交 `4721af43bb6ee1e35082aac09906c20f262a95bf`。
+- Windows CTest 9/9：core 10.86 s、catalog 1.69 s、gallery 10.23 s、preview_math 0.50 s、preview 5.22 s、full_decode 6.84 s、cache_store 0.11 s、packaged_decode 0.22 s、gui_smoke 0.45 s。便携包隔离环境启动/解码自检通过。
+- Windows 混合大小写路径、不同大小写去重、收藏/历史关联、旧索引备份迁移、暂停时刷新、右键确认移除全部通过。延续跳过两项 ACL、offscreen GPU 像素、Unix 链接夹具；菜单出现 offscreen 字体警告，原生 4K 菜单仍需实机检查。
+- ZIP 32,313,798 字节、99 条文件，完整性检查通过，含 `PHASE_3_3_ACCEPTANCE.md`。
+- SHA-256：`329a506dc295d596f7faf7163c4cdf9c9e3ff2f4c5a2be9ec4dac77b36d11939`。
+- 本地副本：`build-windows-phase33/HDRShelf-windows-x64/HDRShelf-windows-x64.zip`。下载 Artifacts 的 `HDRShelf-windows-x64`，解开两层 ZIP 后运行。
 
 ## 下一步
 
-1. 交付 Phase 3.3，按 PHASE_3_3_ACCEPTANCE.md 验证最新交互修正。
+1. 用户按 PHASE_3_3_ACCEPTANCE.md 验证最新交互修正；升级后刷新扫描恢复旧文件名大小写。
 2. 后续进入 Phase 4 文件管理与完全重复识别。
 
 ## 已知限制/外部依赖
