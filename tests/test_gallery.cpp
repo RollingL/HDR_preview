@@ -1,5 +1,8 @@
+#include "cache_settings.h"
+#include "cache_store.h"
 #include "gallery.h"
 #include "theme.h"
+#include "preview.h"
 #include "catalog.h"
 #include "decode.h"
 #include "worker.h"
@@ -96,6 +99,49 @@ private slots:
         int ready=0,errors=0;for(const auto &e:catalog.entries()) {if(e.status=="ready"){++ready;QCOMPARE(e.width,4);QVERIFY(QFile::exists(decoder.thumbnailPath(e)));}else{++errors;QVERIFY(!e.error.isEmpty());}}
         QCOMPARE(ready,1);QCOMPARE(errors,1);
     }
+    void removedDirectoryReaddedWithCachedThumbnail() {
+        QTemporaryDir tmp;const auto root=tmp.filePath("library");QVERIFY(QDir().mkpath(root));
+        const auto path=root+"/sample.hdr";auto out=OIIO::ImageOutput::create(path.toStdString());QVERIFY(out);
+        OIIO::ImageSpec spec(4,2,3,OIIO::TypeDesc::FLOAT);QVERIFY(out->open(path.toStdString(),spec));
+        QVector<float> pixels(24,.5f);QVERIFY(out->write_image(OIIO::TypeDesc::FLOAT,pixels.constData()));QVERIFY(out->close());
+        Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());catalog.addRoot(root);DecodeService decoder(tmp.filePath("cache"));
+        GalleryWindow window(catalog,decoder);window.show();auto *view=window.findChild<QListView*>("galleryView");
+        auto ready=[&]{auto rows=catalog.entries();return rows.size()==1&&rows[0].status=="ready";};
+        QTRY_VERIFY_WITH_TIMEOUT(ready(),20000);const auto e=catalog.entries().front();QVERIFY(QFile::exists(decoder.thumbnailPath(e)));
+        catalog.removeRoot(root);QTRY_COMPARE(view->model()->rowCount(),0);QVERIFY(QFile::exists(e.path));
+        catalog.addRoot(root);catalog.upsert({e});QCOMPARE(catalog.entries().front().status,QString("pending"));
+        QTRY_VERIFY_WITH_TIMEOUT(ready(),20000);QCOMPARE(catalog.entries().front().width,4);
+    }
+    void pauseStopsVisibleReadsAndResumes() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));
+        const auto root=tmp.filePath("library");QVERIFY(QDir().mkpath(root));catalog.addRoot(root);
+        const auto path=root+"/sample.hdr";auto out=OIIO::ImageOutput::create(path.toStdString());QVERIFY(out);
+        OIIO::ImageSpec spec(4,2,3,OIIO::TypeDesc::FLOAT);QVERIFY(out->open(path.toStdString(),spec));QVector<float> pixels(24,.5f);QVERIFY(out->write_image(OIIO::TypeDesc::FLOAT,pixels.constData()));QVERIFY(out->close());
+        Entry e;e.path=normalizedPath(path);e.version=fileVersion(e.path);e.format="hdr";catalog.upsert({e});
+        GalleryWindow window(catalog,decoder);auto *pause=window.findChild<QPushButton*>("pauseReadingButton");QVERIFY(pause);pause->click();window.show();
+        QSignalSpy started(&decoder,&DecodeService::started);QTest::qWait(850);
+        QCOMPARE(started.count(),0);QVERIFY(window.readingPaused());QCOMPARE(catalog.entries().front().status,QString("pending"));QVERIFY(!QFile::exists(decoder.thumbnailPath(e)));
+        pause->click();QVERIFY(!window.readingPaused());QTRY_COMPARE_WITH_TIMEOUT(catalog.entries().front().status,QString("ready"),20000);
+        // Pause also terminates an already dispatched request and makes it eligible for resume.
+        window.setReadingPaused(true);QFile::remove(decoder.thumbnailPath(e));catalog.setStatus(e.path,"pending",{});window.resetThumbnailScheduling();
+        auto connection=connect(&decoder,&DecodeService::started,&window,[&](quint64){window.setReadingPaused(true);});
+        window.setReadingPaused(false);QTRY_VERIFY_WITH_TIMEOUT(window.readingPaused(),10000);disconnect(connection);QTest::qWait(150);QCOMPARE(catalog.entries().front().status,QString("pending"));
+        window.setReadingPaused(false);QTRY_COMPARE_WITH_TIMEOUT(catalog.entries().front().status,QString("ready"),20000);
+    }
+    void previewFromRecentPreservesOrder() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));
+        const auto root=tmp.filePath("library");QVERIFY(QDir().mkpath(root));catalog.addRoot(root);
+        auto a=add(catalog,decoder,root+"/a.hdr",4);auto b=add(catalog,decoder,root+"/b.hdr",4);catalog.recordPreview(a.path);catalog.recordPreview(b.path);
+        GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.show();
+        auto *view=window.findChild<QListView*>("galleryView");auto *recent=window.findChild<QPushButton*>("recentButton");recent->click();
+        QCOMPARE(view->model()->index(0,0).data().toString(),QString("b.hdr"));
+        QVERIFY(QMetaObject::invokeMethod(view,"doubleClicked",Qt::DirectConnection,Q_ARG(QModelIndex,view->model()->index(1,0))));
+        auto *preview=window.findChild<PreviewDialog*>();QVERIFY(preview);
+        // Exercise the successful-presentation callback independently of native decoder timing.
+        QVERIFY(QMetaObject::invokeMethod(preview,"imageDisplayed",Qt::DirectConnection,Q_ARG(int,0)));
+        QCOMPARE(catalog.recentPaths(),QStringList({b.path,a.path}));QTest::qWait(150);QCOMPARE(view->model()->index(0,0).data().toString(),QString("b.hdr"));
+        preview->close();
+    }
     void thumbnailPoolBenchmark(){
         QTemporaryDir tmp;const auto root=tmp.filePath("pool");QVERIFY(QDir().mkpath(root));
         for(int i=0;i<8;++i){const auto path=root+QString("/%1.exr").arg(i);auto out=OIIO::ImageOutput::create(path.toStdString());QVERIFY(out);OIIO::ImageSpec spec(256,128,3,OIIO::TypeDesc::HALF);QVERIFY(out->open(path.toStdString(),spec));QVector<float> pixels(256*128*3,.5f);QVERIFY(out->write_image(OIIO::TypeDesc::FLOAT,pixels.constData()));QVERIFY(out->close());}
@@ -107,6 +153,22 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(done(),30000);qInfo()<<"8 synthetic 256x128 EXR thumbnails workers"<<workers<<"elapsed ms"<<timer.elapsed()<<"peak active"<<peak;
             if(workers==4)QVERIFY(peak>1);
         }
+    }
+    void cacheLocationAndClear() {
+        QTemporaryDir tmp;const auto root=tmp.filePath("HDRShelf-cache-v1");QString error;QVERIFY2(CacheStore::prepare(root,&error),qPrintable(error));
+        Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(CacheStore::thumbnails(root));
+        const auto entry=add(catalog,decoder,tmp.filePath("source.hdr"),64,true);catalog.recordPreview(entry.path);
+        GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.show();
+        CacheSettingsDialog dialog(window);dialog.show();auto *path=dialog.findChild<QLineEdit*>("cacheParentEdit");auto *apply=dialog.findChild<QPushButton*>("applyCacheButton");auto *clear=dialog.findChild<QPushButton*>("clearCacheButton");QVERIFY(path&&apply&&clear);
+        const auto parent=tmp.filePath("chosen");path->setText(parent);apply->click();
+        const auto target=parent+"/HDRShelf-cache-v1";QTRY_COMPARE_WITH_TIMEOUT(window.cacheDirectory(),CacheStore::thumbnails(target),10000);QTRY_VERIFY(apply->isEnabled());
+        QCOMPARE(QSettings().value("cache/parent").toString(),parent);
+        QFile png(decoder.thumbnailPath(entry));QVERIFY(png.open(QIODevice::WriteOnly));png.write("temporary cached bytes");png.close();
+        QFile unrelated(parent+"/keep.exr");QVERIFY(unrelated.open(QIODevice::WriteOnly));unrelated.write("source stays");unrelated.close();
+        clear->click();QTRY_VERIFY_WITH_TIMEOUT(clear->isEnabled(),10000);QVERIFY(!QFile::exists(png.fileName()));QVERIFY(window.readingPaused());
+        QVERIFY(QFile::exists(entry.path));QVERIFY(QFile::exists(unrelated.fileName()));QVERIFY(catalog.entries().first().favorite);QCOMPARE(catalog.recentPaths(),QStringList{entry.path});
+        QVERIFY(QFile::exists(CacheStore::thumbnails(root)+"/"+QFileInfo(png.fileName()).fileName()));
+        const auto screenshot=qEnvironmentVariable("HDRSHELF_CACHE_SCREENSHOT");if(!screenshot.isEmpty())dialog.grab().save(screenshot);
     }
     void searchAndStableRefresh() {
         QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());

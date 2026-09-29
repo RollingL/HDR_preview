@@ -1,3 +1,4 @@
+#include "cache_store.h"
 #include "worker.h"
 #include "decode.h"
 #include "catalog.h"
@@ -49,13 +50,25 @@ int main(int argc,char **argv) {
     hdr::configureGraphics();
     QApplication app(argc,argv);
     hdr::applyTheme(app);
-    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.3.1");
+    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.3.2");
     qRegisterMetaType<hdr::Entries>(); qRegisterMetaType<hdr::DecodeResult>();
     QTemporaryDir smokeDir;
     const bool smoke=app.arguments().contains("--smoke-test");
     auto data=smoke?smokeDir.path():QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     hdr::Catalog catalog(data); if(!catalog.open()) { if(smoke) qCritical().noquote()<<catalog.error(); else QMessageBox::critical(nullptr,"索引无法打开",catalog.error()); return 1; }
-    hdr::DecodeService decoder(data+"/thumbnails");
+    auto cacheRoot=smoke?data+"/HDRShelf-cache-v1":hdr::CacheStore::rootFor(data);
+    QString cacheError;
+    if(!hdr::CacheStore::prepare(cacheRoot,&cacheError)) {
+        const auto fallback=data+"/HDRShelf-cache-v1";
+        if(cacheRoot==fallback || !hdr::CacheStore::prepare(fallback)) {
+            if(smoke)qCritical().noquote()<<cacheError;else QMessageBox::critical(nullptr,"缓存无法打开",cacheError);
+            return 1;
+        }
+        QMessageBox::warning(nullptr,"缓存位置不可用",cacheError+"\n本次使用默认缓存位置，可在“缓存设置”中重新选择。");cacheRoot=fallback;
+    }
+    QString migrationError;
+    if(!hdr::CacheStore::migrateLegacy(data,cacheRoot,&migrationError))qWarning().noquote()<<migrationError;
+    hdr::DecodeService decoder(hdr::CacheStore::thumbnails(cacheRoot));
     if (!app.arguments().contains("--risk-probe")) {
         hdr::GalleryWindow gallery(catalog,decoder);
         gallery.show();

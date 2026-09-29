@@ -33,6 +33,7 @@ private:
     QOpenGLShaderProgram program_;
     GLuint texture_=0,vao_=0;
     quint64 uploads_=0;
+    int tileWidth_=1,tileHeight_=1,tileColumns_=1;
     bool dirty_=false,ready_=false,broken_=false,fitting_=true,dragging_=false;
     double scale_=1,exposure_=0;
     bool reinhard_=true;

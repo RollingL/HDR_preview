@@ -18,6 +18,7 @@ public:
     const Entry &entry(int row) const { return entries_.at(row); }
     const Entries &entries() const { return entries_; }
     void thumbnailReady(const QString &path);
+    void clearThumbnails() { images_.clear(); if(rowCount())emit dataChanged(index(0,0),index(rowCount()-1,0),{Qt::DecorationRole}); }
 private:
     Entries entries_;
     DecodeService &decoder_;
@@ -44,6 +45,12 @@ class GalleryWindow : public QMainWindow {
 public:
     GalleryWindow(Catalog &catalog, DecodeService &decoder, QWidget *parent=nullptr);
     ~GalleryWindow() override;
+    void setReadingPaused(bool paused);
+    bool readingPaused() const;
+    void resetThumbnailScheduling();
+    bool readsIdle() const;
+    QString cacheDirectory() const;
+    void setCacheDirectory(const QString &directory);
 protected:
     bool eventFilter(QObject *watched,QEvent *event) override;
 private:

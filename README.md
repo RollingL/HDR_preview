@@ -2,7 +2,7 @@
 
 面向 Windows 11 x64 的离线 HDRI 预览与管理工具。C++20、Qt 6 Widgets、OpenImageIO、SQLite；Mac 用于开发与验证。
 
-> Phase 1–3 已通过用户 Windows 11 实机验收。当前 Phase 3.1 实现八项反馈改进：完整原图/GPU 预览、并行缩略图、子目录导航、最近预览、丢失提示和 4K 界面。自动化与实机状态分别记录于 [项目状态](docs/PROJECT_STATUS.md)。
+> Phase 1–3 已通过用户 Windows 11 实机验收。当前 Phase 3.2 修复大图限制与目录重加，增加全部读取暂停、缓存位置设置及清空，保持最近列表内预览顺序。自动化与实机状态分别记录于 [项目状态](docs/PROJECT_STATUS.md)。
 
 ## 文档导航
 
@@ -35,6 +35,8 @@
 [下载 Phase 3.1 新版测试包](https://github.com/RollingL/HDR_preview/actions/runs/36400261561)：登录后在 Artifacts 下载 `HDRShelf-windows-x64`，解开产物及内部 ZIP，运行 `HDRShelf.exe`。测试步骤见 [Phase 3.1 验收](docs/UX_PERFORMANCE_REVISION.md)。Mac/Windows CTest 各 8/8 通过，目标 RTX 5090 与 4K 实机检查待完成。
 
 实机验收必须涵盖资源管理器复制拖放、回收站、长路径、高 DPI、干净系统运行。未完成这些测试之前不宣称可发布。
+
+新版检查步骤见 [Phase 3.2](docs/PHASE_3_2_ACCEPTANCE.md)。
 
 ## 当前功能
 

@@ -52,6 +52,19 @@ private slots:
         // Transparent black neighboring an opaque bright pixel must not darken its color during interpolation.
         auto edge=std::make_shared<FloatImage>();edge->width=2;edge->height=1;edge->pixels={.5f,.5f,.5f,1.f,0,0,0,0};view.setImage(edge);view.setDisplay(0,true);
         const auto rendered=view.grabFramebuffer();const int red=rendered.pixelColor(rendered.width()/2,rendered.height()/2).red();QVERIFY2((red>=109&&red<=113)||(red>=125&&red<=129),qPrintable(QString("Transparent edge red: %1").arg(red)));
+        // Beyond a single GPU texture; the center lies exactly across a 2048-pixel tile seam.
+        auto wide=std::make_shared<FloatImage>();wide->width=32768;wide->height=2;wide->pixels.resize(qsizetype(wide->width)*2*4);
+        for(qsizetype i=0;i<wide->pixels.size();i+=4){wide->pixels[i]=wide->pixels[i+1]=wide->pixels[i+2]=.5f;wide->pixels[i+3]=1.f;}
+        const auto beforeWide=view.textureUploads();view.setImage(wide);view.one();view.setDisplay(0,true);
+        QTRY_VERIFY(center()>=155&&center()<=157);QCOMPARE(view.textureUploads(),beforeWide+1);QVERIFY(errors.isEmpty());
+        // Left tile ends opaque, right tile starts transparent. At the seam alpha is interpolated once.
+        for(int y=0;y<2;++y)for(int x=16384;x<32768;++x){const qsizetype i=(qsizetype(y)*32768+x)*4;wide->pixels[i]=wide->pixels[i+1]=wide->pixels[i+2]=wide->pixels[i+3]=0;}
+        view.setImage(wide);view.one();
+        const QPoint startSeam(view.width()/2,view.height()/2);QTest::mousePress(&view,Qt::LeftButton,Qt::NoModifier,startSeam);
+        const QPointF endSeam=QPointF(startSeam)+QPointF(.5/view.devicePixelRatioF(),0);
+        QMouseEvent seamMove(QEvent::MouseMove,endSeam,QPointF(view.mapToGlobal(startSeam)),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);QApplication::sendEvent(&view,&seamMove);QTest::mouseRelease(&view,Qt::LeftButton,Qt::NoModifier,startSeam);
+        const int seamRed=center();
+        QVERIFY2((seamRed>=109&&seamRed<=113)||(seamRed>=125&&seamRed<=129),qPrintable(QString("Tile seam red: %1").arg(seamRed)));
         auto oversized=std::make_shared<FloatImage>();oversized->width=100000;oversized->height=1;view.setImage(oversized);
         QTRY_VERIFY_WITH_TIMEOUT(!errors.isEmpty(),5000);QVERIFY(errors[0][0].toString().contains("纹理上限"));
     }

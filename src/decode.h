@@ -17,6 +17,9 @@ public:
     quint64 requestFull(const Entry &entry);
     void cancelPreview();
     void cancelAll();
+    QString cacheDirectory() const { return cache_; }
+    bool isIdle() const { return !active_.id && !reading_ && queue_.isEmpty(); }
+    void setCacheDirectory(const QString &directory);
     QString thumbnailPath(const Entry &entry) const;
     void clearCache();
     void trimCache(qint64 limit=5LL*1024*1024*1024);

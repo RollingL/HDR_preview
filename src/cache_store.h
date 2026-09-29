@@ -1,0 +1,16 @@
+#pragma once
+#include <QString>
+
+namespace hdr {
+// Only the dedicated, marked subdirectory is managed. The caller must stop all
+// cache users before clear(), and run that potentially lengthy operation off UI.
+class CacheStore {
+public:
+    static QString rootFor(const QString &dataDirectory);
+    static QString thumbnails(const QString &root);
+    static QString work(const QString &root);
+    static bool prepare(const QString &root, QString *error=nullptr);
+    static bool migrateLegacy(const QString &dataDirectory, const QString &root, QString *error=nullptr);
+    static bool clear(const QString &root, QString *error=nullptr);
+};
+}

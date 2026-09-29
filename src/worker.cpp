@@ -67,8 +67,8 @@ QJsonObject decode(const QJsonObject &req, const QString &output) {
         {"format",exr?"exr":"hdr"}};
     QJsonArray names; for(const auto &n:spec.channelnames) names.append(QString::fromStdString(n)); meta["channelNames"]=names;
     const bool full=req["full"].toBool(false);
-    if(full && (spec.width>16384 || spec.height>16384 || qint64(spec.width)*spec.height>268435456LL))
-        fail("memory","完整原图超过 16384 像素边长或 4 GiB 浮点数据限制");
+    if(full && (spec.width>65536 || spec.height>65536 || qint64(spec.width)*spec.height>1073741824LL))
+        fail("memory","完整原图超过 65536 像素边长或 16 GiB 浮点数据限制");
     QRect region(0,0,spec.width,spec.height);
     auto area=req["region"].toArray();
     if(!full && area.size()==4) region=region.intersected(QRect(area[0].toInt(),area[1].toInt(),area[2].toInt(),area[3].toInt()));
@@ -163,14 +163,14 @@ void applyMemoryLimit(bool full) {
     if(job) {
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
         info.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_PROCESS_MEMORY;
-        info.ProcessMemoryLimit=(full?8ULL:2ULL)*1024*1024*1024;
+        info.ProcessMemoryLimit=(full?16ULL:2ULL)*1024*1024*1024;
         if(!SetInformationJobObject(job,JobObjectExtendedLimitInformation,&info,sizeof(info)) || !AssignProcessToJobObject(job,GetCurrentProcess())) {
             CloseHandle(job); job=nullptr;
         }
     }
 #else
     // Limits apply only to this disposable decoder, never the GUI process.
-    const rlim_t budget=(full?4ULL:2ULL)*1024*1024*1024;
+    const rlim_t budget=(full?8ULL:2ULL)*1024*1024*1024;
     struct rlimit limit{budget,budget};
     setrlimit(RLIMIT_DATA,&limit);
 #endif

@@ -7,17 +7,33 @@ using namespace hdr;
 class FullDecodeTests:public QObject {
     Q_OBJECT
 private slots:
+    void temporaryStorageFailureAndRecovery() {
+        QTemporaryDir dir;
+        QFile blocked(dir.filePath("blocked"));QVERIFY(blocked.open(QIODevice::WriteOnly));blocked.close();
+        DecodeService service(blocked.fileName()+"/cache");QSignalSpy spy(&service,&DecodeService::ready);
+        Entry entry;entry.path=blocked.fileName();entry.version=fileVersion(entry.path);
+        service.requestFull(entry);QTRY_COMPARE(spy.count(),1);
+        QCOMPARE(qvariant_cast<DecodeResult>(spy[0][0]).code,QString("cache_io"));QVERIFY(service.isIdle());
+        service.setCacheDirectory(dir.filePath("new/cache"));QCOMPARE(service.cacheDirectory(),dir.filePath("new/cache"));
+        service.requestFull(entry);QTRY_COMPARE_WITH_TIMEOUT(spy.count(),2,30000);
+        QCOMPARE(qvariant_cast<DecodeResult>(spy[1][0]).code,QString("corrupt"));QVERIFY(service.isIdle());
+        QVERIFY(QDir(dir.filePath("new/work")).exists());
+        QCOMPARE(QDir(dir.filePath("new/work")).entryList(QDir::Dirs|QDir::NoDotAndDotDot).size(),0);
+    }
     void originalPixels_data() {
         QTest::addColumn<bool>("tiled");
-        QTest::newRow("scanline")<<false;
-        QTest::newRow("tiled-offset")<<true;
+        QTest::addColumn<int>("width");
+        QTest::newRow("scanline")<<false<<2051;
+        QTest::newRow("tiled-offset")<<true<<2051;
+        QTest::newRow("32k-scanline")<<false<<32769;
+        QTest::newRow("32k-tiled-offset")<<true<<32769;
     }
     void originalPixels() {
-        QFETCH(bool,tiled);
+        QFETCH(bool,tiled);QFETCH(int,width);
         QTemporaryDir dir;
         const auto path=dir.filePath("original.exr");
         // Above the old 1536px preview cap, with partial edge tiles and offset window.
-        constexpr int width=2051,height=37;
+        constexpr int height=37;
         OIIO::ImageSpec spec(width,height,4,OIIO::TypeDesc::FLOAT);
         spec.x=-13;spec.y=21;spec.full_x=-13;spec.full_y=21;
         if(tiled) {spec.tile_width=32;spec.tile_height=16;}

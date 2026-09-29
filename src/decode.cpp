@@ -19,6 +19,7 @@ DecodeService::DecodeService(const QString &cache,QObject *p):QObject(p),cache_(
     connect(&timeout_,&QTimer::timeout,this,[this]{timedOut_=true;process_.kill();});
 }
 DecodeService::~DecodeService() { disconnect(&reader_,nullptr,this,nullptr); disconnect(&process_,nullptr,this,nullptr); cancelAll(); process_.waitForFinished(3000); reader_.waitForFinished(); }
+void DecodeService::setCacheDirectory(const QString &directory) { cancelAll(); cache_=directory; QDir().mkpath(cache_); }
 QString DecodeService::thumbnailPath(const Entry &e) const { return cache_+'/'+cacheKey(e.path,e.version)+".png"; }
 quint64 DecodeService::request(const Entry &e,bool preview,const QRect &region) {
     if(!preview) {
@@ -42,13 +43,22 @@ void DecodeService::startNext() {
     if(active_.id || queue_.isEmpty()) return;
     active_=queue_.dequeue(); canceled_=false; timedOut_=false;
     readCanceled_=std::make_shared<std::atomic_bool>(false);
-    temp_=std::make_unique<QTemporaryDir>();
+    const auto cacheError=[this](const QString &detail) {
+        DecodeResult r;r.id=active_.id;r.path=active_.entry.path;r.version=active_.entry.version;r.preview=active_.preview;
+        r.cacheKey=cacheKey(r.path,r.version);r.code="cache_io";r.error="无法创建解码临时文件，请检查缓存位置及可用空间："+detail;deliver(std::move(r));
+    };
+    const auto work=QDir(cache_).absoluteFilePath("../work");
+    if(!QDir().mkpath(cache_)||!QDir().mkpath(work)){cacheError(work);return;}
+    temp_=std::make_unique<QTemporaryDir>(work+"/job-XXXXXX");
+    if(!temp_->isValid()){cacheError(temp_->errorString());return;}
     QJsonObject req{{"path",active_.entry.path},{"version",active_.entry.version},{"edge",active_.preview?1536:384}};
     req["full"]=active_.full;
     if(!active_.region.isEmpty()) req["region"]=QJsonArray{active_.region.x(),active_.region.y(),active_.region.width(),active_.region.height()};
     QFile file(temp_->filePath("request.json"));
-    if(!file.open(QIODevice::WriteOnly)) { complete(-1,QProcess::CrashExit); return; }
-    file.write(QJsonDocument(req).toJson()); file.close();
+    if(!file.open(QIODevice::WriteOnly)) { cacheError(file.errorString()); return; }
+    const auto requestBytes=QJsonDocument(req).toJson();
+    if(file.write(requestBytes)!=requestBytes.size()||!file.flush()){const auto error=file.errorString();file.close();cacheError(error);return;}
+    file.close();
     process_.setProgram(QCoreApplication::applicationFilePath());
     process_.setArguments({"--decode",file.fileName(),temp_->filePath("response.json")});
     process_.start(); timeout_.start();
@@ -75,8 +85,11 @@ void DecodeService::complete(int code,QProcess::ExitStatus status) {
                     reader_.setFuture(QtConcurrent::run([r,w,h,rawPath,canceled,region]() mutable {
                         try {
                             QFile pixels(rawPath);
+                            if(w<=0 || h<=0 || w>65536 || h>65536 || qint64(w)*h>1073741824LL) {
+                                r.code="protocol";r.error="完整原图超过尺寸限制";return r;
+                            }
                             const qint64 bytes=qint64(w)*h*16;
-                            if(w<=0 || h<=0 || w>16384 || h>16384 || qint64(w)*h>268435456LL || !pixels.open(QIODevice::ReadOnly) || pixels.size()!=bytes) {
+                            if(!pixels.open(QIODevice::ReadOnly) || pixels.size()!=bytes) {
                                 r.code="protocol"; r.error="完整原图数据不完整或超过尺寸限制"; return r;
                             }
                             if(*canceled) return r;
