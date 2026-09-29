@@ -86,9 +86,10 @@ void DecodeService::complete(int code,QProcess::ExitStatus status) {
         if(code!=0 || status!=QProcess::NormalExit || !f.open(QIODevice::ReadOnly)) {
             r.code=timedOut_?"timeout":"decoder_crash"; r.error=timedOut_?QString("解码超过 %1 秒；可重试或检查文件").arg(timeout_.interval()/1000.0):QString("独立解码进程未正常完成；其他文件仍可继续处理");
         } else {
-            if(f.size()>1024*1024) {r.code="protocol";r.error="解码响应超过大小限制";deliver(std::move(r));return;}
+            if(f.size()>1024*1024) {f.close();r.code="protocol";r.error="解码响应超过大小限制";deliver(std::move(r));return;}
             QJsonParseError parseError;
-            const auto document=QJsonDocument::fromJson(f.readAll(),&parseError);
+            const auto response=f.readAll();f.close();
+            const auto document=QJsonDocument::fromJson(response,&parseError);
             if(parseError.error!=QJsonParseError::NoError || !document.isObject()) {
                 r.code="protocol";r.error="解码响应格式无效";deliver(std::move(r));return;
             }

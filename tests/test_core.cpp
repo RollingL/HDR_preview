@@ -90,14 +90,15 @@ private slots:
         QVERIFY(qvariant_cast<DecodeResult>(results[1][0]).error.isEmpty());
     }
     void workerTimeoutAndProtocolRecovery(){
-        const auto slow=sample("timeout-fixture.exr"),bad=sample("protocol-fixture.exr"),good=sample("timeout-recovery.exr");
+        const auto slow=sample("timeout-fixture.exr"),bad=sample("protocol-fixture.exr"),oversized=sample("oversized-response.exr"),good=sample("timeout-recovery.exr");
         DecodeService decoder(temp.filePath("timeout-cache"));decoder.setWorkerTimeout(3000);
         QSignalSpy results(&decoder,&DecodeService::ready);
-        for(const auto &path:{slow,bad,good}){Entry e;e.path=path;e.version=fileVersion(path);decoder.request(e);}
-        QTRY_COMPARE_WITH_TIMEOUT(results.size(),3,15000);
+        for(const auto &path:{slow,bad,oversized,good}){Entry e;e.path=path;e.version=fileVersion(path);decoder.request(e);}
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(),4,15000);
         QCOMPARE(qvariant_cast<DecodeResult>(results[0][0]).code,QString("timeout"));
         QCOMPARE(qvariant_cast<DecodeResult>(results[1][0]).code,QString("protocol"));
-        const auto recovered=qvariant_cast<DecodeResult>(results[2][0]);
+        QCOMPARE(qvariant_cast<DecodeResult>(results[2][0]).code,QString("protocol"));
+        const auto recovered=qvariant_cast<DecodeResult>(results[3][0]);
         QCOMPARE(recovered.path,good);QVERIFY2(recovered.error.isEmpty(),qPrintable(recovered.error));
         QTRY_VERIFY(decoder.isIdle());
         QCOMPARE(QDir(temp.filePath("work")).entryList({"job-*"},QDir::Dirs|QDir::NoDotAndDotDot).size(),0);
@@ -186,6 +187,7 @@ int main(int argc,char **argv){QCoreApplication app(argc,argv);if(argc==4&&app.a
 #endif
     }
     if(QFileInfo(path).fileName()=="timeout-fixture.exr") QThread::msleep(10000);
+    if(QFileInfo(path).fileName()=="oversized-response.exr") {QFile out(app.arguments()[3]);if(!out.open(QIODevice::WriteOnly))return 2;out.write(QByteArray(1024*1024+1,'x'));return 0;}
     if(QFileInfo(path).fileName()=="protocol-fixture.exr") {
         QFile out(app.arguments()[3]);if(!out.open(QIODevice::WriteOnly))return 2;out.write("{broken");return 0;
     }
