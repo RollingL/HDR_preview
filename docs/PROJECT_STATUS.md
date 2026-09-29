@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-**当前 Phase 4：文件管理与完全重复检查已实现，Mac 自动化 12/12 通过，Windows 构建和新功能实机验收待完成。用户要求继续下一阶段；此前尚未明确反馈的实机项保持待验收。**
+**当前 Phase 4：文件管理与完全重复检查已实现，Mac/Windows 自动化均 12/12 通过，便携包自检及完整性检查通过，新功能实机验收待完成。用户要求继续下一阶段；此前尚未明确反馈的实机项保持待验收。**
 
 | Phase | 状态 | 验收证据 |
 |---|---|---|
@@ -14,7 +14,7 @@
 | 3.1 体验改进 | 已实现，两端自动化通过，待实机 | 完整原图/GPU、并行缩略图、子目录、最近预览、丢失提示、4K 界面；Mac/Windows CTest 各 8/8 |
 | 3.2 反馈修正 | 已实现，两端自动化通过，待实机 | 大图纹理数组、任务恢复、暂停和缓存管理；Mac/Windows CTest 各 9/9 |
 | 3.3 交互修正 | 已实现，两端自动化通过，待实机 | 读取控制、目录菜单、手动刷新、显示大小写 |
-| 4 管理与查重 | 已实现，Mac 自动化通过 | 文件操作、重复核验及人工清理；Windows 待验证 |
+| 4 管理与查重 | 已实现，两端自动化通过，待实机 | 文件操作、重复核验及人工清理；Mac/Windows CTest 各 12/12 |
 | 5 恢复与性能 | 未验收 | 进程隔离与收藏保护已有回归；完整性能/恢复流程尚未验收 |
 | 6 Windows 发行 | 待开始 | — |
 
@@ -156,10 +156,20 @@
 - 已检查图库 3840×2160 /200% 与查重窗口 /200% 截图；调整保留列宽和路径中间省略，保留文件名可辨。布局检查不替代 Windows 原生 DPI。
 - 实现边界见 [Phase 4 说明](PHASE_4_IMPLEMENTATION.md)，实机步骤见 [Phase 4 验收](PHASE_4_ACCEPTANCE.md)。
 
+### Phase 4 Windows 验证与交付
+
+- [成功运行 36515334031 / 下载入口](https://github.com/RollingL/HDR_preview/actions/runs/36515334031)，源码提交 `9907c4eac90e0f19e4c9855289bd0111f844a399`。
+- Windows CTest 12/12：core 10.95 s、catalog 1.57 s、gallery 9.54 s、preview_math 0.49 s、preview 5.00 s、full_decode 5.66 s、cache_store 0.10 s、duplicates 0.11 s、file_operations 0.21 s、duplicate_dialog 0.59 s、packaged_decode 0.21 s、gui_smoke 0.39 s。隔离 PATH 的便携包窗口启动和解码自检通过。
+- Phase 4 新增的 18 个功能用例均通过、无跳过，包括 NTFS 硬链接测试。既有两项 ACL、offscreen GPU 和 Unix 链接夹具继续明确跳过，不视为实机通过。
+- ZIP 32,368,374 字节、100 条文件，完整性检查通过，含 `PHASE_4_ACCEPTANCE.md`。
+- SHA-256：`4aa53c4f9359908089e57a64fdc0f86065aaaca00fd4d3409ef4870145cb3fdf`。
+- 本地副本：`build-windows-phase4/HDRShelf-windows-x64/HDRShelf-windows-x64.zip`。下载 Artifacts 的 `HDRShelf-windows-x64`，解开两层 ZIP 后运行。
+
 ## 下一步
 
-1. 用户按 PHASE_3_3_ACCEPTANCE.md 验证最新交互修正；升级后刷新扫描恢复旧文件名大小写。
-2. 实现并验证 Phase 4 文件操作与完全重复清理，交付新的 Windows 包。
+1. 用户按 PHASE_4_ACCEPTANCE.md 用测试副本验证资源管理器复制拖放、定位、回收站及重复清理。
+2. 保留 Phase 3.1–3.3 尚未明确反馈的实机项，特别是 4K / RTX 5090、大图和显示大小写。
+3. Phase 4 实机反馈处理后进入 Phase 5 恢复、异常与性能。
 
 ## 已知限制/外部依赖
 
