@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-**当前 Phase 4.2：单实例、丢失提示跳转、独立查重窗口和界面细化已实现，Mac 自动化 15/15 通过；Windows 构建与新版本实机待验证。**
+**当前 Phase 4.2：单实例、丢失提示跳转、独立查重窗口和界面细化已实现，Mac/Windows 自动化各 15/15 通过，Windows 便携包已交付；新版本实机待验收。**
 
 | Phase | 状态 | 验收证据 |
 |---|---|---|
@@ -16,7 +16,7 @@
 | 3.3 交互修正 | 已实现，两端自动化通过，待实机 | 读取控制、目录菜单、手动刷新、显示大小写 |
 | 4 管理与查重 | 已实现，两端自动化通过，待实机 | 文件操作、重复核验及人工清理；Mac/Windows CTest 各 12/12 |
 | 4.1 交互调整 | 已实现，两端自动化通过，待实机 | 手动刷新、索引移除、主窗口分组缩略图查重；Mac/Windows CTest 各 14/14 |
-| 4.2 单实例与窗口 | 已实现，Mac 自动化通过，Windows 待验证 | 单实例保护、丢失跳转、查重窗口/右键/路径可读性、筛选标签 |
+| 4.2 单实例与窗口 | 已实现，两端自动化通过，待实机 | 单实例保护、丢失跳转、查重窗口/右键/路径可读性、筛选标签 |
 | 5 恢复与性能 | 未验收 | 进程隔离与收藏保护已有回归；完整性能/恢复流程尚未验收 |
 | 6 Windows 发行 | 待开始 | — |
 
@@ -203,9 +203,18 @@
 
 - 第三轮 Windows 激活仍未通过，单独延后关闭不足以解决。改用双向请求/确认，收到服务端确认才视为激活成功，不再依赖同步写入通知；Mac 15/15 通过（34.14 s）。
 
+### Phase 4.2 Windows 验证与交付
+
+- [成功运行 36537667237 / 下载入口](https://github.com/RollingL/HDR_preview/actions/runs/36537667237)，源码提交 `ecd5870e3765c4a98639f74a9f7b6c46b8bfdcdc`。
+- Windows CTest 15/15：core 9.67 s、catalog 1.53 s、gallery 9.34 s、preview_math 0.75 s、preview 4.62 s、full_decode 5.92 s、cache_store 0.08 s、single_instance 2.54 s、duplicates 0.08 s、file_operations 0.32 s、duplicate_dialog 1.71 s、packaged_decode 0.18 s、gui_duplicate_smoke 0.18 s、gui_duplicate_close_smoke 0.16 s、gui_smoke 0.37 s。便携包隔离 PATH 的启动和解码自检通过。
+- 单实例激活、并发启动、正常/异常退出恢复、活跃旧锁保护全部通过，无跳过。既有两项 ACL、offscreen GPU 和 Unix 链接夹具仍明确跳过。
+- ZIP 32,396,386 字节、102 条文件，完整性检查通过，含 Qt6Network.dll、本次验收指南和匹配源码的 BUILD_INFO。
+- SHA-256：`128cfd631336539e681dbcb09fa34507a3ac45dae40f74df6b20d5eb072e5d1d`。
+- 本地副本：`build-windows-phase42/HDRShelf-windows-x64/HDRShelf-windows-x64.zip`。下载 Artifacts 的 `HDRShelf-windows-x64`，解开两层 ZIP；升级前先退出旧版。
+
 ## 下一步
 
-1. 完成 Phase 4.2 Windows 自动化及便携包；用户按 PHASE_4_2_ACCEPTANCE.md 验证单实例、丢失跳转、查重窗口及标签。
+1. 用户按 PHASE_4_2_ACCEPTANCE.md 验证单实例、丢失跳转、查重窗口及标签。
 2. 保留 Phase 3.1–3.3 尚未明确反馈的实机项，特别是 4K / RTX 5090、大图和显示大小写。
 3. Phase 4 实机反馈处理后进入 Phase 5 恢复、异常与性能。
 
