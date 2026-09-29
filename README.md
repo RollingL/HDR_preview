@@ -32,7 +32,7 @@
 
 私有仓库：[RollingL/HDR_preview](https://github.com/RollingL/HDR_preview)。
 
-[下载 Phase 4.2 Windows 测试包](https://github.com/RollingL/HDR_preview/actions/runs/36537667237)：登录后在 Artifacts 下载 `HDRShelf-windows-x64`，解开产物及内部 ZIP，运行 `HDRShelf.exe`。测试步骤见 [Phase 4.2 验收](docs/PHASE_4_2_ACCEPTANCE.md)。Mac/Windows CTest 各 15/15 通过；本次交互与原生文件操作仍待实机验收。
+[下载 Phase 5 Windows 测试包](https://github.com/RollingL/HDR_preview/actions/runs/36542359833)：登录后在 Artifacts 下载 `HDRShelf-windows-x64`，解开产物及内部 ZIP，运行 `HDRShelf.exe`。测试步骤见 [Phase 5 验收](docs/PHASE_5_ACCEPTANCE.md)。Mac/Windows CTest 各 17/17 通过，Mac 原生 GPU 环视检查通过；Windows RTX 5090 环视与性能待实机验收。
 
 实机验收必须涵盖资源管理器复制拖放、回收站、长路径、高 DPI、干净系统运行。未完成这些测试之前不宣称可发布。
 

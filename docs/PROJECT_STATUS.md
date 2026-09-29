@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-**Phase 4.2 本轮用户实机验收成功；当前进入 Phase 5，新增 360° 环视并补强异常恢复、缓存和诊断。已实现，Mac 自动化 17/17 及原生 GPU 检查通过；Windows 构建和本阶段实机待验证。**
+**Phase 4.2 本轮用户实机验收成功；当前进入 Phase 5，新增 360° 环视并补强异常恢复、缓存和诊断。已实现，Mac/Windows 自动化各 17/17 通过，Mac 原生 GPU 检查通过；已交付 Windows 包，本阶段实机待验收。**
 
 | Phase | 状态 | 验收证据 |
 |---|---|---|
@@ -17,7 +17,7 @@
 | 4 管理与查重 | 已实现，两端自动化通过，待实机 | 文件操作、重复核验及人工清理；Mac/Windows CTest 各 12/12 |
 | 4.1 交互调整 | 已实现，两端自动化通过，待实机 | 手动刷新、索引移除、主窗口分组缩略图查重；Mac/Windows CTest 各 14/14 |
 | 4.2 单实例与窗口 | 通过 | 用户确认本轮验收全部成功； 单实例保护、丢失跳转、查重窗口/右键/路径可读性、筛选标签 |
-| 5 恢复与性能、360° | 已实现，Mac 自动化通过，待 Windows/实机 | 进程隔离与收藏保护已有回归；完整性能/恢复流程尚未验收 |
+| 5 恢复与性能、360° | 已实现，两端自动化通过，待实机 | 17/17 CTest；Mac 原生 GPU 环视通过，Windows 性能待实测 |
 | 6 Windows 发行 | 待开始 | — |
 
 ## 已完成
@@ -226,9 +226,19 @@
 
 - Windows 第二轮 core 恢复测试通过；full_decode 的旧测试在维护任务尚未结束时同步断言空闲，已改为等待后台维护真正完成，再继续验证缓存位置恢复。
 
+### Phase 5 Windows 验证与交付
+
+- [成功运行 36542359833 / 下载入口](https://github.com/RollingL/HDR_preview/actions/runs/36542359833)，源码提交 `57ff9aa9d313fc60ee72719eb540db9fa00dacc7`。
+- Windows CTest 17/17 通过，便携包隔离 PATH 启动与解码自检通过。超时、非法/超大响应、临时目录清理和缓存恢复均通过。
+- 无显示服务器的 CI 明确跳过两项原生 GPU 检查；原有两项 Windows ACL、Unix 链接夹具继续跳过。Mac 原生 GPU 数值测试通过，不能代替 Windows RTX 驱动实测。
+- Windows 合成 1 万索引：写入 103 ms、读取 24 ms、模型筛选 p95 约 5.23 ms；8 张微型 EXR 四路 602 ms。仅供回归，不代表完整启动或真实 16K 环视性能。
+- ZIP 32,411,201 字节、104 条文件，完整性检查通过，包含 PHASE_5_ACCEPTANCE.md、RECOVERY.md 及匹配源码的 BUILD_INFO。
+- SHA-256：`ba9b0dc1eb2091d5b17c2dd2552a5f09656b500e276fd4db93ac0d093a835d87`。
+- 本地副本：`build-windows-phase5/HDRShelf-windows-x64/HDRShelf-windows-x64.zip`。GitHub Artifacts 下载 `HDRShelf-windows-x64`，解开两层 ZIP 后运行；先退出旧版。
+
 ## 下一步
 
-1. 完成 Phase 5 自动化、原生 GPU 数值验证与 Windows 测试包。
+1. Phase 5 自动化与 Windows 测试包已完成，等待用户反馈。
 2. 用户按 PHASE_5_ACCEPTANCE.md 验证 360° 与目标机性能。
 3. 通过后进入 Phase 6 发行验收。
 
