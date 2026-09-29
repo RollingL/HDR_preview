@@ -83,7 +83,7 @@ private slots:
         catalog.recordPreview(b.path);catalog.setStatus(b.path,"missing","fixture missing");
         GalleryWindow window(catalog,decoder);window.show();
         auto *tree=window.findChild<QTreeWidget*>("directoryTree");auto *all=window.findChild<QPushButton*>("allMaterialsButton");
-        auto *recent=window.findChild<QPushButton*>("recentButton");auto *banner=window.findChild<QLabel*>("missingBanner");auto *view=window.findChild<QListView*>("galleryView");
+        auto *recent=window.findChild<QPushButton*>("recentButton");auto *banner=window.findChild<QPushButton*>("missingBanner");auto *view=window.findChild<QListView*>("galleryView");
         QVERIFY(tree&&all&&recent&&banner&&view);QTreeWidgetItem *childItem=nullptr;QTreeWidgetItemIterator it(tree);while(*it){if((*it)->data(0,Qt::UserRole).toString()==normalizedPath(child))childItem=*it;++it;}QVERIFY(childItem);
         tree->setCurrentItem(childItem);QCOMPARE(view->model()->rowCount(),1);QVERIFY(!all->isChecked());
         recent->click();QCOMPARE(view->model()->rowCount(),1);QCOMPARE(view->model()->index(0,0).data().toString(),"b.exr");QVERIFY(banner->isVisible());
@@ -91,6 +91,18 @@ private slots:
         all->click();QCOMPARE(view->model()->rowCount(),2);QVERIFY(all->isChecked());QVERIFY(!recent->isChecked());QVERIFY(!tree->currentItem());
         for(const char *name:{"rootFilter","statusFilter","concurrencyCombo","backgroundDecode","automaticScan","cancelScanButton","fileActionsButton"})QVERIFY(!window.findChild<QObject*>(name));
         QVERIFY(!window.findChild<QPushButton*>("cancelFileOperationButton")->isVisible());QCOMPARE(window.findChild<QPushButton*>("duplicatesButton")->text(),QString("文件查重"));
+    }
+    void missingBannerClearsFiltersAndNavigation() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());const auto root=tmp.filePath("library"),child=root+"/Child";QVERIFY(QDir().mkpath(child));catalog.addRoot(root);DecodeService decoder(tmp.filePath("cache"));
+        auto ready=add(catalog,decoder,root+"/ready.hdr",4096),missing=add(catalog,decoder,child+"/missing.exr",8192),offline=add(catalog,decoder,root+"/offline.hdr",2048);catalog.setStatus(missing.path,"missing","fixture");catalog.setStatus(offline.path,"offline","fixture");catalog.recordPreview(ready.path);
+        GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.show();auto *view=window.findChild<QListView*>("galleryView");auto *tree=window.findChild<QTreeWidget*>("directoryTree");auto *banner=window.findChild<QPushButton*>("missingBanner");auto *all=window.findChild<QPushButton*>("allMaterialsButton");auto *recent=window.findChild<QPushButton*>("recentButton");QVERIFY(banner&&all&&recent);
+        QTreeWidgetItem *childItem=nullptr;QTreeWidgetItemIterator it(tree);while(*it){if((*it)->data(0,Qt::UserRole).toString()==normalizedPath(child))childItem=*it;++it;}QVERIFY(childItem);tree->setCurrentItem(childItem);
+        auto *search=window.findChild<QLineEdit*>("searchEdit");auto *format=window.findChild<QComboBox*>("formatFilter");auto *resolution=window.findChild<QComboBox*>("resolutionFilter");auto *favorite=window.findChild<QCheckBox*>("favoriteFilter");search->setText("nothing");format->setCurrentIndex(1);resolution->setCurrentIndex(4);favorite->setChecked(true);
+        banner->click();QCOMPARE(view->model()->rowCount(),2);QVERIFY(banner->isChecked());QVERIFY(!all->isChecked());QVERIFY(!tree->currentItem());QVERIFY(search->text().isEmpty());QCOMPARE(format->currentIndex(),0);QCOMPARE(resolution->currentIndex(),0);QVERIFY(!favorite->isChecked());
+        recent->click();QCOMPARE(view->model()->rowCount(),1);QCOMPARE(view->model()->index(0,0).data().toString(),QString("ready.hdr"));QVERIFY(!banner->isChecked());banner->click();QVERIFY(!recent->isChecked());QCOMPARE(view->model()->rowCount(),2);
+        all->click();QCOMPARE(view->model()->rowCount(),3);QVERIFY(!banner->isChecked());banner->click();tree->setCurrentItem(childItem);QCOMPARE(view->model()->rowCount(),1);QVERIFY(!banner->isChecked());
+        banner->click();QVERIFY(catalog.removeFiles({missing.path,offline.path}));QTRY_COMPARE(view->model()->rowCount(),0);QVERIFY(banner->isVisible());QVERIFY(banner->isChecked());all->click();QCOMPARE(view->model()->rowCount(),1);
+        auto *filterLabel=window.findChild<QLabel*>("filterRowLabel"),*sortLabel=window.findChild<QLabel*>("sortRowLabel");QVERIFY(filterLabel&&sortLabel);QVERIFY(filterLabel->isVisible());QVERIFY(sortLabel->isVisible());QCOMPARE(filterLabel->text(),QString("筛选方式"));QCOMPARE(sortLabel->text(),QString("排序方式"));QVERIFY(!window.findChild<QComboBox*>("statusFilter"));
     }
     void contextMenuTargetsClickedItemAndPreservesMultiSelection() {
         QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));add(catalog,decoder,tmp.filePath("a.hdr"),4);add(catalog,decoder,tmp.filePath("b.hdr"),4);add(catalog,decoder,tmp.filePath("c.hdr"),4);

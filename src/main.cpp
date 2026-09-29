@@ -5,10 +5,10 @@
 #include "gallery.h"
 #include "duplicate_dialog.h"
 #include "theme.h"
+#include "single_instance.h"
 #include <QApplication>
 #include <QCoreApplication>
 #include <QMainWindow>
-#include <QStackedWidget>
 #include <QPointer>
 #include <QLabel>
 #include <QPushButton>
@@ -53,11 +53,31 @@ int main(int argc,char **argv) {
     hdr::configureGraphics();
     QApplication app(argc,argv);
     hdr::applyTheme(app);
-    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.4.1");
+    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.4.2");
     qRegisterMetaType<hdr::Entries>(); qRegisterMetaType<hdr::DecodeResult>();
     QTemporaryDir smokeDir;
     const bool smoke=app.arguments().contains("--smoke-test");
     auto data=smoke?smokeDir.path():QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    hdr::SingleInstance instance;
+    QPointer<QWidget> primaryWindow;
+    bool activationPending = false;
+    auto activateExisting = [&] {
+        if (primaryWindow && primaryWindow->isMinimized()) primaryWindow->showNormal();
+        auto *target = QApplication::activeModalWidget();
+        if (!target) target = primaryWindow.data();
+        if (!target) { activationPending = true; return; }
+        activationPending = false;
+        if (target->isMinimized()) target->showNormal();
+        target->show(); target->raise(); target->activateWindow();
+    };
+    QObject::connect(&instance, &hdr::SingleInstance::activationRequested, &app, activateExisting);
+    const auto instanceResult = instance.start(data);
+    if (instanceResult == hdr::SingleInstance::Result::AlreadyRunning) return 0;
+    if (instanceResult == hdr::SingleInstance::Result::Error) {
+        if (smoke) qCritical().noquote() << instance.error();
+        else QMessageBox::critical(nullptr, "无法启动 HDR Shelf", instance.error());
+        return 1;
+    }
     hdr::Catalog catalog(data); if(!catalog.open()) { if(smoke) qCritical().noquote()<<catalog.error(); else QMessageBox::critical(nullptr,"索引无法打开",catalog.error()); return 1; }
     auto cacheRoot=smoke?data+"/HDRShelf-cache-v1":hdr::CacheStore::rootFor(data);
     QString cacheError;
@@ -74,10 +94,7 @@ int main(int argc,char **argv) {
     hdr::DecodeService decoder(hdr::CacheStore::thumbnails(cacheRoot));
     if (!app.arguments().contains("--risk-probe")) {
         hdr::GalleryWindow gallery(catalog,decoder);
-        auto *library = gallery.takeCentralWidget();
-        auto *pages = new QStackedWidget(&gallery);
-        pages->addWidget(library);
-        gallery.setCentralWidget(pages);
+        primaryWindow = &gallery;
         QPointer<hdr::DuplicateDialog> duplicatePage;
         bool closeAfterDuplicates = false;
         QObject::connect(&gallery, &hdr::GalleryWindow::fileOperationsCloseRequested, &gallery, [&] {
@@ -86,21 +103,20 @@ int main(int argc,char **argv) {
         QObject::connect(&gallery, &hdr::GalleryWindow::duplicatesRequested, &gallery, [&] {
             if (gallery.fileOperationsBusy()) return;
             gallery.setFileOperationsBusy(true);
-            auto *page = new hdr::DuplicateDialog(catalog, gallery.cacheDirectory(), pages);
-            page->setWindowFlags(Qt::Widget);
+            auto *page = new hdr::DuplicateDialog(catalog, gallery.cacheDirectory(), &gallery);
+            page->setWindowFlags(Qt::Dialog | Qt::WindowCloseButtonHint | Qt::WindowMinimizeButtonHint | Qt::WindowMaximizeButtonHint);
+            page->setWindowModality(Qt::WindowModal);
             duplicatePage = page;
-            pages->addWidget(page);
-            pages->setCurrentWidget(page);
             QObject::connect(page, &QDialog::finished, &gallery, [&, page] {
-                pages->setCurrentWidget(library);
-                pages->removeWidget(page);
                 duplicatePage.clear();
                 page->deleteLater();
                 gallery.setFileOperationsBusy(false);
                 if (closeAfterDuplicates) QTimer::singleShot(0, &gallery, &QWidget::close);
             });
+            page->show();
         });
         gallery.show();
+        if (activationPending) activateExisting();
         bool smokeEntered = false, smokeReturning = false;
         if(smoke && app.arguments().contains("--duplicates-smoke-test")) {
             QTimer::singleShot(0, &gallery, &hdr::GalleryWindow::duplicatesRequested);
@@ -109,10 +125,10 @@ int main(int argc,char **argv) {
             QObject::connect(check, &QTimer::timeout, &gallery, [&] {
                 if (smokeReturning) {
                     if (duplicatePage) return;
-                    const bool returned = pages->currentWidget() == library && !gallery.fileOperationsBusy();
+                    const bool returned = gallery.centralWidget()->isVisible() && !gallery.fileOperationsBusy();
                     app.exit(smokeEntered && returned ? 0 : 1);
                 } else if (duplicatePage && !duplicatePage->busy()) {
-                    smokeEntered = pages->currentWidget() == duplicatePage && gallery.fileOperationsBusy();
+                    smokeEntered = duplicatePage->isWindow() && duplicatePage->isVisible() && gallery.centralWidget()->isVisible() && gallery.fileOperationsBusy();
                     smokeReturning = true;
                     if (app.arguments().contains("--close-mainwindow")) {
                         if (!smokeEntered) { app.exit(1); return; }
@@ -160,7 +176,9 @@ int main(int argc,char **argv) {
         current=r.image; exposure->setValue(0);update();
         info->setText(QString("%1 × %2 · %3\n%4").arg(r.metadata["width"].toInt()).arg(r.metadata["height"].toInt()).arg(r.metadata["color"].toString(),r.path));
     });
+    primaryWindow = &window;
     window.show();
+    if (activationPending) activateExisting();
     if(smoke) QTimer::singleShot(250,&app,&QCoreApplication::quit);
     return app.exec();
 }

@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QImage>
 #include <QLabel>
+#include <QMenu>
 #include <QJsonDocument>
 #include <QPointer>
 #include <QPushButton>
@@ -35,6 +36,19 @@ private slots:
         QVERIFY(defaultCancel);QVERIFY(allPaths);for(const auto &p:{a,b,c,d})QVERIFY(QFile::exists(p));QVERIFY(!dialog.busy());
         tree->topLevelItem(0)->child(1)->setCheckState(0,Qt::Checked);QVERIFY(!clean->isEnabled());QVERIFY(dialog.findChild<QLabel*>("duplicateSelectionHint")->text().contains("至少保留"));
     }
+    void contextMenuChecksSingleAndSelectedBatch(){
+        QTemporaryDir temp;Catalog catalog(temp.filePath("db"));QVERIFY(catalog.open());const auto cache=temp.filePath("cache");
+        QVERIFY(add(catalog,temp.filePath("A.HDR"),"first pair",cache));QVERIFY(add(catalog,temp.filePath("B.HDR"),"first pair",cache));QVERIFY(add(catalog,temp.filePath("C.HDR"),"second pair bytes",cache));QVERIFY(add(catalog,temp.filePath("D.HDR"),"second pair bytes",cache));
+        DuplicateDialog dialog(catalog,cache);dialog.show();auto *tree=dialog.findChild<QTreeWidget*>("duplicateGroups");QTRY_COMPARE_WITH_TIMEOUT(tree->topLevelItemCount(),2,10000);QVERIFY(!dialog.findChild<QTextEdit*>());QVERIFY(!dialog.findChild<QPushButton*>("duplicateDetailsButton")->isVisible());
+        auto invoke=[&](QTreeWidgetItem *item,const char *name,bool enabled=true){tree->scrollToItem(item);bool observed=false;QTimer::singleShot(0,&dialog,[&]{auto *menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());if(!menu)return;auto *action=menu->findChild<QAction*>(name);if(!action){menu->close();return;}observed=action->isEnabled()==enabled;if(enabled){menu->setActiveAction(action);QTest::keyClick(menu,Qt::Key_Return);}else QTest::keyClick(menu,Qt::Key_Escape);});QMetaObject::invokeMethod(tree,"customContextMenuRequested",Qt::DirectConnection,Q_ARG(QPoint,tree->visualItemRect(item).center()));return observed;};
+        auto *first=tree->topLevelItem(0)->child(0),*second=tree->topLevelItem(0)->child(1),*third=tree->topLevelItem(1)->child(0);
+        tree->clearSelection();first->setSelected(true);second->setSelected(true);QVERIFY(invoke(first,"duplicateCheckAction"));QCOMPARE(first->checkState(0),Qt::Checked);QCOMPARE(second->checkState(0),Qt::Checked);QCOMPARE(tree->selectedItems().size(),2);QVERIFY(!dialog.findChild<QPushButton*>("duplicatesCleanButton")->isEnabled());
+        QVERIFY(invoke(first,"duplicateUncheckAction"));QCOMPARE(first->checkState(0),Qt::Unchecked);QCOMPARE(second->checkState(0),Qt::Unchecked);
+        QVERIFY(invoke(third,"duplicateCheckAction"));QCOMPARE(tree->selectedItems().size(),1);QVERIFY(third->isSelected());QCOMPARE(third->checkState(0),Qt::Checked);QCOMPARE(first->checkState(0),Qt::Unchecked);QVERIFY(dialog.findChild<QPushButton*>("duplicatesCleanButton")->isEnabled());
+        // A non-checkable member (the UI representation of a hard link) cannot be enabled by the menu.
+        first->setFlags(first->flags()&~Qt::ItemIsUserCheckable);QVERIFY(invoke(first,"duplicateCheckAction",false));QCOMPARE(first->checkState(0),Qt::Unchecked);
+        const auto before=third->checkState(0);QMetaObject::invokeMethod(tree,"customContextMenuRequested",Qt::DirectConnection,Q_ARG(QPoint,tree->visualItemRect(tree->topLevelItem(1)).center()));QCOMPARE(third->checkState(0),before);QVERIFY(!QApplication::activePopupWidget());
+    }
     void cleanupAcrossGroupsUpdatesCatalog_data(){QTest::addColumn<bool>("partialFailure");QTest::newRow("both_groups_succeed")<<false;QTest::newRow("one_group_fails")<<true;}
     void cleanupAcrossGroupsUpdatesCatalog(){
         QFETCH(bool,partialFailure);QTemporaryDir temp;Catalog catalog(temp.filePath("db"));QVERIFY(catalog.open());const auto cache=temp.filePath("cache");
@@ -48,14 +62,16 @@ private slots:
         for(const auto &path:retained){QVERIFY(QFile::exists(path));QVERIFY(indexed.contains(path));}
         for(const auto &path:selected){if(path==*failed){QVERIFY(QFile::exists(path));QVERIFY(!QFile::exists(path+".recycled"));QVERIFY(indexed.contains(path));}else{QVERIFY(!QFile::exists(path));QVERIFY(QFile::exists(path+".recycled"));QVERIFY(!indexed.contains(path));}}
         QFile backup(catalog.directory()+"/favorites.json");QVERIFY(backup.open(QIODevice::ReadOnly));const auto favorites=QJsonDocument::fromJson(backup.readAll()).object();for(const auto &path:selected)QVERIFY(favorites.value(path).toBool());for(const auto &path:retained)QVERIFY(favorites.value(path).toBool());
-        if(partialFailure)QVERIFY(dialog.findChild<QTextEdit*>("duplicateLog")->toPlainText().contains("injected recycle failure"));
+        QVERIFY(!dialog.findChild<QTextEdit*>("duplicateLog"));
+        auto *details=dialog.findChild<QPushButton*>("duplicateDetailsButton");QVERIFY(details&&details->isVisible());QString detailText;QTimer::singleShot(0,&dialog,[&]{auto *popup=dialog.findChild<QDialog*>("duplicateDetailsDialog");if(!popup)return;auto *text=popup->findChild<QTextEdit*>("duplicateDetailsText");if(text)detailText=text->toPlainText();popup->accept();});details->click();QVERIFY(!detailText.isEmpty());if(partialFailure){QVERIFY(detailText.contains("injected recycle failure"));QVERIFY(dialog.findChild<QLabel*>("duplicateStatus")->text().contains("失败 1 组"));}
+        dialog.findChild<QPushButton*>("duplicatesScanButton")->click();QTRY_VERIFY_WITH_TIMEOUT(!dialog.busy(),10000);QVERIFY(!details->isVisible());
     }
     void missingThumbnailsGeneratedInWorkers(){
         QTemporaryDir temp;Catalog catalog(temp.filePath("db"));QVERIFY(catalog.open());const auto path=temp.filePath("Original.HDR");auto output=OIIO::ImageOutput::create(path.toStdString());QVERIFY(output);OIIO::ImageSpec spec(4,2,3,OIIO::TypeDesc::FLOAT);QVERIFY(output->open(path.toStdString(),spec));QVector<float> pixels(24,.5f);QVERIFY(output->write_image(OIIO::TypeDesc::FLOAT,pixels.constData()));QVERIFY(output->close());QFile source(path);QVERIFY(source.open(QIODevice::ReadOnly));const auto bytes=source.readAll();source.close();QVERIFY(add(catalog,path,bytes));QVERIFY(add(catalog,temp.filePath("Copy.HDR"),bytes));
         const auto cache=temp.filePath("cache");DuplicateDialog dialog(catalog,cache);dialog.show();auto ready=[&]{const auto entries=catalog.entries();return entries.size()==2&&entries[0].status=="ready"&&entries[1].status=="ready";};QTRY_VERIFY_WITH_TIMEOUT(ready(),20000);DecodeService reader(cache);for(const auto &entry:catalog.entries()){QCOMPARE(entry.width,4);QVERIFY(QFile::exists(reader.thumbnailPath(entry)));}QVERIFY(QFile::exists(path));
     }
-    void embeddedReturnEmitsFinished(){
-        QTemporaryDir temp;Catalog catalog(temp.filePath("db"));QVERIFY(catalog.open());QWidget host;DuplicateDialog dialog(catalog,temp.filePath("cache"),&host);dialog.setWindowFlags(Qt::Widget);dialog.show();QSignalSpy finished(&dialog,&QDialog::finished);QTest::qWait(100);QTRY_VERIFY(!dialog.busy());dialog.findChild<QPushButton*>("duplicatesBackButton")->click();QTRY_COMPARE(finished.count(),1);
+    void closeButtonEmitsFinished(){
+        QTemporaryDir temp;Catalog catalog(temp.filePath("db"));QVERIFY(catalog.open());QWidget host;DuplicateDialog dialog(catalog,temp.filePath("cache"),&host);dialog.show();QVERIFY(dialog.isWindow());QCOMPARE(dialog.findChild<QPushButton*>("duplicatesBackButton")->text(),QString("关闭"));QSignalSpy finished(&dialog,&QDialog::finished);QTest::qWait(100);QTRY_VERIFY(!dialog.busy());dialog.findChild<QPushButton*>("duplicatesBackButton")->click();QTRY_COMPARE(finished.count(),1);
     }
     void closeCancelsWithoutBlockingOrDeleting(){
         QTemporaryDir temp;Catalog catalog(temp.filePath("db"));QVERIFY(catalog.open());QByteArray bytes(1024*1024,'x');for(int i=0;i<12;++i)QVERIFY(add(catalog,temp.filePath(QString("%1.hdr").arg(i)),bytes));
