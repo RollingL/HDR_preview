@@ -25,6 +25,8 @@ namespace {
 struct DecodeError { QString code, message; };
 void fail(const QString &code,const QString &message) { throw DecodeError{code,message}; }
 QJsonObject decode(const QJsonObject &req, const QString &output) {
+    QElapsedTimer totalTimer;totalTimer.start();
+    qint64 readNs=0,convertNs=0,writeNs=0;
     const QString path=req["path"].toString();
     if(fileVersion(path)!=req["version"].toString()) fail("changed","文件已变化，请刷新后重试");
     QFile probe(path);
@@ -33,7 +35,10 @@ QJsonObject decode(const QJsonObject &req, const QString &output) {
     bool exr=magic.startsWith(QByteArray::fromHex("762f3101"));
     bool hdr=magic.startsWith("#?RADIANCE") || magic.startsWith("#?RGBE");
     if(!exr && !hdr) fail("corrupt","文件头不是受支持的 Radiance HDR 或 OpenEXR");
-    OIIO::attribute("threads",std::clamp(QThread::idealThreadCount()/4,2,8));
+    const bool full=req["full"].toBool(false);
+    // One full preview has its own disposable worker; thumbnail workers share
+    // the CPU budget across four concurrent processes.
+    OIIO::attribute("threads",full?std::clamp(QThread::idealThreadCount(),2,32):std::clamp(QThread::idealThreadCount()/4,2,8));
     OIIO::ImageSpec config; config.attribute("oiio:UnassociatedAlpha",1);
     auto input=OIIO::ImageInput::open(path.toUtf8().toStdString(),&config);
     if(!input) fail("corrupt",QString::fromStdString(OIIO::geterror()));
@@ -66,7 +71,6 @@ QJsonObject decode(const QJsonObject &req, const QString &output) {
         {"x",spec.x},{"y",spec.y},{"fullX",spec.full_x},{"fullY",spec.full_y},{"fullWidth",spec.full_width},{"fullHeight",spec.full_height},
         {"format",exr?"exr":"hdr"}};
     QJsonArray names; for(const auto &n:spec.channelnames) names.append(QString::fromStdString(n)); meta["channelNames"]=names;
-    const bool full=req["full"].toBool(false);
     if(full && (spec.width>65536 || spec.height>65536 || qint64(spec.width)*spec.height>1073741824LL))
         fail("memory","完整原图超过 65536 像素边长或 16 GiB 浮点数据限制");
     QRect region(0,0,spec.width,spec.height);
@@ -82,10 +86,13 @@ QJsonObject decode(const QJsonObject &req, const QString &output) {
     if(full && !fullOutput.open(QIODevice::WriteOnly)) fail("io","无法创建完整原图临时数据");
     QVector<int> xBins(region.width());
     for(int x=0;x<region.width();++x) xBins[x]=std::min(w-1,int(qint64(x)*w/region.width()));
+    QVector<float> fullBlock;
     auto consume=[&](const float *pixels,int bx,int by,int bw,int bh) {
+        QElapsedTimer stageTimer;stageTimer.start();
         int x0=std::max(bx,region.x()),x1=std::min(bx+bw,region.x()+region.width());
         int y0=std::max(by,region.y()),y1=std::min(by+bh,region.y()+region.height());
-        QVector<float> fullRow(full?qint64(x1-x0)*4:0);
+        if(full)fullBlock.resizeForOverwrite(qint64(x1-x0)*(y1-y0)*4);
+        float *fullPixels=fullBlock.data();
         for(int y=y0;y<y1;++y) {
           const auto oy=std::min(h-1,int(qint64(y-region.y())*h/region.height()));
           for(int x=x0;x<x1;++x) {
@@ -96,52 +103,71 @@ QJsonObject decode(const QJsonObject &req, const QString &output) {
             if(associatedAlpha && aa>0) { rr/=aa; gg/=aa; bb/=aa; }
             if(convert) { auto t=transform.map(QRgbaFloat32::fromRgba(rr,gg,bb,aa)); rr=t.red(); gg=t.green(); bb=t.blue(); }
             if(full) {
-                const auto i=qint64(x-x0)*4;
-                fullRow[i]=aa>0?clean(rr):0; fullRow[i+1]=aa>0?clean(gg):0; fullRow[i+2]=aa>0?clean(bb):0; fullRow[i+3]=aa;
+                const auto i=(qint64(y-y0)*(x1-x0)+x-x0)*4;
+                fullPixels[i]=aa>0?clean(rr):0; fullPixels[i+1]=aa>0?clean(gg):0; fullPixels[i+2]=aa>0?clean(bb):0; fullPixels[i+3]=aa;
                 continue;
             }
             auto ox=xBins[x-region.x()];
             auto i=qint64(oy)*w+ox;
             accum[i*4]+=rr*aa; accum[i*4+1]+=gg*aa; accum[i*4+2]+=bb*aa; accum[i*4+3]+=aa; ++counts[i];
           }
-          if(full) {
-              const qint64 bytes=qint64(fullRow.size())*sizeof(float);
-              if(!fullOutput.seek((qint64(y)*w+x0)*16) || fullOutput.write(reinterpret_cast<const char *>(fullRow.constData()),bytes)!=bytes)
-                  fail("io","无法写入完整原图临时数据，请检查可用磁盘空间");
-          }
+        }
+        if(full) {
+            convertNs+=stageTimer.nsecsElapsed();stageTimer.restart();
+            // Write complete strips at once. Partial-width tile groups still
+            // retain their exact row positions in the original-size image.
+            const qint64 rowBytes=qint64(x1-x0)*16;
+            if(x0==0 && x1==w) {
+                const qint64 bytes=rowBytes*(y1-y0);
+                if(!fullOutput.seek(qint64(y0)*w*16) || fullOutput.write(reinterpret_cast<const char *>(fullPixels),bytes)!=bytes)
+                    fail("io","无法写入完整原图临时数据，请检查可用磁盘空间");
+            } else for(int y=y0;y<y1;++y) {
+                if(!fullOutput.seek((qint64(y)*w+x0)*16) || fullOutput.write(reinterpret_cast<const char *>(fullPixels)+qint64(y-y0)*rowBytes,rowBytes)!=rowBytes)
+                    fail("io","无法写入完整原图临时数据，请检查可用磁盘空间");
+            }
+            writeNs+=stageTimer.nsecsElapsed();
         }
     };
+    const qint64 readBudget=(full?64LL:16LL)*1024*1024;
+    QVector<float> pixels;
     if(spec.tile_width>0) {
         int tw=spec.tile_width,th=spec.tile_height;
         if(th<=0 || qint64(tw)*th*spec.nchannels*4>128LL*1024*1024) fail("memory","单个图像块超过 128 MB 限制");
         // Batch adjacent tiles so OpenEXR can decompress them in parallel and full
         // previews write contiguous rows instead of one small write per tile.
         const qint64 tileBytes=qint64(tw)*th*spec.nchannels*4;
-        const int groupWidth=int(std::min<qint64>(spec.width/tw+1,std::max<qint64>(1,(16LL*1024*1024)/tileBytes)))*tw;
+        const int groupWidth=int(std::min<qint64>(spec.width/tw+1,std::max<qint64>(1,readBudget/tileBytes)))*tw;
         for(int y=(region.y()/th)*th;y<region.y()+region.height();y+=th) {
             for(int x=(region.x()/tw)*tw;x<region.x()+region.width();x+=groupWidth) {
                 int bw=std::min(groupWidth,spec.width-x),bh=std::min(th,spec.height-y);
-                QVector<float> pixels(qint64(bw)*bh*spec.nchannels);
+                pixels.resizeForOverwrite(qint64(bw)*bh*spec.nchannels);
+                QElapsedTimer readTimer;readTimer.start();
                 if(!input->read_tiles(0,0,spec.x+x,spec.x+x+bw,spec.y+y,spec.y+y+bh,spec.z,spec.z+1,0,spec.nchannels,OIIO::TypeDesc::FLOAT,pixels.data()))
                     fail("corrupt",QString::fromStdString(input->geterror()));
+                readNs+=readTimer.nsecsElapsed();
                 consume(pixels.data(),x,y,bw,bh);
             }
         }
     } else {
-        const int rows=std::max(1,std::min(32,int((16LL*1024*1024)/(qint64(spec.width)*spec.nchannels*4))));
+        const int rows=std::max(1,std::min(full?512:32,int(readBudget/(qint64(spec.width)*spec.nchannels*4))));
         for(int y=region.y();y<region.y()+region.height();y+=rows) {
             int n=std::min(rows,region.y()+region.height()-y);
-            QVector<float> pixels(qint64(spec.width)*n*spec.nchannels);
+            pixels.resizeForOverwrite(qint64(spec.width)*n*spec.nchannels);
+            QElapsedTimer readTimer;readTimer.start();
             if(!input->read_scanlines(0,0,spec.y+y,spec.y+y+n,spec.z,0,spec.nchannels,OIIO::TypeDesc::FLOAT,pixels.data()))
                 fail("corrupt",QString::fromStdString(input->geterror()));
+            readNs+=readTimer.nsecsElapsed();
             consume(pixels.data(),0,y,spec.width,n);
         }
     }
     input->close();
     if(full) {
         if(fileVersion(path)!=req["version"].toString()) fail("changed","解码期间文件发生变化");
+        QElapsedTimer commitTimer;commitTimer.start();
         if(!fullOutput.commit()) fail("io","无法保存完整原图临时数据");
-        return {{"metadata",meta},{"width",w},{"height",h},{"region",QJsonArray{0,0,w,h}}};
+        writeNs+=commitTimer.nsecsElapsed();
+        const QJsonObject timing{{"totalMs",totalTimer.elapsed()},{"readMs",readNs/1000000.},{"convertMs",convertNs/1000000.},{"writeMs",writeNs/1000000.}};
+        return {{"metadata",meta},{"timing",timing},{"width",w},{"height",h},{"region",QJsonArray{0,0,w,h}}};
     }
     QVector<float> result(qint64(w)*h*4);
     for(qint64 i=0;i<qint64(w)*h;++i) {

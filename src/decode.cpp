@@ -2,6 +2,7 @@
 #include "diagnostics.h"
 #include "cache_store.h"
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -98,12 +99,17 @@ void DecodeService::complete(int code,QProcess::ExitStatus status) {
             int w=obj["width"].toInt(),h=obj["height"].toInt();
             if(r.error.isEmpty()) {
                 if(active_.full) {
+                    const auto timing=obj["timing"].toObject();
+                    Diagnostics::record(QString("原图解码 %1×%2：工作进程 %3 ms，读取 %4 ms，颜色处理 %5 ms，临时写入 %6 ms · %7")
+                        .arg(w).arg(h).arg(timing["totalMs"].toDouble()).arg(timing["readMs"].toDouble(),0,'f',1)
+                        .arg(timing["convertMs"].toDouble(),0,'f',1).arg(timing["writeMs"].toDouble(),0,'f',1).arg(r.path));
                     const auto rawPath=f.fileName()+".float";
                     const auto canceled=readCanceled_;
                     auto area=obj["region"].toArray();
                     const QRect region(area[0].toInt(),area[1].toInt(),area[2].toInt(),area[3].toInt());
                     reading_=true;
                     reader_.setFuture(QtConcurrent::run([r,w,h,rawPath,canceled,region]() mutable {
+                        QElapsedTimer readTimer;readTimer.start();
                         try {
                             QFile pixels(rawPath);
                             if(w<=0 || h<=0 || w>65536 || h>65536 || qint64(w)*h>1073741824LL) {
@@ -115,7 +121,7 @@ void DecodeService::complete(int code,QProcess::ExitStatus status) {
                             }
                             if(*canceled) return r;
                             r.image=std::make_shared<FloatImage>(); r.image->width=w; r.image->height=h; r.image->region=region;
-                            r.image->pixels.resize(qint64(w)*h*4);
+                            r.image->pixels.resizeForOverwrite(qint64(w)*h*4);
                             qint64 offset=0;
                             while(offset<bytes && !*canceled) {
                                 const qint64 size=std::min(16LL*1024*1024,bytes-offset);
@@ -124,6 +130,7 @@ void DecodeService::complete(int code,QProcess::ExitStatus status) {
                                 offset+=n;
                             }
                             if(*canceled) r.image.reset();
+                            else Diagnostics::record(QString("原图数据载入 %1 MiB：%2 ms · %3").arg(bytes/(1024*1024)).arg(readTimer.elapsed()).arg(r.path));
                         } catch(const std::bad_alloc &) {r.code="memory";r.error="内存不足，无法载入完整原图";r.image.reset();}
                         return r;
                     }));
@@ -135,7 +142,11 @@ void DecodeService::complete(int code,QProcess::ExitStatus status) {
                 } else {
                     r.image=std::make_shared<FloatImage>(); r.image->width=w; r.image->height=h;
                     auto area=obj["region"].toArray(); r.image->region=QRect(area[0].toInt(),area[1].toInt(),area[2].toInt(),area[3].toInt());
-                    r.image->pixels.resize(qint64(w)*h*4); pixels.read(reinterpret_cast<char *>(r.image->pixels.data()),pixels.size());
+                    r.image->pixels.resizeForOverwrite(qint64(w)*h*4);
+                    const qint64 bytes=qint64(w)*h*16;
+                    if(pixels.read(reinterpret_cast<char *>(r.image->pixels.data()),bytes)!=bytes) {
+                        pixels.close();r.image.reset();r.code="io";r.error="读取预览临时数据失败";deliver(std::move(r));return;
+                    }
                     if(!r.preview) {
                         auto image=toneMap(*r.image,0,true);
                         QSaveFile out(thumbnailPath(active_.entry));

@@ -87,7 +87,9 @@ private slots:
         dialog.setCurrentIndex(0);QCOMPARE(mode->currentIndex(),0);QVERIFY(!model->item(1)->isEnabled());
     }
     void fullImageZoomAndExposure(){
-        const auto e=fixture("large.exr");QVERIFY(!e.version.isEmpty());
+        // Keep the physical image larger than the viewport at native 100% on high DPI.
+        QWidget dpiProbe;const auto dpr=dpiProbe.devicePixelRatioF();
+        const auto e=fixture("large.exr",int(std::ceil(2048*dpr)),int(std::ceil(1024*dpr)));QVERIFY(!e.version.isEmpty());
         PreviewDialog dialog({e},0,temp.filePath("cache"));QSignalSpy shown(&dialog,&PreviewDialog::imageDisplayed);QSignalSpy errors(&dialog,&PreviewDialog::previewError);dialog.show();
         QTRY_VERIFY_WITH_TIMEOUT(!shown.isEmpty(),20000);QVERIFY(errors.isEmpty());
         dialog.actualSize();QTRY_VERIFY_WITH_TIMEOUT(dialog.displayedRegion()==QRect(0,0,e.width,e.height),15000);
@@ -117,13 +119,31 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(centerColor().red()>=210&&centerColor().red()<=215,10000);
         qInfo()<<"Full original latest-exposure UI feedback ms:"<<feedback.elapsed();
         mapping->setCurrentIndex(1);QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);QTRY_COMPARE(centerColor().red(),255);
-        auto *reset=dialog.findChild<QPushButton*>("previewReset");QVERIFY(reset);reset->click();
-        QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);QCOMPARE(ev->value(),0.);QCOMPARE(mapping->currentIndex(),0);
+        QVERIFY(!dialog.findChild<QPushButton*>("previewReset"));
+        mapping->setCurrentIndex(0);ev->setValue(.7);
         auto *automatic=dialog.findChild<QPushButton*>("previewAutoExposure");QVERIFY(automatic);automatic->click();
+        QVERIFY(automatic->isCheckable());QVERIFY(automatic->isChecked());
         QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);QVERIFY(std::abs(ev->value()+1.47)<.03);
+        mapping->setCurrentIndex(1);QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);QVERIFY(automatic->isChecked());
+        automatic->click();QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);QCOMPARE(ev->value(),.7);QVERIFY(!automatic->isChecked());
+        automatic->click();automatic->click();QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);QCOMPARE(ev->value(),.7);
+        automatic->click();ev->setValue(1.2);QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);QVERIFY(!automatic->isChecked());QCOMPARE(ev->value(),1.2);
+        automatic->click();QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);automatic->click();QCOMPARE(ev->value(),1.2);
         auto *full=dialog.findChild<QPushButton*>("previewFullscreen");QVERIFY(full);full->click();QTRY_VERIFY(dialog.isFullScreen());QTest::keyClick(&dialog,Qt::Key_Escape);QTRY_VERIFY(!dialog.isFullScreen());QVERIFY(dialog.isVisible());
-        reset->click();QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);
+        ev->setValue(0);mapping->setCurrentIndex(0);QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);
         if(!qEnvironmentVariableIsEmpty("HDRSHELF_PREVIEW_SCREENSHOT"))dialog.grab().save(qEnvironmentVariable("HDRSHELF_PREVIEW_SCREENSHOT"));
+    }
+    void automaticExposureDuringLoadAndSwitch(){
+        const auto first=fixture("slow-preview.exr",64,32,.5f),second=fixture("auto-second.exr",64,32,.1f);
+        PreviewDialog dialog({first,second},0,temp.filePath("cache"));dialog.show();
+        auto *automatic=dialog.findChild<QPushButton*>("previewAutoExposure");
+        auto *ev=dialog.findChild<QDoubleSpinBox*>("previewExposure");
+        auto *slider=dialog.findChild<QSlider*>("previewExposureSlider");
+        ev->setValue(.8);automatic->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);QVERIFY(automatic->isChecked());QVERIFY(std::abs(ev->value()+1.47)<.03);
+        slider->setValue(125);QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);QVERIFY(!automatic->isChecked());QCOMPARE(ev->value(),1.25);
+        automatic->click();dialog.setCurrentIndex(1);
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);QVERIFY(!automatic->isChecked());QCOMPARE(ev->value(),0.);
     }
     void transparentOriginalIsCompositedOnce(){
         const auto e=fixture("alpha.exr",2048,1024,.25f,.5f);

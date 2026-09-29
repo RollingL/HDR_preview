@@ -94,7 +94,8 @@ struct PreviewDialog::State {
     QSlider *slider;
     QDoubleSpinBox *ev;
     QComboBox *mapping,*mode;
-    QPushButton *fitButton,*oneButton;
+    QPushButton *fitButton,*oneButton,*automatic;
+    double manualExposure=0;
     QFutureWatcher<Rendered> watcher;
     Cancel renderCancel;
     Qt::WindowStates previousWindowState;
@@ -121,8 +122,8 @@ struct PreviewDialog::State {
         auto *controls=new QHBoxLayout;layout->addLayout(controls);controls->addWidget(new QLabel("曝光 EV",q));
         slider=new QSlider(Qt::Horizontal,q);slider->setObjectName("previewExposureSlider");slider->setRange(-1000,1000);controls->addWidget(slider,1);
         ev=new QDoubleSpinBox(q);ev->setObjectName("previewExposure");ev->setRange(-10,10);ev->setDecimals(2);ev->setSingleStep(.1);controls->addWidget(ev);
-        auto *automatic=new QPushButton("自动曝光",q);automatic->setObjectName("previewAutoExposure");controls->addWidget(automatic);
-        auto *reset=new QPushButton("重置",q);reset->setObjectName("previewReset");controls->addWidget(reset);
+        automatic=new QPushButton("自动曝光",q);automatic->setObjectName("previewAutoExposure");automatic->setCheckable(true);
+        automatic->setToolTip("开启时自动计算曝光；关闭恢复手动值。手动调整曝光会退出自动模式。");controls->addWidget(automatic);
         mapping=new QComboBox(q);mapping->setObjectName("previewToneMapping");mapping->addItems({"Reinhard","线性截断"});controls->addWidget(mapping);
         color=new QLabel(q);color->setObjectName("previewColorInfo");color->setWordWrap(true);layout->addWidget(color);
         status=new QLabel(q);status->setObjectName("previewStatus");status->setWordWrap(true);layout->addWidget(status);
@@ -130,10 +131,13 @@ struct PreviewDialog::State {
         auto toggle=[this]{if(owner->isFullScreen())owner->setWindowState(previousWindowState);else{previousWindowState=owner->windowState();owner->showFullScreen();}};
         QObject::connect(full,&QPushButton::clicked,q,toggle);auto *shortcut=new QShortcut(QKeySequence(Qt::Key_F11),q);QObject::connect(shortcut,&QShortcut::activated,q,toggle);
         QObject::connect(slider,&QSlider::valueChanged,q,[this](int value){ev->setValue(value/100.);});
-        QObject::connect(ev,&QDoubleSpinBox::valueChanged,q,[this](double value){QSignalBlocker block(slider);slider->setValue(qRound(value*100));wantAuto=false;schedule();});
+        QObject::connect(ev,&QDoubleSpinBox::valueChanged,q,[this](double value){QSignalBlocker block(slider);slider->setValue(qRound(value*100));wantAuto=false;manualExposure=value;{QSignalBlocker autoBlock(automatic);automatic->setChecked(false);}schedule();});
         QObject::connect(mapping,&QComboBox::currentIndexChanged,q,[this]{schedule();});
-        QObject::connect(reset,&QPushButton::clicked,q,[this]{wantAuto=false;ev->setValue(0);mapping->setCurrentIndex(0);schedule();});
-        QObject::connect(automatic,&QPushButton::clicked,q,[this]{if(original){wantAuto=true;schedule();}});
+        QObject::connect(automatic,&QPushButton::toggled,q,[this](bool enabled){
+            if(enabled){manualExposure=ev->value();wantAuto=true;}
+            else {wantAuto=false;QSignalBlocker e(ev),s(slider);ev->setValue(manualExposure);slider->setValue(qRound(ev->value()*100));}
+            schedule();
+        });
         QObject::connect(mode,&QComboBox::currentIndexChanged,q,[this](int value){
             if(value==1&&!panoramaAvailable()){QSignalBlocker block(mode);mode->setCurrentIndex(0);return;}
             if(gpu)gpu->setPanorama(value==1);
@@ -218,7 +222,7 @@ void PreviewDialog::setCurrentIndex(int index){
     if(index<0||index>=d->entries.size())return;
     ++d->generation;++d->revision;if(d->renderCancel)d->renderCancel->store(true);d->index=index;d->pending=false;d->wantAuto=false;d->decoder.cancelPreview();d->requestId=0;
     d->mode->setCurrentIndex(0);d->original.reset();d->updateMode();if(d->gpu)d->gpu->setImage({});d->item->reset({});d->view->setSceneRect({});d->view->resetTransform();
-    {QSignalBlocker b(d->ev),s(d->slider),m(d->mapping);d->ev->setValue(0);d->slider->setValue(0);d->mapping->setCurrentIndex(0);}
+    {QSignalBlocker b(d->ev),s(d->slider),m(d->mapping);d->ev->setValue(0);d->slider->setValue(0);d->mapping->setCurrentIndex(0);QSignalBlocker a(d->automatic);d->automatic->setChecked(false);d->manualExposure=0;}
     setWindowTitle("HDR Shelf · "+QFileInfo(entryDisplayPath(d->entries[index])).fileName());d->color->clear();d->status->setText("正在完整载入原图…大图首次加载需等待，载入后缩放和平移不会重新解码。");
     d->requestId=d->decoder.requestFull(d->entries[index]);
 }

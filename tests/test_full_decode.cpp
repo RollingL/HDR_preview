@@ -2,6 +2,9 @@
 #include "worker.h"
 #include <QtTest>
 #include <QTemporaryDir>
+#include <QColorSpace>
+#include <QColorTransform>
+#include <QRgbaFloat>
 #include <OpenImageIO/imageio.h>
 using namespace hdr;
 class FullDecodeTests:public QObject {
@@ -23,20 +26,25 @@ private slots:
     void originalPixels_data() {
         QTest::addColumn<bool>("tiled");
         QTest::addColumn<int>("width");
-        QTest::newRow("scanline")<<false<<2051;
-        QTest::newRow("tiled-offset")<<true<<2051;
-        QTest::newRow("32k-scanline")<<false<<32769;
-        QTest::newRow("32k-tiled-offset")<<true<<32769;
+        QTest::addColumn<bool>("chroma");
+        QTest::newRow("scanline")<<false<<2051<<false;
+        QTest::newRow("tiled-offset")<<true<<2051<<false;
+        QTest::newRow("32k-scanline")<<false<<32769<<false;
+        QTest::newRow("32k-tiled-offset")<<true<<32769<<false;
+        QTest::newRow("scanline-chromaticities")<<false<<2051<<true;
+        QTest::newRow("tiled-chromaticities")<<true<<2051<<true;
     }
     void originalPixels() {
-        QFETCH(bool,tiled);QFETCH(int,width);
+        QFETCH(bool,tiled);QFETCH(int,width);QFETCH(bool,chroma);
         QTemporaryDir dir;
         const auto path=dir.filePath("original.exr");
         // Above the old 1536px preview cap, with partial edge tiles and offset window.
         constexpr int height=37;
         OIIO::ImageSpec spec(width,height,4,OIIO::TypeDesc::FLOAT);
         spec.x=-13;spec.y=21;spec.full_x=-13;spec.full_y=21;
-        if(tiled) {spec.tile_width=32;spec.tile_height=16;}
+        if(tiled) {spec.tile_width=32;spec.tile_height=256;}
+        const float primaries[8]={.64f,.33f,.30f,.60f,.15f,.06f,.3127f,.3290f};
+        if(chroma)spec.attribute("chromaticities",OIIO::TypeDesc("float[8]"),primaries);
         auto out=OIIO::ImageOutput::create(path.toStdString());QVERIFY(out);
         QVERIFY(out->open(path.toStdString(),spec));
         QVector<float> data(width*height*4);
@@ -53,12 +61,21 @@ private slots:
         QVERIFY2(result.error.isEmpty(),qPrintable(result.error));QCOMPARE(result.id,id);QVERIFY(result.preview);
         QVERIFY(result.image);QCOMPARE(result.image->width,width);QCOMPARE(result.image->height,height);
         QCOMPARE(result.image->region,QRect(0,0,width,height));
-        for(const QPoint p:{QPoint(0,0),QPoint(1537,19),QPoint(width-1,height-1)}) {
+        if(!chroma)for(const QPoint p:{QPoint(0,0),QPoint(1537,19),QPoint(width-1,height-1)}) {
             const auto i=(p.y()*width+p.x())*4;
             QCOMPARE(result.image->pixels[i],float(p.x()));
             QCOMPARE(result.image->pixels[i+1],float(p.y()));
             QCOMPARE(result.image->pixels[i+2],.25f);QCOMPARE(result.image->pixels[i+3],.5f);
         }
+        // Every sample must survive strip/tile transport exactly, including
+        // partial-width batches and cropped edge tiles. Alpha is unassociated.
+        const QColorSpace source(QPointF(primaries[6],primaries[7]),QPointF(primaries[0],primaries[1]),QPointF(primaries[2],primaries[3]),QPointF(primaries[4],primaries[5]),QColorSpace::TransferFunction::Linear);
+        const auto transform=source.transformationToColorSpace(QColorSpace(QColorSpace::SRgbLinear));
+        for(qsizetype i=0;i<data.size();i+=4){
+            data[i]*=2;data[i+1]*=2;data[i+2]*=2;
+            if(chroma){const auto converted=transform.map(QRgbaFloat32::fromRgba(data[i],data[i+1],data[i+2],data[i+3]));data[i]=converted.red();data[i+1]=converted.green();data[i+2]=converted.blue();}
+        }
+        QCOMPARE(result.image->pixels,data);
         // A completed watcher must remain idle; replacing its future later must not
         // deliver a duplicate result or query an empty default future.
         QTest::qWait(200);QCOMPARE(spy.count(),1);

@@ -31,7 +31,7 @@ QLabel#appSubtitle, QLabel#sectionLabel { color:#92a1b6; }
 QLabel#missingBanner, QPushButton#missingBanner { background:#402729; color:#ffcece; border:1px solid #975354; border-radius:7px; padding:10px; }
 QPushButton, QToolButton { background:#26303e; border:1px solid #3c495c; border-radius:6px; padding:7px 12px; min-height:22px; }
 QPushButton:hover, QToolButton:hover { background:#34445a; border-color:#7193bd; }
-QPushButton:pressed, QPushButton:checked { background:#355e8a; }
+QPushButton:pressed, QPushButton:checked, QToolButton:pressed, QToolButton:checked { background:#355e8a; }
 QPushButton:disabled { background:#202631; color:#707d8f; border-color:#2b3542; }
 QPushButton#allMaterialsButton { font-weight:600; min-height:32px; border-color:#638bb5; }
 QPushButton#allMaterialsButton:checked { background:#355e8a; border-color:#91bde8; color:white; }

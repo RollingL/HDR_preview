@@ -1,5 +1,7 @@
 #include "gpu_view.h"
 #include "panorama_math.h"
+#include "diagnostics.h"
+#include <QElapsedTimer>
 #include <QWheelEvent>
 #include <QMouseEvent>
 #include <QTimer>
@@ -53,6 +55,7 @@ void GpuImageView::paintGL(){
     if(dirty_){
         dirty_=false;while(glGetError()!=GL_NO_ERROR){}
         if(image_){
+            QElapsedTimer uploadTimer;uploadTimer.start();
             const qint64 pixels=qint64(image_->width)*image_->height;
             if(image_->width<=0||image_->height<=0||image_->width>65536||image_->height>65536||pixels>1073741824LL||image_->pixels.size()!=pixels*4){fail("完整原图超出纹理上限或像素数据不完整");return;}
             GLint limit=0,maxLayers=0;glGetIntegerv(GL_MAX_TEXTURE_SIZE,&limit);glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS,&maxLayers);
@@ -74,6 +77,7 @@ void GpuImageView::paintGL(){
                 glTexSubImage3D(GL_TEXTURE_2D_ARRAY,0,0,0,row*tileColumns_+column,std::min(tileWidth_,image_->width-x),std::min(tileHeight_,image_->height-y),1,GL_RGBA,GL_FLOAT,data);
             }
             glPixelStorei(GL_UNPACK_ROW_LENGTH,0);++uploads_;
+            Diagnostics::record(QString("原图 GPU 纹理准备与上传提交 %1×%2：%3 ms（不含 GPU 完成等待）").arg(image_->width).arg(image_->height).arg(uploadTimer.elapsed()));
         }else glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_RGBA32F,1,1,1,0,GL_RGBA,GL_FLOAT,nullptr);
         if(glGetError()!=GL_NO_ERROR){fail("GPU 原图纹理内存不足");return;}
     }

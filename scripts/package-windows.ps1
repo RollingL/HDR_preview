@@ -31,6 +31,7 @@ Copy-Item docs/PHASE_4_ACCEPTANCE.md $stage -Force
 Copy-Item docs/PHASE_4_1_ACCEPTANCE.md $stage -Force
 Copy-Item docs/PHASE_4_2_ACCEPTANCE.md $stage -Force
 Copy-Item docs/PHASE_5_ACCEPTANCE.md $stage -Force
+Copy-Item docs/PHASE_5_1_ACCEPTANCE.md $stage -Force
 Copy-Item docs/RECOVERY.md $stage -Force
 Copy-Item docs/THIRD_PARTY.md $stage -Force
 $revision = git rev-parse HEAD
@@ -39,7 +40,7 @@ $qtVersion = & "$QtPrefix/bin/qmake.exe" -query QT_VERSION
 if ($LASTEXITCODE -ne 0) { throw 'Cannot identify packaged Qt version' }
 $manifest = Get-Content vcpkg.json -Raw | ConvertFrom-Json
 @"
-HDRShelf Windows x64 Phase 5 panorama and recovery test build
+HDRShelf Windows x64 Phase 5.1 preview performance and gallery interaction test build
 Git revision: $revision
 Qt version: $qtVersion
 vcpkg baseline: $($manifest.'builtin-baseline')

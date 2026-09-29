@@ -2,7 +2,7 @@
 
 面向 Windows 11 x64 的离线 HDRI 预览与管理工具。C++20、Qt 6 Widgets、OpenImageIO、SQLite；Mac 用于开发与验证。
 
-> Phase 1–3 已通过用户 Windows 11 实机验收。Phase 4.2 本轮实机验收已通过；当前 Phase 5 新增 360° 环视和异常恢复、缓存与诊断改进。自动化与实机状态分别记录于 [项目状态](docs/PROJECT_STATUS.md)。
+> Phase 1–3 已通过用户 Windows 11 实机验收。Phase 4.2 与 Phase 5 本轮实机验收已通过；当前 Phase 5.1 优化完整原图加载和图库交互。自动化与实机状态分别记录于 [项目状态](docs/PROJECT_STATUS.md)。
 
 ## 文档导航
 
@@ -32,11 +32,11 @@
 
 私有仓库：[RollingL/HDR_preview](https://github.com/RollingL/HDR_preview)。
 
-[下载 Phase 5 Windows 测试包](https://github.com/RollingL/HDR_preview/actions/runs/36542359833)：登录后在 Artifacts 下载 `HDRShelf-windows-x64`，解开产物及内部 ZIP，运行 `HDRShelf.exe`。测试步骤见 [Phase 5 验收](docs/PHASE_5_ACCEPTANCE.md)。Mac/Windows CTest 各 17/17 通过，Mac 原生 GPU 环视检查通过；Windows RTX 5090 环视与性能待实机验收。
+[下载 Phase 5 Windows 测试包](https://github.com/RollingL/HDR_preview/actions/runs/36542359833)：登录后在 Artifacts 下载 `HDRShelf-windows-x64`，解开产物及内部 ZIP，运行 `HDRShelf.exe`。测试步骤见 [Phase 5 验收](docs/PHASE_5_ACCEPTANCE.md)。Mac/Windows CTest 各 17/17 通过，Mac 原生 GPU 环视检查通过；Phase 5 已由用户确认本轮实机验收成功，尚无精确性能计时。
 
 实机验收必须涵盖资源管理器复制拖放、回收站、长路径、高 DPI、干净系统运行。未完成这些测试之前不宣称可发布。
 
-新版检查步骤见 [Phase 5](docs/PHASE_5_ACCEPTANCE.md)，[索引与缓存恢复](docs/RECOVERY.md)。
+新版检查步骤见 [Phase 5.1](docs/PHASE_5_1_ACCEPTANCE.md)，[索引与缓存恢复](docs/RECOVERY.md)。
 
 ## 当前功能
 
@@ -53,3 +53,5 @@ Phase 5 预览新增“360° 环视”：适用于 2:1 经纬度全景 HDR/EXR�
 ## 许可
 
 项目发行许可尚未由所有者指定，默认内部使用。第三方库保留各自许可；Windows 分发前需打包所选依赖的许可证及对应版本信息。Mac conda 环境包含额外图像库，不得直接打包作为精简发行依赖。
+
+Phase 5.1：自动曝光改为开关，取消曝光重置；Ctrl + 滚轮调节缩略图，收藏显示右上角星标；右键收藏、刷新所选及局部目录扫描；↑／↓ 选择排序方向。

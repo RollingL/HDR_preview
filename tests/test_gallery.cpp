@@ -9,6 +9,8 @@
 #include <QtTest>
 #include <QApplication>
 #include <QAbstractButton>
+#include <QToolButton>
+#include <QWheelEvent>
 #include <QComboBox>
 #include <QLineEdit>
 #include <QListView>
@@ -111,6 +113,27 @@ private slots:
         auto invoke=[&](const QModelIndex &index){QTimer::singleShot(0,menu,&QMenu::close);return QMetaObject::invokeMethod(view,"customContextMenuRequested",Qt::DirectConnection,Q_ARG(QPoint,view->visualRect(index).center()));};
         QVERIFY(invoke(second));QCOMPARE(view->selectionModel()->selectedIndexes(),QModelIndexList{second});view->selectionModel()->select(third,QItemSelectionModel::Select);QVERIFY(invoke(second));QCOMPARE(view->selectionModel()->selectedIndexes().size(),2);QVERIFY(view->selectionModel()->isSelected(second));QVERIFY(view->selectionModel()->isSelected(third));
     }
+    void wheelSizingFavoriteMenuAndArrowSort() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));
+        add(catalog,decoder,tmp.filePath("a.hdr"),4);add(catalog,decoder,tmp.filePath("b.hdr"),8);
+        GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.show();auto *view=window.findChild<QListView*>("galleryView");auto *size=window.findChild<QSlider*>("thumbnailSize");
+        size->setValue(208);auto wheel=[&](int delta,Qt::KeyboardModifiers keys){QWheelEvent e(QPointF(30,30),QPointF(view->viewport()->mapToGlobal(QPoint(30,30))),QPoint(),QPoint(0,delta),Qt::NoButton,keys,Qt::NoScrollPhase,false);QApplication::sendEvent(view->viewport(),&e);};
+        wheel(120,Qt::ControlModifier);QCOMPARE(size->value(),224);QCOMPARE(view->gridSize().width(),224);wheel(-120,Qt::ControlModifier);QCOMPARE(size->value(),208);wheel(120,Qt::NoModifier);QCOMPARE(size->value(),208);size->setValue(320);wheel(120,Qt::ControlModifier);QCOMPARE(size->value(),320);size->setValue(128);wheel(-120,Qt::ControlModifier);QCOMPARE(size->value(),128);wheel(60,Qt::ControlModifier);QCOMPARE(size->value(),128);wheel(60,Qt::ControlModifier);QCOMPARE(size->value(),144);
+        auto *ascending=window.findChild<QToolButton*>("sortAscendingButton"),*descending=window.findChild<QToolButton*>("sortDescendingButton");QVERIFY(ascending&&descending);descending->click();QCOMPARE(view->model()->index(0,0).data().toString(),QString("b.hdr"));QVERIFY(!ascending->isChecked());ascending->click();QCOMPARE(view->model()->index(0,0).data().toString(),QString("a.hdr"));
+        window.findChild<QPushButton*>("recentButton")->click();QVERIFY(!ascending->isEnabled());QVERIFY(!descending->isEnabled());window.findChild<QPushButton*>("allMaterialsButton")->click();QVERIFY(ascending->isEnabled());QVERIFY(descending->isEnabled());
+        view->selectAll();auto *favorite=window.findChild<QAction*>("favoriteAction"),*unfavorite=window.findChild<QAction*>("unfavoriteAction");QVERIFY(favorite&&unfavorite);favorite->trigger();for(const auto &e:catalog.entries())QVERIFY(e.favorite);unfavorite->trigger();for(const auto &e:catalog.entries())QVERIFY(!e.favorite);
+    }
+    void directoryRefreshOnlyScansChosenSubtree() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));const auto root=tmp.filePath("library"),child=root+"/child";QVERIFY(QDir().mkpath(child+"/excluded"));catalog.addRoot(root);
+        auto outside=add(catalog,decoder,root+"/outside.hdr",4);auto before=add(catalog,decoder,child+"/before.hdr",4);catalog.setExclusions({child+"/excluded"});
+        GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.show();QVERIFY(QFile::remove(outside.path));QVERIFY(QFile::remove(before.path));
+        for(const auto &path:{child+"/new.hdr",root+"/unscanned.hdr",child+"/excluded/hidden.hdr"}){QFile f(path);QVERIFY(f.open(QIODevice::WriteOnly));f.write("fixture");}
+        auto *tree=window.findChild<QTreeWidget*>("directoryTree");QTreeWidgetItem *item=nullptr;QTreeWidgetItemIterator it(tree);while(*it){if((*it)->data(0,Qt::UserRole).toString()==normalizedPath(child))item=*it;++it;}QVERIFY(item);tree->scrollToItem(item);
+        QTimer pump;connect(&pump,&QTimer::timeout,&window,[&]{auto *menu=window.findChild<QMenu*>("directoryContextMenu");if(menu&&menu->isVisible()){auto *action=menu->findChild<QAction*>("refreshDirectoryAction");if(action){pump.stop();QTest::mouseClick(menu,Qt::LeftButton,Qt::NoModifier,menu->actionGeometry(action).center());}}});pump.start(10);
+        QVERIFY(QMetaObject::invokeMethod(tree,"customContextMenuRequested",Qt::DirectConnection,Q_ARG(QPoint,tree->visualItemRect(item).center())));
+        QTRY_COMPARE_WITH_TIMEOUT(catalog.entries().size(),3,10000);QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QPushButton*>("refreshButton")->isEnabled(),10000);
+        for(const auto &e:catalog.entries()){QVERIFY(!e.path.endsWith("unscanned.hdr"));QVERIFY(!e.path.endsWith("hidden.hdr"));if(e.path==outside.path)QCOMPARE(e.status,QString("ready"));if(e.path==before.path)QCOMPARE(e.status,QString("missing"));}
+    }
     void existingLibraryDoesNotScanAutomatically() {
         QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());const auto root=tmp.filePath("library");QVERIFY(QDir().mkpath(root));catalog.addRoot(root);QFile source(root+"/new.hdr");QVERIFY(source.open(QIODevice::WriteOnly));source.write("fixture");source.close();DecodeService decoder(tmp.filePath("cache"));GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.show();QTest::qWait(750);QVERIFY(catalog.entries().isEmpty());window.findChild<QPushButton*>("refreshButton")->click();QTRY_COMPARE(catalog.entries().size(),1);
     }
@@ -179,7 +202,7 @@ private slots:
         QSignalSpy started(&decoder,&DecodeService::started);QTest::qWait(700);QCOMPARE(started.count(),0);
         auto select=[&]{view->selectionModel()->select(view->model()->index(0,0),QItemSelectionModel::ClearAndSelect);};
         select();refresh->click();QTRY_COMPARE_WITH_TIMEOUT(catalog.entries().front().status,QString("ready"),20000);QCOMPARE(catalog.entries().front().width,4);QVERIFY(window.readingPaused());
-        QTRY_VERIFY(window.readsIdle());QTest::qWait(150);select();const int previous=started.count();refresh->click();
+        QTRY_VERIFY(window.readsIdle());QTest::qWait(150);select();const int previous=started.count();auto *refreshAction=window.findChild<QAction*>("refreshSelectedAction");QVERIFY(refreshAction);refreshAction->trigger();
         QTRY_VERIFY_WITH_TIMEOUT(started.count()>previous,10000);QTRY_COMPARE_WITH_TIMEOUT(catalog.entries().front().status,QString("ready"),20000);QVERIFY(window.readingPaused());
         QTRY_VERIFY(window.readsIdle());QTest::qWait(150);QVERIFY(write(17));select();refresh->click();
         // A selected refresh is independent of subsequent filters and stays explicitly scoped.
