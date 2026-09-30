@@ -68,7 +68,7 @@ HDRSHELF_VISUAL_CAPTURE_DIR="$PWD/build/ui-refinement/final" \
 
 ## 回归与验收状态
 
-**实现：完成。自动化：本地通过；Windows构建结果另见项目状态。实机验收：Windows 11新界面待用户执行。**
+**实现：完成。自动化：两端18/18套件通过；Windows构建与便携包自检通过。实机验收：Windows 11新界面待用户执行。**
 
 - Mac完整CTest通过（新增真实应用截图回归后共18项）。覆盖组合搜索筛选与数值排序、最近/收藏/目录导航、多选与右键目标、缩略图缩放、局部扫描、暂停及暂停时刷新、缓存、异常/过期解码、离线/目录移除、文件安全、重复核验、单实例与诊断。
 - 新增UI回归核对排序字段/升降序入口、空选择批量禁用、选择后启用、取消选择恢复、长路径完整复制、三行/三列与960宽控件边界。
@@ -87,3 +87,10 @@ HDRSHELF_VISUAL_CAPTURE_DIR="$PWD/build/ui-refinement/final" \
 ### Windows首轮反馈修正
 
 首轮CI（36669165818）编译成功，图库套件发现两项跨平台差异：复制路径测试需遵循Windows原生反斜杠；详情标题/徽章/状态的最小宽度可能把960宽窗口的更多按钮挤出边界。修正测试预期，并让这些动态文本允许横向收缩，完整文本和提示不变。增加gui_visual_capture CTest，正常主程序在CI无屏幕平台自动生成13张截图，验证直接操作边界和无横滚；这些CI截图与Mac Cocoa原生窗口证据区分。
+
+### 最终交付
+
+- Windows成功运行：[36670035349](https://github.com/RollingL/HDR_preview/actions/runs/36670035349)，程序提交`fe6e4c8febd83ccb2eded0cd5340545d3e2e3825`。18/18套件通过；图库24项结果行通过，无跳过。既有ACL、Unix链接、原生GPU合计5项用例仍明确跳过。
+- 便携包：`build-windows-ui-refinement/package/HDRShelf-0.5.3-windows-x64.zip`，32,472,342字节，107个条目；启动及HDR/EXR解码自检在隔离开发环境PATH后通过。SHA-256：`a7ed6d275438ffe6092fe0839cb1625c89124515b71b45dc201645433bcbf927`。
+- Windows CI实际主程序在offscreen平台完成13帧渲染、尺寸与按钮边界检查，但该字体后端未找到字体，文字为缺字框。其图片位于`build-windows-ui-refinement/passed-logs/visual-capture/`，不作为Windows原生字体视觉验收证据；没有通过重绘或替换文字掩盖这一限制。
+- Mac最终13张Cocoa原生截图已用修正后程序重新生成，保存在`build/ui-refinement/final/`。文字、徽章、窄窗、列表和长路径均已再次查看；原始像素保留。Windows 11原生文字、DPI与实际拖放/回收站仍待用户验收。
