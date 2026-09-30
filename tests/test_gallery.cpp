@@ -67,6 +67,7 @@ private slots:
         const auto capture=qEnvironmentVariable("HDRSHELF_UI_CAPTURE");
         for(const QSize viewport:{QSize(1672,940),QSize(1280,800),QSize(960,680)}){
             window.resize(viewport);slider->setValue(viewport.width()==960?320:272);QTest::qWait(150);
+            auto *path=window.findChild<QLabel*>("inspectorPath");QVERIFY(path);QVERIFY(path->height()>=path->heightForWidth(path->width()));
             QVERIFY(view->gridSize().width()<=view->viewport()->width());QVERIFY(!view->horizontalScrollBar()->isVisible());
             const auto buttons=window.centralWidget()->findChildren<QAbstractButton*>();
             for(auto *button:buttons)if(button->isVisible()&&button->objectName()!="qt_scrollarea_viewport"){

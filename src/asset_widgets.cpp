@@ -51,6 +51,25 @@ public:
         else {drawIcon(p,QStringLiteral("image"),QRect(width()/2-16,height()/2-32,32,32));p.setPen(textSecondary);p.drawText(rect().adjusted(12,38,-12,0),Qt::AlignCenter|Qt::TextWordWrap,placeholder);}
     }
 };
+// Paths can contain a single very long segment. QLabel's normal word wrapping
+// may clip that segment; wrap at any character while keeping the original text
+// available in the tooltip and the path-copy action.
+class PathLabel final : public QLabel {
+public:
+    explicit PathLabel(QWidget *parent):QLabel(parent){
+        setTextFormat(Qt::PlainText);QSizePolicy policy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+        policy.setHeightForWidth(true);setSizePolicy(policy);setMinimumWidth(0);
+    }
+    bool hasHeightForWidth()const override {return true;}
+    void resizeEvent(QResizeEvent *event) override {QLabel::resizeEvent(event);setMinimumHeight(heightForWidth(width()));}
+    int heightForWidth(int width)const override {
+        return fontMetrics().boundingRect(QRect(0,0,qMax(1,width),100000),Qt::TextWrapAnywhere|Qt::AlignTop,text()).height();
+    }
+    void paintEvent(QPaintEvent *)override {
+        QPainter painter(this);painter.setPen(palette().color(QPalette::WindowText));
+        painter.drawText(rect(),Qt::TextWrapAnywhere|Qt::AlignTop,text());
+    }
+};
 QLabel *label(const QString &text,QWidget *parent,const char *name=nullptr) {
     auto *result=new QLabel(text,parent);if(name)result->setObjectName(name);result->setMinimumWidth(0);result->setTextFormat(Qt::PlainText);result->setTextInteractionFlags(Qt::TextSelectableByMouse);return result;
 }
@@ -100,7 +119,7 @@ AssetInspector::AssetInspector(QWidget *parent):QWidget(parent) {
     auto *chips=new QHBoxLayout;chips->setSpacing(8);format_=label({},body,"formatChip");resolution_=label({},body,"metadataChip");size_=label({},body,"metadataChip");for(auto *chip:{format_,resolution_,size_}){chip->setMargin(5);chip->setWordWrap(true);chips->addWidget(chip);}chips->addStretch();layout->addLayout(chips);
     auto *fields=new QGridLayout;fields->setHorizontalSpacing(12);fields->setVerticalSpacing(14);fields->setColumnStretch(1,1);
     auto row=[&](int n,const QString &caption,const QString &iconName,QLabel *value){auto *key=new QWidget(body);auto *line=new QHBoxLayout(key);line->setContentsMargins(0,0,0,0);line->setSpacing(8);auto *glyph=new QLabel(key);glyph->setPixmap(ui::icon(iconName).pixmap(17,17));line->addWidget(glyph);line->addWidget(label(caption,key,"secondaryLabel"));line->addStretch();fields->addWidget(key,n,0,Qt::AlignTop);fields->addWidget(value,n,1);};
-    modified_=label({},body);modified_->setWordWrap(true);modified_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);path_=label({},body);path_->setWordWrap(true);path_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);state_=label({},body);state_->setWordWrap(true);
+    modified_=label({},body);modified_->setWordWrap(true);modified_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);path_=new PathLabel(body);path_->setObjectName("inspectorPath");path_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);state_=label({},body);state_->setWordWrap(true);
     row(0,QStringLiteral("修改时间"),QStringLiteral("calendar"),modified_);row(1,QStringLiteral("文件路径"),QStringLiteral("file"),path_);copy_=tool(body,QStringLiteral("copy"),QStringLiteral("复制文件路径"));fields->addWidget(copy_,1,2,Qt::AlignTop);row(2,QStringLiteral("读取状态"),QStringLiteral("info"),state_);layout->addLayout(fields);
     auto *separator=new QFrame(body);separator->setFrameShape(QFrame::HLine);layout->addWidget(separator);layout->addWidget(label(QStringLiteral("文件信息"),body,"sectionLabel"));
     details_=new QTextEdit(body);details_->setObjectName("detailsPanel");details_->setReadOnly(true);details_->setFrameShape(QFrame::NoFrame);details_->setMinimumHeight(170);details_->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);details_->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);layout->addWidget(details_);layout->addStretch();
@@ -108,10 +127,11 @@ AssetInspector::AssetInspector(QWidget *parent):QWidget(parent) {
 }
 void AssetInspector::setEntry(const Entry *entry,const QPixmap &thumbnail,int selectedCount) {
     for(auto *button:{open_,favorite_,copy_,menu_})button->setEnabled(entry!=nullptr);
+    for(auto *chip:{format_,resolution_,size_})chip->setVisible(entry!=nullptr);
     auto *preview=static_cast<Thumbnail*>(preview_);preview->image=thumbnail;preview->placeholder=entry?stateText(*entry):QStringLiteral("选择素材查看预览");preview->update();
     selection_->setText(selectedCount>1?QString("已选择 %1 项 · 显示首项信息").arg(selectedCount):QString());selection_->setVisible(selectedCount>1);
     if(!entry){name_->setText(QStringLiteral("素材详情"));for(auto *value:{format_,resolution_,size_,modified_,path_,state_})value->clear();details_->setPlainText(QStringLiteral("选择素材查看完整路径与信息。\n\n先添加素材文件夹。目录仅建立索引，不搬动原文件。\n\n分辨率随后台读取逐步更新；可暂停后台读取。"));return;}
-    const auto &e=*entry;name_->setText(QFileInfo(entryDisplayPath(e)).fileName());name_->setToolTip(entryDisplayPath(e));format_->setText(e.format.toUpper());resolution_->setText(dimensions(e));size_->setText(humanSize(e.size));modified_->setText(QDateTime::fromMSecsSinceEpoch(e.modified).toString("yyyy-MM-dd HH:mm"));path_->setText(entryDisplayPath(e));path_->setToolTip(entryDisplayPath(e));state_->setText(stateText(e));favorite_->setIcon(ui::icon(QStringLiteral("star"),e.favorite?gold:textSecondary));favorite_->setToolTip(e.favorite?QStringLiteral("取消收藏"):QStringLiteral("添加收藏"));
+    const auto &e=*entry;name_->setText(QFileInfo(entryDisplayPath(e)).fileName());name_->setToolTip(entryDisplayPath(e));format_->setText(e.format.toUpper());resolution_->setText(dimensions(e));size_->setText(humanSize(e.size));modified_->setText(QDateTime::fromMSecsSinceEpoch(e.modified).toString("yyyy-MM-dd HH:mm"));path_->setText(entryDisplayPath(e));path_->setMinimumHeight(path_->heightForWidth(path_->width()));path_->setToolTip(entryDisplayPath(e));state_->setText(stateText(e));favorite_->setIcon(ui::icon(QStringLiteral("star"),e.favorite?gold:textSecondary));favorite_->setToolTip(e.favorite?QStringLiteral("取消收藏"):QStringLiteral("添加收藏"));
     favorite_->setToolTip(QString(e.favorite?"取消收藏所选 %1 项":"收藏所选 %1 项").arg(selectedCount));
     copy_->setToolTip(QString("复制所选 %1 项的路径").arg(selectedCount));
     details_->setPlainText(QString("通道：%1\n\n颜色处理\n%2%3").arg(e.channels).arg(e.color.isEmpty()?QString("尚未读取"):e.color,e.error.isEmpty()?QString():QString("\n\n读取详情\n")+e.error));
