@@ -2,7 +2,7 @@
 
 面向 Windows 11 x64 的离线 HDRI 预览与管理工具。C++20、Qt 6 Widgets、OpenImageIO、SQLite；Mac 用于开发与验证。
 
-> Phase 1–3 已通过用户 Windows 11 实机验收。Phase 4.2 与 Phase 5 本轮实机验收已通过；当前 Phase 5.1 优化完整原图加载和图库交互。自动化与实机状态分别记录于 [项目状态](docs/PROJECT_STATUS.md)。
+> Phase 1–3 已通过用户 Windows 11 实机验收。Phase 4.2 与 Phase 5 本轮实机验收已通过；Phase 5.1 功能已于 2026-09-30 全部实机验收通过。下一步界面重构交给另一对话，见 [交接文档](docs/UI_REFACTOR_HANDOFF.md)。自动化与实机状态分别记录于 [项目状态](docs/PROJECT_STATUS.md)。
 
 ## 文档导航
 
@@ -32,7 +32,7 @@
 
 私有仓库：[RollingL/HDR_preview](https://github.com/RollingL/HDR_preview)。
 
-[下载 Phase 5.1 Windows 测试包（0.5.1）](https://github.com/RollingL/HDR_preview/actions/runs/36546842656)：登录后在 Artifacts 下载 `HDRShelf-windows-x64`，解开产物及内部 ZIP，先退出旧版，再运行 `HDRShelf.exe`。本轮步骤见 [Phase 5.1 验收](docs/PHASE_5_1_ACCEPTANCE.md)。Mac/Windows CTest 各 17/17 通过；本次实机验收待用户反馈。
+[下载 Phase 5.1 Windows 测试包（0.5.1）](https://github.com/RollingL/HDR_preview/actions/runs/36546842656)：登录后在 Artifacts 下载 `HDRShelf-windows-x64`，解开产物及内部 ZIP，先退出旧版，再运行 `HDRShelf.exe`。本轮步骤见 [Phase 5.1 验收](docs/PHASE_5_1_ACCEPTANCE.md)。Mac/Windows CTest 各 17/17 通过；用户已确认本阶段功能全部实机验收通过。
 
 实机验收必须涵盖资源管理器复制拖放、回收站、长路径、高 DPI、干净系统运行。未完成这些测试之前不宣称可发布。
 
