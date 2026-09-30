@@ -1,6 +1,7 @@
 #include "cache_settings.h"
 #include "cache_store.h"
 #include "gallery.h"
+#include "gallery_shell.h"
 #include "theme.h"
 #include "preview.h"
 #include "catalog.h"
@@ -8,6 +9,7 @@
 #include "worker.h"
 #include <QtTest>
 #include <QApplication>
+#include <QClipboard>
 #include <QAbstractButton>
 #include <QToolButton>
 #include <QWheelEvent>
@@ -64,6 +66,9 @@ private slots:
         window.findChild<QToolButton*>("gridModeButton")->click();QCOMPARE(view->viewMode(),QListView::IconMode);QCOMPARE(view->selectionModel()->selectedIndexes().size(),2);
         view->selectionModel()->select(i,QItemSelectionModel::ClearAndSelect);QCOMPARE(window.findChild<QLabel*>("inspectorName")->text(),QString("forest.hdr"));
         for(auto *tool:window.findChildren<QToolButton*>())if(!tool->objectName().isEmpty()&&!tool->objectName().startsWith("qt_"))QVERIFY2(!tool->icon().isNull(),qPrintable(tool->objectName()));
+        window.resize(1672,940);slider->setValue(288);QTest::qWait(150);
+        const QRect firstCard=view->visualRect(view->model()->index(0,0)),secondCard=view->visualRect(view->model()->index(1,0)),thirdCard=view->visualRect(view->model()->index(2,0));
+        QCOMPARE(firstCard.top(),secondCard.top());QCOMPARE(firstCard.top(),thirdCard.top());QVERIFY(thirdCard.right()<view->viewport()->width());
         const auto capture=qEnvironmentVariable("HDRSHELF_UI_CAPTURE");
         for(const QSize viewport:{QSize(1672,940),QSize(1280,800),QSize(960,680)}){
             window.resize(viewport);slider->setValue(viewport.width()==960?320:272);QTest::qWait(150);
@@ -80,6 +85,49 @@ private slots:
             window.findChild<QLineEdit*>("searchEdit")->setText("no-match");QTest::qWait(200);window.grab().save(capture+"/empty.png");
         }
         QVERIFY(QFile::exists(first.path));
+    }
+    void refinedToolbarSelectionAndLongPath() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());
+        const QString root=tmp.filePath("material-library/long-folder-for-path-elision/真实中文子目录/nested-material-collection");QVERIFY(QDir().mkpath(root));catalog.addRoot(root);
+        DecodeService decoder(tmp.filePath("cache"));const auto entry=add(catalog,decoder,root+"/long-filename-for-inspector-path-and-clipboard-validation.hdr",4096);
+        GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.resize(1672,940);window.show();
+        auto *view=window.findChild<QListView*>("galleryView");QVERIFY(view);
+        QList<QPushButton*> batch;
+        for(const auto *name:{"favoriteButton","unfavoriteButton","retryButton"}){auto *button=window.findChild<QPushButton*>(name);QVERIFY(button);batch<<button;QTRY_VERIFY(button->isVisible());QVERIFY(!button->isEnabled());}
+        const auto first=view->model()->index(0,0);view->selectionModel()->setCurrentIndex(first,QItemSelectionModel::ClearAndSelect);
+        for(auto *button:batch){QVERIFY(button->isVisible());QVERIFY(button->isEnabled());}
+        auto *path=window.findChild<QLabel*>("inspectorPath");auto *copy=window.findChild<QToolButton*>("inspectorCopyButton");QVERIFY(path&&copy);
+        QTRY_VERIFY(path->isVisible());QCOMPARE(path->text(),entryDisplayPath(entry));QCOMPARE(path->toolTip(),entryDisplayPath(entry));QVERIFY(!path->wordWrap());
+        QVERIFY(path->fontMetrics().horizontalAdvance(path->text())>path->width());
+        const QString elided=path->fontMetrics().elidedText(path->text(),Qt::ElideMiddle,path->width());QVERIFY(elided!=path->text());QVERIFY(path->fontMetrics().horizontalAdvance(elided)<=path->width());
+        QApplication::clipboard()->setText("sentinel");copy->click();QCOMPARE(QApplication::clipboard()->text(),entryDisplayPath(entry));
+        auto bounds=[&](QWidget *widget){return QRect(widget->mapTo(&window,QPoint()),widget->size());};
+        auto *addButton=window.findChild<QPushButton*>("addFolderButton");auto *format=window.findChild<QComboBox*>("formatFilter");auto *sort=window.findChild<QComboBox*>("sortCombo");auto *summary=window.findChild<QLabel*>("selectionSummary");QVERIFY(addButton&&format&&sort&&summary);
+        QTest::qWait(120);
+        QVERIFY(bounds(addButton).bottom()<bounds(format).top());
+        QVERIFY(qAbs(bounds(format).center().y()-bounds(sort).center().y())<=4);
+        QVERIFY(bounds(format).bottom()<bounds(summary).top());
+        for(auto *button:batch){QVERIFY2(qAbs(bounds(button).center().y()-bounds(summary).center().y())<=4,qPrintable(QString("%1 centerY=%2 summary centerY=%3").arg(button->objectName()).arg(bounds(button).center().y()).arg(bounds(summary).center().y())));QVERIFY(bounds(button).bottom()<bounds(view).top());}
+        const int pathHeight=path->height();
+        window.resize(960,680);window.findChild<QSlider*>("thumbnailSize")->setValue(320);QTest::qWait(150);
+        QCOMPARE(path->height(),pathHeight);QCOMPARE(path->toolTip(),entryDisplayPath(entry));QVERIFY(!view->horizontalScrollBar()->isVisible());QVERIFY(view->gridSize().width()<=view->viewport()->width());
+        for(auto *button:window.centralWidget()->findChildren<QAbstractButton*>())if(button->isVisible())QVERIFY2(window.rect().contains(bounds(button)),qPrintable(button->objectName()));
+        view->selectionModel()->clearSelection();for(auto *button:batch){QVERIFY(button->isVisible());QVERIFY(!button->isEnabled());}
+        QVERIFY(QFile::exists(entry.path));
+    }
+    void summaryRowRewrapsWhenCountGrowsWithoutResize() {
+        auto *summary=new QLabel("0 项");auto *actions=new QWidget;auto *flow=new FlowLayout(actions);
+        flow->addWidget(new QPushButton("收藏所选",actions));flow->addWidget(new QPushButton("刷新所选",actions));
+        const QString largerCount="已选择 100000 项，共 100000 项";
+        QLabel measurement(largerCount);
+        SummaryRow row(summary,actions);
+        const int fixedWidth=qMax(measurement.sizeHint().width()+8,summary->sizeHint().width()+actions->sizeHint().width()+32);
+        row.setFixedSize(fixedWidth,120);row.show();
+        QTRY_VERIFY(qAbs(summary->geometry().center().y()-actions->geometry().center().y())<=4);
+        summary->setText(largerCount);
+        QTRY_VERIFY(actions->geometry().top()>summary->geometry().bottom());
+        QCOMPARE(row.width(),fixedWidth);
+        QVERIFY(row.rect().contains(actions->geometry()));
     }
     void combinedFiltersAndNumericSorting() {
         QTemporaryDir tmp; DecodeService decoder(tmp.filePath("cache"));GalleryModel model(decoder);GalleryFilter proxy;
@@ -140,7 +188,11 @@ private slots:
         recent->click();QCOMPARE(view->model()->rowCount(),1);QCOMPARE(view->model()->index(0,0).data().toString(),QString("ready.hdr"));QVERIFY(!banner->isChecked());banner->click();QVERIFY(!recent->isChecked());QCOMPARE(view->model()->rowCount(),2);
         all->click();QCOMPARE(view->model()->rowCount(),3);QVERIFY(!banner->isChecked());banner->click();tree->setCurrentItem(childItem);QCOMPARE(view->model()->rowCount(),1);QVERIFY(!banner->isChecked());
         banner->click();QVERIFY(catalog.removeFiles({missing.path,offline.path}));QTRY_COMPARE(view->model()->rowCount(),0);QVERIFY(banner->isVisible());QVERIFY(banner->isChecked());all->click();QCOMPARE(view->model()->rowCount(),1);
-        auto *filterLabel=window.findChild<QLabel*>("filterRowLabel"),*sortLabel=window.findChild<QLabel*>("sortRowLabel");QVERIFY(filterLabel&&sortLabel);QVERIFY(filterLabel->isVisible());QVERIFY(sortLabel->isVisible());QCOMPARE(filterLabel->text(),QString("筛选方式"));QCOMPARE(sortLabel->text(),QString("排序方式"));QVERIFY(!window.findChild<QComboBox*>("statusFilter"));
+        auto *sort=window.findChild<QComboBox*>("sortCombo");QVERIFY(sort);
+        QCOMPARE(format->accessibleName(),QString("筛选格式"));QCOMPARE(resolution->accessibleName(),QString("筛选分辨率"));QCOMPARE(sort->accessibleName(),QString("排序方式"));
+        for(auto *field:{format,resolution,sort})QVERIFY(field->isVisible());
+        for(const auto *name:{"sortAscendingButton","sortDescendingButton"}){auto *direction=window.findChild<QToolButton*>(name);QVERIFY(direction);QVERIFY(direction->isVisible());QVERIFY(!direction->accessibleName().isEmpty());}
+        QVERIFY(!window.findChild<QComboBox*>("statusFilter"));
     }
     void contextMenuTargetsClickedItemAndPreservesMultiSelection() {
         QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));add(catalog,decoder,tmp.filePath("a.hdr"),4);add(catalog,decoder,tmp.filePath("b.hdr"),4);add(catalog,decoder,tmp.filePath("c.hdr"),4);

@@ -41,7 +41,7 @@ $qtVersion = & "$QtPrefix/bin/qmake.exe" -query QT_VERSION
 if ($LASTEXITCODE -ne 0) { throw 'Cannot identify packaged Qt version' }
 $manifest = Get-Content vcpkg.json -Raw | ConvertFrom-Json
 @"
-HDRShelf Windows x64 0.5.2 UI refactor acceptance build
+HDRShelf Windows x64 0.5.3 UI refactor acceptance build
 Git revision: $revision
 Qt version: $qtVersion
 vcpkg baseline: $($manifest.'builtin-baseline')

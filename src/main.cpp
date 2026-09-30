@@ -1,4 +1,8 @@
 #include "cache_store.h"
+#ifdef HDRSHELF_VISUAL_CAPTURE
+#include "visual_capture.h"
+#include <QSettings>
+#endif
 #include "worker.h"
 #include "decode.h"
 #include "catalog.h"
@@ -56,10 +60,14 @@ int main(int argc,char **argv) {
     hdr::configureGraphics();
     QApplication app(argc,argv);
     hdr::applyTheme(app);
-    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.5.2");
+    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.5.3");
     qRegisterMetaType<hdr::Entries>(); qRegisterMetaType<hdr::DecodeResult>();
     QTemporaryDir smokeDir;
     const bool smoke=app.arguments().contains("--smoke-test");
+#ifdef HDRSHELF_VISUAL_CAPTURE
+    const bool visualCapture=smoke&&!qEnvironmentVariableIsEmpty("HDRSHELF_VISUAL_CAPTURE_DIR");
+    if(visualCapture){QSettings::setDefaultFormat(QSettings::IniFormat);QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,smokeDir.filePath("settings"));}
+#endif
     auto data=smoke?smokeDir.path():QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     hdr::SingleInstance instance;
     QPointer<QWidget> primaryWindow;
@@ -150,7 +158,11 @@ int main(int argc,char **argv) {
             });
             check->start();
             QTimer::singleShot(10000, &app, [&app] { app.exit(1); });
-        } else if(smoke) QTimer::singleShot(250,&app,&QCoreApplication::quit);
+        }
+#ifdef HDRSHELF_VISUAL_CAPTURE
+        else if(visualCapture) hdr::installVisualCapture(app,gallery,catalog,decoder,smokeDir.path());
+#endif
+        else if(smoke) QTimer::singleShot(250,&app,&QCoreApplication::quit);
         return app.exec();
     }
     QMainWindow window; window.setWindowTitle("HDR Shelf · Phase 1 风险原型"); window.resize(1100,760);

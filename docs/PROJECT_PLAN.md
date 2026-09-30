@@ -66,6 +66,10 @@ Phase 5 已由用户确认本轮实机验收成功。实现自动曝光开关、
 
 验收：自动化回归、原生 GPU、Windows 4K 100/150/200% 布局与交互。见 [界面重构交接](UI_REFACTOR_HANDOFF.md) 和 [新界面验收](UI_REFACTOR_ACCEPTANCE.md)。
 
+## 视觉校准 — 0.5.3
+
+遵循用户提供的 UI_VISUAL_SPEC/target/current，保留三栏与所有直接操作入口。调整顶部搜索、三行工具区、卡片及详情信息密度；不新增标签、备注或数据业务。执行真实主应用截图、五项差异修正、窄窗与缩放回归，再完成 Windows 构建/便携包；Windows 11 DPI 实机验收独立记录。结果见 [视觉校准报告](UI_REFINEMENT_REPORT.md)。
+
 ## Phase 6 — Windows 发行
 
 交付：带所需 DLL/插件的 Windows 11 x64 便携 ZIP、版本信息、第三方许可、使用说明与已知限制。

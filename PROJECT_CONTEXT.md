@@ -66,3 +66,7 @@ Phase 5.1 完整预览解码线程预算最多 32，读取批次最多 64 MiB/51
 ## 界面重构实现（0.5.2）
 
 按用户提供的界面.png重构为贯穿侧栏、搜索顶栏、中央工具/网格和右侧图文详情。GalleryShell/FlowLayout管理布局，AssetDelegate管理网格与列表绘制，AssetInspector显示缓存图及真实信息；ui_tokens与theme统一视觉，Lucide SVG由Qt Svg渲染并缓存。底层索引、扫描、解码、缓存与文件操作不改结构。保留原生标题栏，未增加标签/备注数据功能。版本0.5.1的功能验收不代替新界面的Windows DPI实机验收。
+
+## 视觉校准（0.5.3）
+
+保留0.5.2的三栏骨架和全部直接入口。GalleryShell增加有首选宽度的SearchField、可换行SummaryRow；FlowLayout按首选宽度管理功能组。AssetInspector使用单行省略路径及异步内容高度，避免在QTextEdit排版栈内调整高度；详细信息直接可见并由外层滚动。测试构建的主程序增加仅在--smoke-test与HDRSHELF_VISUAL_CAPTURE_DIR同时设置时生效的真实窗口截图入口，数据、缓存和设置隔离到临时目录；正常运行的数据结构与业务流程不变。

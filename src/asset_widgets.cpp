@@ -12,13 +12,18 @@
 #include <QPainterPath>
 #include <QScrollArea>
 #include <QTextEdit>
+#include <QTextDocument>
+#include <QAbstractTextDocumentLayout>
+#include <cmath>
 #include <QToolButton>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace hdr {
 namespace {
-constexpr int cardInset=7, cardRadius=ui::BorderRadius, metadataHeight=78;
-const QColor textPrimary(ui::TextPrimary), textSecondary(ui::TextSecondary), border(ui::BorderColor), accent(ui::AccentColor), gold(ui::FavoriteColor);
+constexpr int cardInset=8, cardRadius=10, mediaRadius=7, metadataHeight=96;
+constexpr int inspectorPadding=24, inspectorTop=64, propertyLabelWidth=124, propertyRowHeight=36;
+const QColor textPrimary(ui::TextPrimary), textSecondary(ui::TextSecondary), border(ui::BorderColor), accent(ui::SelectedBorder), gold(ui::FavoriteColor);
 QString stateText(const Entry &e) {
     if(e.status=="ready")return QStringLiteral("就绪");
     if(e.status=="pending")return QStringLiteral("等待读取");
@@ -46,28 +51,45 @@ public:
     QSize sizeHint()const override{return {340,170};}
     void resizeEvent(QResizeEvent *event) override {QWidget::resizeEvent(event);setMinimumHeight(qBound(120,width()/2,280));}
     void paintEvent(QPaintEvent *)override {
-        QPainter p(this);p.setRenderHint(QPainter::Antialiasing);QPainterPath clip;clip.addRoundedRect(rect(),cardRadius,cardRadius);p.setClipPath(clip);p.fillRect(rect(),QColor(ui::RaisedBackground));
-        if(!image.isNull())cover(p,rect(),image);
+        QPainter p(this);p.setRenderHint(QPainter::Antialiasing);QPainterPath clip;clip.addRoundedRect(rect(),mediaRadius,mediaRadius);p.setClipPath(clip);p.fillRect(rect(),QColor(ui::RaisedBackground));
+        if(!image.isNull()){QSize fitted=image.size();fitted.scale(size(),Qt::KeepAspectRatio);QRect target(QPoint(),fitted);target.moveCenter(rect().center());p.setRenderHint(QPainter::SmoothPixmapTransform);p.drawPixmap(target,image);}
         else {drawIcon(p,QStringLiteral("image"),QRect(width()/2-16,height()/2-32,32,32));p.setPen(textSecondary);p.drawText(rect().adjusted(12,38,-12,0),Qt::AlignCenter|Qt::TextWordWrap,placeholder);}
     }
 };
-// Paths can contain a single very long segment. QLabel's normal word wrapping
-// may clip that segment; wrap at any character while keeping the original text
-// available in the tooltip and the path-copy action.
+// The stored text stays complete for tooltips, accessibility and copying.
 class PathLabel final : public QLabel {
 public:
     explicit PathLabel(QWidget *parent):QLabel(parent){
-        setTextFormat(Qt::PlainText);QSizePolicy policy(QSizePolicy::Ignored,QSizePolicy::Preferred);
-        policy.setHeightForWidth(true);setSizePolicy(policy);setMinimumWidth(0);
-    }
-    bool hasHeightForWidth()const override {return true;}
-    void resizeEvent(QResizeEvent *event) override {QLabel::resizeEvent(event);setMinimumHeight(heightForWidth(width()));}
-    int heightForWidth(int width)const override {
-        return fontMetrics().boundingRect(QRect(0,0,qMax(1,width),100000),Qt::TextWrapAnywhere|Qt::AlignTop,text()).height();
+        setTextFormat(Qt::PlainText);setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+        setMinimumWidth(0);setFixedHeight(propertyRowHeight);
     }
     void paintEvent(QPaintEvent *)override {
         QPainter painter(this);painter.setPen(palette().color(QPalette::WindowText));
-        painter.drawText(rect(),Qt::TextWrapAnywhere|Qt::AlignTop,text());
+        painter.drawText(rect(),Qt::AlignVCenter,fontMetrics().elidedText(text(),Qt::ElideMiddle,width()));
+    }
+};
+class ContentTextEdit final : public QTextEdit {
+public:
+    explicit ContentTextEdit(QWidget *parent):QTextEdit(parent){
+        setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        document()->setDocumentMargin(0);
+        connect(document()->documentLayout(),&QAbstractTextDocumentLayout::documentSizeChanged,this,[this]{scheduleFit();});
+    }
+    void resizeEvent(QResizeEvent *event)override {QTextEdit::resizeEvent(event);scheduleFit();}
+private:
+    bool fitPending_=false;
+    void scheduleFit(){
+        // QTextEdit can emit documentSizeChanged from inside resizeEvent. Never
+        // change widget geometry on that stack: let its document layout settle.
+        if(fitPending_)return;
+        fitPending_=true;
+        QTimer::singleShot(0,this,[this]{
+            const int previousWidth=viewport()->width();
+            const int wanted=qMax(fontMetrics().height()+4,int(std::ceil(document()->size().height()))+4);
+            if(minimumHeight()!=wanted||maximumHeight()!=wanted)setFixedHeight(wanted);
+            fitPending_=false;
+            if(viewport()->width()!=previousWidth)scheduleFit();
+        });
     }
 };
 QLabel *label(const QString &text,QWidget *parent,const char *name=nullptr) {
@@ -81,7 +103,7 @@ AssetDelegate::AssetDelegate(QListView *parent):QStyledItemDelegate(parent){}
 QSize AssetDelegate::sizeHint(const QStyleOptionViewItem &,const QModelIndex &)const {
     const auto *view=qobject_cast<const QListView*>(parent());
     if(view&&view->viewMode()==QListView::ListMode)return {220,64};
-    return view?view->gridSize()-QSize(8,8):QSize(230,230);
+    return view?view->gridSize()-QSize(14,8):QSize(230,230);
 }
 void AssetDelegate::paint(QPainter *p,const QStyleOptionViewItem &o,const QModelIndex &index)const {
     const auto *proxy=dynamic_cast<const GalleryFilter*>(index.model());if(!proxy)return;
@@ -89,9 +111,10 @@ void AssetDelegate::paint(QPainter *p,const QStyleOptionViewItem &o,const QModel
     const Entry &e=model->entry(source.row());const auto *view=qobject_cast<const QListView*>(parent());const bool list=view&&view->viewMode()==QListView::ListMode;
     const bool selected=o.state&QStyle::State_Selected,hover=o.state&QStyle::State_MouseOver;
     p->save();p->setRenderHint(QPainter::Antialiasing);p->setFont(o.font);
-    const QRect frame=o.rect.adjusted(1,1,-1,-1);p->setPen(QPen(selected?accent:border,selected?2:1));p->setBrush(QColor(selected?"#202e40":hover?"#26313f":ui::RaisedBackground));p->drawRoundedRect(frame,cardRadius,cardRadius);
+    const QRect frame=o.rect.adjusted(1,1,-1,-1);p->setPen(QPen(selected?accent:border,selected?2:1));p->setBrush(QColor(hover?"#252d37":ui::CardBackground));p->drawRoundedRect(frame,cardRadius,cardRadius);
     const QRect imageRect=list?QRect(frame.left()+6,frame.top()+6,90,frame.height()-12):frame.adjusted(cardInset,cardInset,-cardInset,-metadataHeight);
-    p->save();QPainterPath clip;clip.addRoundedRect(imageRect,4,4);p->setClipPath(clip);p->fillRect(imageRect,QColor(ui::Background));
+    p->save();QPainterPath clip;clip.addRoundedRect(imageRect,mediaRadius,mediaRadius);p->setClipPath(clip);p->fillRect(imageRect,QColor(ui::Background));
+    p->setRenderHint(QPainter::SmoothPixmapTransform);
     const auto thumbnail=index.data(Qt::DecorationRole).value<QPixmap>();
     if(!thumbnail.isNull())cover(*p,imageRect,thumbnail);
     else {drawIcon(*p,QStringLiteral("image"),QRect(imageRect.center()-QPoint(12,20),QSize(24,24)));if(!list){p->setPen(textSecondary);p->drawText(imageRect.adjusted(6,30,-6,0),Qt::AlignCenter|Qt::TextWordWrap,stateText(e));}}
@@ -102,27 +125,27 @@ void AssetDelegate::paint(QPainter *p,const QStyleOptionViewItem &o,const QModel
     }
     if(e.favorite)drawIcon(*p,QStringLiteral("star"),QRect(imageRect.right()-26,imageRect.top()+5,22,22),gold);
     const int left=list?imageRect.right()+12:frame.left()+9;
-    QRect name(left,list?frame.top()+8:imageRect.bottom()+6,frame.right()-left-8,23);
-    QFont title=o.font;title.setWeight(QFont::DemiBold);p->setFont(title);p->setPen(textPrimary);p->drawText(name,Qt::AlignVCenter,QFontMetrics(title).elidedText(index.data().toString(),Qt::ElideMiddle,name.width()));
-    p->setFont(o.font);p->setPen(textSecondary);QRect meta=name.translated(0,25);
-    const QString info=dimensions(e)+QStringLiteral(" · ")+humanSize(e.size);p->drawText(meta,Qt::AlignVCenter,o.fontMetrics.elidedText(info,Qt::ElideRight,meta.width()));
-    if(!list){QRect date=meta.translated(0,25);drawIcon(*p,QStringLiteral("clock"),QRect(date.left(),date.top()+4,14,14));date.adjust(21,0,0,0);const QString text=e.status=="ready"?QDateTime::fromMSecsSinceEpoch(e.modified).toString("yyyy-MM-dd HH:mm"):stateText(e);p->drawText(date,Qt::AlignVCenter,o.fontMetrics.elidedText(text,Qt::ElideRight,date.width()));}
-    if(o.state&QStyle::State_HasFocus){p->setBrush(Qt::NoBrush);p->setPen(QPen(textSecondary,1,Qt::DotLine));p->drawRoundedRect(frame.adjusted(3,3,-3,-3),4,4);}p->restore();
+    QRect name(left,list?frame.top()+8:imageRect.bottom()+8,frame.right()-left-8,23);
+    QFont title=o.font;title.setPixelSize(16);title.setWeight(QFont::DemiBold);p->setFont(title);p->setPen(textPrimary);p->drawText(name,Qt::AlignVCenter,QFontMetrics(title).elidedText(index.data().toString(),Qt::ElideMiddle,name.width()));
+    QFont metadata=o.font;metadata.setPixelSize(14);p->setFont(metadata);const QFontMetrics metrics(metadata);p->setPen(textSecondary);QRect meta=name.translated(0,31);
+    const QString info=dimensions(e)+QStringLiteral(" · ")+humanSize(e.size);p->drawText(meta,Qt::AlignVCenter,metrics.elidedText(info,Qt::ElideRight,meta.width()));
+    if(!list){QRect date=meta.translated(0,30);drawIcon(*p,QStringLiteral("clock"),QRect(date.left(),date.top()+4,14,14));date.adjust(21,0,0,0);const QString text=e.status=="ready"?QDateTime::fromMSecsSinceEpoch(e.modified).toString("yyyy-MM-dd HH:mm"):stateText(e);p->drawText(date,Qt::AlignVCenter,metrics.elidedText(text,Qt::ElideRight,date.width()));}
+    if(o.state&QStyle::State_HasFocus){p->setBrush(Qt::NoBrush);p->setPen(QPen(accent.lighter(135),1,Qt::SolidLine));p->drawRoundedRect(frame.adjusted(4,4,-4,-4),7,7);}p->restore();
 }
 AssetInspector::AssetInspector(QWidget *parent):QWidget(parent) {
     setObjectName("assetInspector");setMinimumWidth(250);setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Expanding);
     auto *outer=new QVBoxLayout(this);outer->setContentsMargins(0,0,0,0);auto *scroll=new QScrollArea(this);scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);outer->addWidget(scroll);
-    auto *body=new QWidget;body->setObjectName("inspectorBody");scroll->setWidget(body);auto *layout=new QVBoxLayout(body);layout->setContentsMargins(ui::PanelPadding,24,ui::PanelPadding,ui::PanelPadding);layout->setSpacing(14);
+    auto *body=new QWidget;body->setObjectName("inspectorBody");scroll->setWidget(body);auto *layout=new QVBoxLayout(body);layout->setContentsMargins(inspectorPadding,inspectorTop,inspectorPadding,inspectorPadding);layout->setSpacing(14);
     selection_=label({},body,"inspectorSelection");layout->addWidget(selection_);
-    preview_=new Thumbnail(body);auto *previewLayout=new QVBoxLayout(preview_);previewLayout->setContentsMargins(6,6,6,6);open_=tool(preview_,QStringLiteral("maximize"),QStringLiteral("打开完整预览"));previewLayout->addWidget(open_,0,Qt::AlignTop|Qt::AlignRight);previewLayout->addStretch();layout->addWidget(preview_);
-    auto *title=new QHBoxLayout;name_=label(QStringLiteral("素材详情"),body,"inspectorName");name_->setWordWrap(true);title->addWidget(name_,1);favorite_=tool(body,QStringLiteral("star"),QStringLiteral("切换收藏"));menu_=tool(body,QStringLiteral("more-horizontal"),QStringLiteral("素材操作"));title->addWidget(favorite_);title->addWidget(menu_);layout->addLayout(title);
+    preview_=new Thumbnail(body);auto *previewLayout=new QVBoxLayout(preview_);previewLayout->setContentsMargins(6,6,6,6);open_=tool(preview_,QStringLiteral("maximize"),QStringLiteral("打开完整预览"));open_->setObjectName("inspectorOpenButton");previewLayout->addWidget(open_,0,Qt::AlignTop|Qt::AlignRight);previewLayout->addStretch();layout->addWidget(preview_);
+    auto *title=new QHBoxLayout;name_=label(QStringLiteral("素材详情"),body,"inspectorName");name_->setWordWrap(true);QFont nameFont=name_->font();nameFont.setPixelSize(21);nameFont.setWeight(QFont::DemiBold);name_->setFont(nameFont);title->addWidget(name_,1);favorite_=tool(body,QStringLiteral("star"),QStringLiteral("切换收藏"));menu_=tool(body,QStringLiteral("more-horizontal"),QStringLiteral("素材操作"));favorite_->setObjectName("inspectorFavoriteButton");menu_->setObjectName("inspectorMenuButton");title->addWidget(favorite_);title->addWidget(menu_);layout->addLayout(title);
     auto *chips=new QHBoxLayout;chips->setSpacing(8);format_=label({},body,"formatChip");resolution_=label({},body,"metadataChip");size_=label({},body,"metadataChip");for(auto *chip:{format_,resolution_,size_}){chip->setMargin(5);chip->setWordWrap(true);chips->addWidget(chip);}chips->addStretch();layout->addLayout(chips);
-    auto *fields=new QGridLayout;fields->setHorizontalSpacing(12);fields->setVerticalSpacing(14);fields->setColumnStretch(1,1);
-    auto row=[&](int n,const QString &caption,const QString &iconName,QLabel *value){auto *key=new QWidget(body);auto *line=new QHBoxLayout(key);line->setContentsMargins(0,0,0,0);line->setSpacing(8);auto *glyph=new QLabel(key);glyph->setPixmap(ui::icon(iconName).pixmap(17,17));line->addWidget(glyph);line->addWidget(label(caption,key,"secondaryLabel"));line->addStretch();fields->addWidget(key,n,0,Qt::AlignTop);fields->addWidget(value,n,1);};
+    auto *fields=new QGridLayout;fields->setHorizontalSpacing(12);fields->setVerticalSpacing(0);fields->setColumnMinimumWidth(0,propertyLabelWidth);fields->setColumnStretch(1,1);
+    auto row=[&](int n,const QString &caption,const QString &iconName,QLabel *value){auto *key=new QWidget(body);key->setFixedWidth(propertyLabelWidth);key->setMinimumHeight(propertyRowHeight);value->setMinimumHeight(propertyRowHeight);auto *line=new QHBoxLayout(key);line->setContentsMargins(0,0,0,0);line->setSpacing(8);auto *glyph=new QLabel(key);glyph->setPixmap(ui::icon(iconName).pixmap(17,17));line->addWidget(glyph);line->addWidget(label(caption,key,"secondaryLabel"));line->addStretch();fields->addWidget(key,n,0,Qt::AlignVCenter);fields->addWidget(value,n,1);};
     modified_=label({},body);modified_->setWordWrap(true);modified_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);path_=new PathLabel(body);path_->setObjectName("inspectorPath");path_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);state_=label({},body);state_->setWordWrap(true);
-    row(0,QStringLiteral("修改时间"),QStringLiteral("calendar"),modified_);row(1,QStringLiteral("文件路径"),QStringLiteral("file"),path_);copy_=tool(body,QStringLiteral("copy"),QStringLiteral("复制文件路径"));fields->addWidget(copy_,1,2,Qt::AlignTop);row(2,QStringLiteral("读取状态"),QStringLiteral("info"),state_);layout->addLayout(fields);
+    row(0,QStringLiteral("修改时间"),QStringLiteral("calendar"),modified_);row(1,QStringLiteral("文件路径"),QStringLiteral("file"),path_);copy_=tool(body,QStringLiteral("copy"),QStringLiteral("复制文件路径"));copy_->setObjectName("inspectorCopyButton");fields->addWidget(copy_,1,2,Qt::AlignTop);row(2,QStringLiteral("读取状态"),QStringLiteral("info"),state_);layout->addLayout(fields);
     auto *separator=new QFrame(body);separator->setFrameShape(QFrame::HLine);layout->addWidget(separator);layout->addWidget(label(QStringLiteral("文件信息"),body,"sectionLabel"));
-    details_=new QTextEdit(body);details_->setObjectName("detailsPanel");details_->setReadOnly(true);details_->setFrameShape(QFrame::NoFrame);details_->setMinimumHeight(170);details_->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);details_->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);layout->addWidget(details_);layout->addStretch();
+    details_=new ContentTextEdit(body);details_->setObjectName("detailsPanel");details_->setReadOnly(true);details_->setFrameShape(QFrame::NoFrame);details_->setStyleSheet("QTextEdit { background: transparent; border: none; padding: 0; font-size: 14px; }");details_->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);details_->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);layout->addWidget(details_);layout->addStretch();
     connect(open_,&QToolButton::clicked,this,&AssetInspector::requestOpen);connect(favorite_,&QToolButton::clicked,this,&AssetInspector::requestFavorite);connect(copy_,&QToolButton::clicked,this,&AssetInspector::requestCopy);connect(menu_,&QToolButton::clicked,this,&AssetInspector::requestMenu);setEntry(nullptr,{},0);
 }
 void AssetInspector::setEntry(const Entry *entry,const QPixmap &thumbnail,int selectedCount) {
@@ -131,7 +154,7 @@ void AssetInspector::setEntry(const Entry *entry,const QPixmap &thumbnail,int se
     auto *preview=static_cast<Thumbnail*>(preview_);preview->image=thumbnail;preview->placeholder=entry?stateText(*entry):QStringLiteral("选择素材查看预览");preview->update();
     selection_->setText(selectedCount>1?QString("已选择 %1 项 · 显示首项信息").arg(selectedCount):QString());selection_->setVisible(selectedCount>1);
     if(!entry){name_->setText(QStringLiteral("素材详情"));for(auto *value:{format_,resolution_,size_,modified_,path_,state_})value->clear();details_->setPlainText(QStringLiteral("选择素材查看完整路径与信息。\n\n先添加素材文件夹。目录仅建立索引，不搬动原文件。\n\n分辨率随后台读取逐步更新；可暂停后台读取。"));return;}
-    const auto &e=*entry;name_->setText(QFileInfo(entryDisplayPath(e)).fileName());name_->setToolTip(entryDisplayPath(e));format_->setText(e.format.toUpper());resolution_->setText(dimensions(e));size_->setText(humanSize(e.size));modified_->setText(QDateTime::fromMSecsSinceEpoch(e.modified).toString("yyyy-MM-dd HH:mm"));path_->setText(entryDisplayPath(e));path_->setMinimumHeight(path_->heightForWidth(path_->width()));path_->setToolTip(entryDisplayPath(e));state_->setText(stateText(e));favorite_->setIcon(ui::icon(QStringLiteral("star"),e.favorite?gold:textSecondary));favorite_->setToolTip(e.favorite?QStringLiteral("取消收藏"):QStringLiteral("添加收藏"));
+    const auto &e=*entry;name_->setText(QFileInfo(entryDisplayPath(e)).fileName());name_->setToolTip(entryDisplayPath(e));format_->setText(e.format.toUpper());resolution_->setText(dimensions(e));size_->setText(humanSize(e.size));modified_->setText(QDateTime::fromMSecsSinceEpoch(e.modified).toString("yyyy-MM-dd HH:mm"));path_->setText(entryDisplayPath(e));path_->setToolTip(entryDisplayPath(e));state_->setText(stateText(e));favorite_->setIcon(ui::icon(QStringLiteral("star"),e.favorite?gold:textSecondary));favorite_->setToolTip(e.favorite?QStringLiteral("取消收藏"):QStringLiteral("添加收藏"));
     favorite_->setToolTip(QString(e.favorite?"取消收藏所选 %1 项":"收藏所选 %1 项").arg(selectedCount));
     copy_->setToolTip(QString("复制所选 %1 项的路径").arg(selectedCount));
     details_->setPlainText(QString("通道：%1\n\n颜色处理\n%2%3").arg(e.channels).arg(e.color.isEmpty()?QString("尚未读取"):e.color,e.error.isEmpty()?QString():QString("\n\n读取详情\n")+e.error));
