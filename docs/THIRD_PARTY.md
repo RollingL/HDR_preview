@@ -13,3 +13,7 @@ HDR Shelf links to unmodified Qt shared libraries and OpenImageIO. This document
 Windows packaging copies all installed vcpkg copyright files and Qt LGPL/GPL/exception texts into `licenses/`. Retain them when redistributing. The pinned manifest identifies the source versions; corresponding upstream source and build instructions must remain available to recipients according to applicable licenses. The executable dynamically links Qt so compatible replacement libraries can be used. Do not introduce GPL-only Qt modules into the internal distribution without an explicit licensing decision.
 
 The Mac development environment is conda-forge based and includes extra codecs. It is not a release dependency set and must not be copied into the Windows distribution.
+
+## Lucide icons
+
+本轮界面使用 [Lucide](https://github.com/lucide-icons/lucide) 官方 SVG 子集，ISC License。来源与版本见 `assets/icons/README.md`；原许可证在 `assets/icons/LICENSE`，便携包 `licenses/Lucide-ISC.txt`。Qt Svg 用于本地渲染，不请求网络。

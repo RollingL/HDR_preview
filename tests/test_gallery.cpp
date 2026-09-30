@@ -16,6 +16,7 @@
 #include <QListView>
 #include <QCheckBox>
 #include <QSlider>
+#include <QScrollBar>
 #include <QTreeWidget>
 #include <QPushButton>
 #include <QTemporaryDir>
@@ -45,6 +46,40 @@ class GalleryTests final : public QObject {
     }
 private slots:
     void initTestCase() { qRegisterMetaType<Entries>(); qRegisterMetaType<DecodeResult>(); }
+    void redesignedNavigationLayoutAndInspector() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());
+        const auto root=tmp.filePath("素材库");QVERIFY(QDir().mkpath(root));catalog.addRoot(root);
+        DecodeService decoder(tmp.filePath("cache"));auto first=add(catalog,decoder,root+"/forest.hdr",2048,true);
+        add(catalog,decoder,root+"/studio.hdr",4096);add(catalog,decoder,root+"/sunset.exr",8192);catalog.recordPreview(first.path);
+        GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.show();
+        auto *view=window.findChild<QListView*>("galleryView");auto *slider=window.findChild<QSlider*>("thumbnailSize");
+        auto *all=window.findChild<QPushButton*>("allMaterialsButton"),*favorites=window.findChild<QPushButton*>("favoritesNavButton"),*recent=window.findChild<QPushButton*>("recentButton");
+        favorites->click();QCOMPARE(view->model()->rowCount(),1);QVERIFY(favorites->isChecked());QVERIFY(!all->isChecked());
+        favorites->click();QCOMPARE(view->model()->rowCount(),3);QVERIFY(all->isChecked());
+        favorites->click();recent->click();QVERIFY(recent->isChecked());QVERIFY(!favorites->isChecked());all->click();
+        const auto i=view->model()->index(0,0);QTRY_VERIFY(view->visualRect(i).isValid());
+        QTest::mouseClick(view->viewport(),Qt::LeftButton,Qt::NoModifier,view->visualRect(i).topLeft()+QPoint(20,20));QCOMPARE(view->selectionModel()->selectedIndexes().size(),1);
+        const auto j=view->model()->index(1,0);QTest::mouseClick(view->viewport(),Qt::LeftButton,Qt::NoModifier,view->visualRect(j).topLeft()+QPoint(20,20));QCOMPARE(view->selectionModel()->selectedIndexes().size(),2);
+        window.findChild<QToolButton*>("listModeButton")->click();QCOMPARE(view->viewMode(),QListView::ListMode);QCOMPARE(view->selectionModel()->selectedIndexes().size(),2);
+        window.findChild<QToolButton*>("gridModeButton")->click();QCOMPARE(view->viewMode(),QListView::IconMode);QCOMPARE(view->selectionModel()->selectedIndexes().size(),2);
+        view->selectionModel()->select(i,QItemSelectionModel::ClearAndSelect);QCOMPARE(window.findChild<QLabel*>("inspectorName")->text(),QString("forest.hdr"));
+        for(auto *tool:window.findChildren<QToolButton*>())if(!tool->objectName().isEmpty()&&!tool->objectName().startsWith("qt_"))QVERIFY2(!tool->icon().isNull(),qPrintable(tool->objectName()));
+        const auto capture=qEnvironmentVariable("HDRSHELF_UI_CAPTURE");
+        for(const QSize viewport:{QSize(1672,940),QSize(1280,800),QSize(960,680)}){
+            window.resize(viewport);slider->setValue(viewport.width()==960?320:272);QTest::qWait(150);
+            QVERIFY(view->gridSize().width()<=view->viewport()->width());QVERIFY(!view->horizontalScrollBar()->isVisible());
+            const auto buttons=window.centralWidget()->findChildren<QAbstractButton*>();
+            for(auto *button:buttons)if(button->isVisible()&&button->objectName()!="qt_scrollarea_viewport"){
+                const QRect bounds(button->mapTo(&window,QPoint()),button->size());QVERIFY2(window.rect().contains(bounds),qPrintable(button->objectName()+" "+QString::number(bounds.right())));
+            }
+            if(!capture.isEmpty())window.grab().save(capture+QString("/gallery-%1.png").arg(viewport.width()));
+        }
+        if(!capture.isEmpty()){
+            window.resize(1672,940);window.findChild<QToolButton*>("listModeButton")->click();QTest::qWait(100);window.grab().save(capture+"/list.png");
+            window.findChild<QLineEdit*>("searchEdit")->setText("no-match");QTest::qWait(200);window.grab().save(capture+"/empty.png");
+        }
+        QVERIFY(QFile::exists(first.path));
+    }
     void combinedFiltersAndNumericSorting() {
         QTemporaryDir tmp; DecodeService decoder(tmp.filePath("cache"));GalleryModel model(decoder);GalleryFilter proxy;
         Entries entries;

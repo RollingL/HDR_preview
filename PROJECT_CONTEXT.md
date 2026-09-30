@@ -62,3 +62,7 @@ Phase 5.1 完整预览解码线程预算最多 32，读取批次最多 64 MiB/51
 ## 当前交接（2026-09-30）
 
 用户确认 Phase 5.1 功能全部实机验收通过，下一步界面重构交给另一 Codex 对话。接手入口：`docs/UI_REFACTOR_HANDOFF.md`。以 0.5.1 为功能基线；界面重构尚未开始，Phase 6 发行验收后续推进。
+
+## 界面重构实现（0.5.2）
+
+按用户提供的界面.png重构为贯穿侧栏、搜索顶栏、中央工具/网格和右侧图文详情。GalleryShell/FlowLayout管理布局，AssetDelegate管理网格与列表绘制，AssetInspector显示缓存图及真实信息；ui_tokens与theme统一视觉，Lucide SVG由Qt Svg渲染并缓存。底层索引、扫描、解码、缓存与文件操作不改结构。保留原生标题栏，未增加标签/备注数据功能。版本0.5.1的功能验收不代替新界面的Windows DPI实机验收。

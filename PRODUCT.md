@@ -1,0 +1,19 @@
+# HDR Shelf 产品约束
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+Windows 11 原生桌面应用（Qt Widgets）；macOS 为开发与回归环境。
+
+## 用户与用途
+
+个人/内部用户离线预览、搜索与管理分散的 HDR/EXR 素材。目标约一万文件、4K–16K HDRI；目标机 3840×2160、64 核 CPU、RTX 5090、64 GB RAM。
+
+## 已确认约束
+
+以用户全部实机验收通过的 0.5.1 为功能基线。C++20、Qt 6 Widgets、OpenImageIO、SQLite。保留完整浮点原图预览、360°、收藏、最近、查重与全部操作；不改数据库和后台逻辑。预览不写源图、删除只走回收站、离线保留用户数据。详细约束以 PROJECT_CONTEXT.md 和 docs/UI_REFACTOR_HANDOFF.md 为准。
+
+## 视觉权威
+
+用户于 2026-09-30 提供的 `/Users/abc/Downloads/界面.png` 是本次界面重构的主要视觉标准；用户已要求分析后直接实施，无需再次确认。图片中的标签/备注未成为产品持久化功能。

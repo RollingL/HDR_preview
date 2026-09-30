@@ -1,4 +1,8 @@
 #include "cache_settings.h"
+#include "gallery_shell.h"
+#include "asset_widgets.h"
+#include "ui_icons.h"
+#include <QStackedWidget>
 #include "file_operations.h"
 #include <QClipboard>
 #include <QMimeData>
@@ -46,6 +50,7 @@
 #include <QToolButton>
 #include <QButtonGroup>
 #include <QWheelEvent>
+#include <QMouseEvent>
 #include <vector>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -141,51 +146,34 @@ bool GalleryFilter::lessThan(const QModelIndex &a,const QModelIndex &b) const {
     const int n=QString::compare(QFileInfo(x.path).fileName(),QFileInfo(y.path).fileName(),Qt::CaseInsensitive);
     return n==0?x.path<y.path:n<0;
 }
-class TileDelegate final:public QStyledItemDelegate {
-public:
-    using QStyledItemDelegate::QStyledItemDelegate;
-    QSize sizeHint(const QStyleOptionViewItem &,const QModelIndex &) const override {
-        const auto *view=qobject_cast<const QListView*>(parent());
-        return view?view->gridSize()-QSize(8,8):QSize(200,200);
-    }
-    void paint(QPainter *p,const QStyleOptionViewItem &o,const QModelIndex &i) const override {
-        auto *proxy=static_cast<const GalleryFilter*>(i.model());auto *m=static_cast<GalleryModel*>(proxy->sourceModel());
-        const auto &e=m->entry(proxy->mapToSource(i).row());
-        p->save(); const bool selected=o.state&QStyle::State_Selected;
-        p->setRenderHint(QPainter::Antialiasing);
-        p->setPen(selected?QColor(117,159,230):QColor(52,59,70));p->setBrush(selected?QColor(43,62,86):QColor(31,36,44));p->drawRoundedRect(o.rect.adjusted(1,1,-1,-1),9,9);
-        QRect imageRect=o.rect.adjusted(10,10,-10,-76);p->fillRect(imageRect,QColor(35,38,43));
-        const auto image=i.data(Qt::DecorationRole).value<QPixmap>();
-        if(!image.isNull()) {auto size=image.size();size.scale(imageRect.size(),Qt::KeepAspectRatio);QRect target(QPoint(),size);target.moveCenter(imageRect.center());p->drawPixmap(target,image);}
-        else {p->setPen(Qt::lightGray);p->drawText(imageRect,Qt::AlignCenter|Qt::TextWordWrap,stateText(e));}
-        if(e.status=="missing"||e.status=="offline") {p->fillRect(imageRect,e.status=="missing"?QColor(85,30,35):QColor(83,61,29));p->setPen(QColor(255,210,190));p->drawText(imageRect.adjusted(8,8,-8,-8),Qt::AlignCenter|Qt::TextWordWrap,stateText(e));}
-        p->setPen(selected?o.palette.highlightedText().color():o.palette.text().color());
-        if(e.favorite){QRect badge(imageRect.right()-27,imageRect.top()+3,25,25);p->setPen(Qt::NoPen);p->setBrush(QColor(25,29,35,220));p->drawRoundedRect(badge,6,6);p->setPen(QColor(255,208,92));QFont star=p->font();star.setPixelSize(20);p->setFont(star);p->drawText(badge,Qt::AlignCenter,QStringLiteral("★"));p->setFont(o.font);p->setPen(selected?o.palette.highlightedText().color():o.palette.text().color());}
-        const QString name=i.data().toString();
-        QRect text(o.rect.left()+7,imageRect.bottom()+7,o.rect.width()-14,22);
-        p->drawText(text,Qt::AlignLeft|Qt::AlignVCenter,o.fontMetrics.elidedText(name,Qt::ElideMiddle,text.width()));
-        text.translate(0,23);p->drawText(text,Qt::AlignLeft|Qt::AlignVCenter,e.width>0?QString("%1 × %2 · %3").arg(e.width).arg(e.height).arg(humanSize(e.size)):humanSize(e.size)+" · "+stateText(e));
-        text.translate(0,22);p->drawText(text,Qt::AlignLeft|Qt::AlignVCenter,e.status=="ready"?e.format.toUpper():stateText(e));
-        p->restore();
-    }
-};
-
 struct GalleryWindow::State {
     GalleryWindow *window; Catalog &catalog; DecodeService &decoder; ScanService scanner;
     GalleryModel model; GalleryFilter filter;
     QListView *view; QLineEdit *search; QComboBox *format,*resolution,*sort;QToolButton *ascending,*descending;Qt::SortOrder sortOrder=Qt::AscendingOrder;QSlider *thumbnailSize;int wheelRemainder=0;QString selectedRoot;QCheckBox *favorites;
-    QTreeWidget *directoryTree; QPushButton *allButton,*recentButton,*missingBanner;bool missingOnly=false;int missingCount=0; QTextEdit *details; QLabel *count,*tasks; QPushButton *refresh,*cancel,*add,*remove,*exclude,*pause;QTimer reload,tick,searchDelay;
+    QTreeWidget *directoryTree; QPushButton *allButton,*recentButton,*missingBanner;bool missingOnly=false;int missingCount=0; AssetInspector *details; GalleryShell *shell; QStackedWidget *pages; QLabel *emptyState; QPushButton *favoritesNav; bool listMode=false; QLabel *count,*tasks; QPushButton *refresh,*cancel,*add,*remove,*exclude,*pause;QTimer reload,tick,searchDelay;
     struct Slot { DecodeService *service; quint64 running=0; QString path; };
     std::vector<std::unique_ptr<DecodeService>> owned; std::vector<Slot> workers;
     Cancel trashCancel;bool fileBusy=false,wasPaused=false,suppressScanResults=false;QPushButton *duplicates=nullptr;
     bool editing=false,readingPaused=false; int backgroundCursor=0;QSet<QString> attempted;int processed=0; QStringList displayedDirectories; Entries manualQueue;
     State(GalleryWindow *w,Catalog &c,DecodeService &d):window(w),catalog(c),decoder(d),scanner(w),model(d,w),filter(w) {}
     Entries selected() const {Entries out;for(const auto &i:view->selectionModel()->selectedIndexes())out<<model.entry(filter.mapToSource(i).row());return out;}
-    void applyFilters() {filter.setSort(static_cast<GalleryFilter::Sort>(sort->currentIndex()),sortOrder);filter.setRecent(catalog.recentPaths(),recentButton->isChecked());filter.setFilters(search->text(),format->currentData().toString(),selectedRoot,resolution->currentIndex(),favorites->isChecked(),missingOnly?4:0);updateMissingBanner();count->setText(QString("显示 %1 / %2 项").arg(filter.rowCount()).arg(model.rowCount()));tick.start();}
-    void updateMissingBanner() {missingBanner->setVisible(missingCount>0||missingOnly);missingBanner->setChecked(missingOnly);missingBanner->setText(missingOnly?QString("正在查看全部丢失或离线素材 · %1 项 · 可右键从图库移除").arg(missingCount):QString("⚠ %1 个素材丢失或位置不可用 · 点击查看全部").arg(missingCount));}
+    void applyFilters() {favoritesNav->setChecked(favorites->isChecked()&&!recentButton->isChecked()&&selectedRoot.isEmpty()&&!missingOnly);allButton->setChecked(!favorites->isChecked()&&!recentButton->isChecked()&&selectedRoot.isEmpty()&&!missingOnly);filter.setSort(static_cast<GalleryFilter::Sort>(sort->currentIndex()),sortOrder);filter.setRecent(catalog.recentPaths(),recentButton->isChecked());filter.setFilters(search->text(),format->currentData().toString(),selectedRoot,resolution->currentIndex(),favorites->isChecked(),missingOnly?4:0);updateMissingBanner();updateSummary();tick.start();}
+    void updateMissingBanner() {missingBanner->setVisible(missingCount>0||missingOnly);missingBanner->setChecked(missingOnly);missingBanner->setText(missingOnly?QString("正在查看全部丢失或离线素材 · %1 项 · 可右键从图库移除").arg(missingCount):QString("%1 个素材丢失或位置不可用 · 点击查看全部").arg(missingCount));}
+    void updateSummary() {
+        count->setText(QString("已选择 %1 项，共 %2 项").arg(selected().size()).arg(filter.rowCount()));
+        pages->setCurrentIndex(filter.rowCount()?0:1);
+        emptyState->setText(model.rowCount()?"没有匹配的素材\n调整搜索或筛选条件，或点击全部素材。":"添加文件夹，开始浏览素材\n只建立索引，原文件保留在原位置。");
+    }
     void showDetails() {
-        auto rows=selected();if(rows.isEmpty()){details->setPlainText("选择素材查看完整路径与信息。\n\n先添加素材文件夹。目录仅建立索引，不搬动原文件。\n\n分辨率随后台读取逐步更新；可暂停后台读取。");return;}
-        const auto &e=rows.front();details->setPlainText(QString("已选 %1 项\n\n%2\n\n格式：%3\n分辨率：%4 × %5\n大小：%6\n通道：%7\n修改：%8\n状态：%9\n\n%10\n%11").arg(rows.size()).arg(entryDisplayPath(e),e.format.toUpper()).arg(e.width).arg(e.height).arg(humanSize(e.size)).arg(e.channels).arg(QDateTime::fromMSecsSinceEpoch(e.modified).toString("yyyy-MM-dd HH:mm:ss"),stateText(e),e.color,e.error));
+        auto rows=selected();
+        QPixmap thumbnail;
+        if(!rows.isEmpty())for(const auto &i:view->selectionModel()->selectedIndexes())if(model.entry(filter.mapToSource(i).row()).path==rows.front().path){thumbnail=i.data(Qt::DecorationRole).value<QPixmap>();break;}
+        details->setEntry(rows.isEmpty()?nullptr:&rows.front(),thumbnail,rows.size());updateSummary();
+    }
+    void updateViewSize() {
+        const int value=std::min(thumbnailSize->value(),std::max(100,view->viewport()->width()-12));
+        view->setGridSize(listMode?QSize(std::max(100,view->viewport()->width()-8),76):QSize(value,value*2/3+90));
+        view->setIconSize(QSize(value-14,value*2/3));tick.start();
     }
     void reloadCatalog() {
         QSet<QString> paths;for(const auto &e:selected())paths.insert(e.path);
@@ -204,7 +192,7 @@ struct GalleryWindow::State {
             for(const auto &p:ordered) {
                 auto *parent=nodes.value(parentDirectory(p));
                 auto *item=parent?new QTreeWidgetItem(parent):new QTreeWidgetItem(directoryTree);
-                item->setText(0,parent?QFileInfo(catalog.displayPath(p)).fileName():catalog.displayPath(p));item->setToolTip(0,catalog.displayPath(p));item->setData(0,Qt::UserRole,p);nodes.insert(p,item);
+                item->setIcon(0,ui::icon(u"folder"));item->setText(0,parent?QFileInfo(catalog.displayPath(p)).fileName():catalog.displayPath(p));item->setToolTip(0,catalog.displayPath(p));item->setData(0,Qt::UserRole,p);nodes.insert(p,item);
                 item->setExpanded(expanded.contains(p)||roots.contains(p));
             }
             directoryTree->setCurrentItem(nodes.value(current,nullptr));if(!nodes.contains(current)){selectedRoot.clear();allButton->setChecked(!recentButton->isChecked()&&!missingOnly);}
@@ -268,47 +256,52 @@ struct GalleryWindow::State {
 };
 
 GalleryWindow::GalleryWindow(Catalog &catalog,DecodeService &decoder,QWidget *parent):QMainWindow(parent),s_(std::make_unique<State>(this,catalog,decoder)) {
-    auto &s=*s_;setWindowTitle("HDR Shelf · 素材库");resize(1440,900);
-    auto *central=new QWidget(this);setCentralWidget(central);auto *layout=new QVBoxLayout(central);
-    layout->setContentsMargins(20,18,20,12);layout->setSpacing(12);
-    auto *heading=new QHBoxLayout;auto *title=new QLabel("HDR Shelf",this);title->setObjectName("appTitle");heading->addWidget(title);heading->addWidget(new QLabel("光影素材库",this));heading->addStretch();
-    s.search=new QLineEdit(this);s.search->setPlaceholderText("搜索文件名或路径");s.search->setObjectName("searchEdit");s.search->setMinimumWidth(320);heading->addWidget(s.search,1);layout->addLayout(heading);
-    auto *tools=new QHBoxLayout;layout->addLayout(tools);
-    auto button=[&](const QString &title,const char *name){auto *b=new QPushButton(title,this);b->setObjectName(name);tools->addWidget(b);return b;};
-    s.add=button("添加文件夹","addFolderButton");s.remove=button("移除目录","removeFolderButton");s.exclude=button("排除子目录","excludeFolderButton");s.refresh=button("刷新扫描","refreshButton");s.pause=button("暂停读取","pauseReadingButton");s.pause->setCheckable(true);
-    tools->addStretch();
-    auto *filters=new QHBoxLayout;layout->addLayout(filters);auto *filterLabel=new QLabel("筛选方式",this);filterLabel->setObjectName("filterRowLabel");filters->addWidget(filterLabel);
-
-    auto combo=[&](const char *name){auto *c=new QComboBox(this);c->setObjectName(name);filters->addWidget(c);return c;};
+    auto &s=*s_;setWindowTitle("HDR Shelf · 素材库");resize(1672,940);setMinimumSize(960,620);
+    s.shell=new GalleryShell(this);setCentralWidget(s.shell);
+    auto *heading=s.shell->header;auto *tools=s.shell->tools;auto *filters=s.shell->filters;auto *sorting=s.shell->sorting;auto *sideLayout=s.shell->navigation;auto *layout=s.shell->content;
+    auto *brand=new QWidget;auto *brandRow=new QHBoxLayout(brand);brandRow->setContentsMargins(8,0,8,20);
+    auto *mark=new QLabel;mark->setPixmap(ui::icon(u"aperture",QColor("#69b9ff"),40).pixmap(40,40));brandRow->addWidget(mark);
+    auto *brandText=new QVBoxLayout;auto *title=new QLabel("HDR Shelf");title->setObjectName("appTitle");brandText->addWidget(title);auto *subtitle=new QLabel("光影素材库");subtitle->setObjectName("appSubtitle");brandText->addWidget(subtitle);brandRow->addLayout(brandText);brandRow->addStretch();sideLayout->addWidget(brand);
+    auto nav=[&](const QString &text,const char *name,QStringView iconName){auto *b=new QPushButton(text);b->setObjectName(name);b->setProperty("nav",true);b->setCheckable(true);b->setIcon(ui::icon(iconName));sideLayout->addWidget(b);return b;};
+    s.allButton=nav("全部素材","allMaterialsButton",u"grid-2x2");s.allButton->setChecked(true);
+    s.recentButton=nav("最近预览","recentButton",u"clock");s.favoritesNav=nav("收藏","favoritesNavButton",u"star");
+    s.duplicates=nav("文件查重","duplicatesButton",u"files");s.duplicates->setCheckable(false);
+    sideLayout->addSpacing(20);auto *folderTitle=new QLabel("文件夹");folderTitle->setObjectName("sectionLabel");sideLayout->addWidget(folderTitle);
+    s.directoryTree=new QTreeWidget;s.directoryTree->setObjectName("directoryTree");s.directoryTree->setHeaderHidden(true);s.directoryTree->setMinimumWidth(0);s.directoryTree->setIndentation(18);s.directoryTree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);s.directoryTree->setTextElideMode(Qt::ElideMiddle);sideLayout->addWidget(s.directoryTree,1);
+    s.search=new QLineEdit;s.search->setPlaceholderText("搜索文件名或路径…");s.search->setObjectName("searchEdit");s.search->setMinimumWidth(160);s.search->setClearButtonEnabled(true);s.search->addAction(ui::icon(u"search"),QLineEdit::LeadingPosition);heading->addWidget(s.search,1);
+    auto tool=[&](QStringView iconName,const QString &tip,const char *name){auto *b=new QToolButton;b->setIcon(ui::icon(iconName));b->setToolTip(tip);b->setAccessibleName(tip);b->setObjectName(name);heading->addWidget(b);return b;};
+    auto *gridMode=tool(u"grid-2x2","网格视图","gridModeButton"),*listMode=tool(u"list","列表视图","listModeButton");auto *viewModes=new QButtonGroup(this);viewModes->setExclusive(true);for(auto *b:{gridMode,listMode}){b->setCheckable(true);viewModes->addButton(b);}gridMode->setChecked(true);
+    auto *smaller=tool(u"minus","缩小缩略图","smallerThumbnailsButton");auto *size=new QSlider(Qt::Horizontal);s.thumbnailSize=size;size->setObjectName("thumbnailSize");size->setAccessibleName("缩略图大小");size->setRange(128,320);size->setFixedWidth(108);heading->addWidget(size);auto *larger=tool(u"plus","放大缩略图","largerThumbnailsButton");
+    connect(smaller,&QToolButton::clicked,this,[size]{size->setValue(size->value()-16);});connect(larger,&QToolButton::clicked,this,[size]{size->setValue(size->value()+16);});
+    auto button=[&](const QString &title,const char *name,QStringView iconName){auto *b=new QPushButton(ui::icon(iconName),title);b->setObjectName(name);tools->addWidget(b);return b;};
+    s.add=button("添加文件夹","addFolderButton",u"plus");s.exclude=button("排除子目录","excludeFolderButton",u"folder");s.refresh=button("刷新扫描","refreshButton",u"refresh-cw");s.pause=button("暂停读取","pauseReadingButton",u"pause");s.pause->setCheckable(true);
+    s.remove=new QPushButton(ui::icon(u"folder-minus"),"移除目录");s.remove->setObjectName("removeFolderButton");sideLayout->addWidget(s.remove);
+    auto *filterLabel=new QLabel("筛选方式");filterLabel->setObjectName("filterRowLabel");filters->addWidget(filterLabel);
+    auto combo=[&](const char *name){auto *c=new QComboBox;c->setObjectName(name);filters->addWidget(c);return c;};
     s.format=combo("formatFilter");s.format->addItem("所有格式",QString());s.format->addItem("HDR","hdr");s.format->addItem("EXR","exr");
-
     s.resolution=combo("resolutionFilter");s.resolution->addItems({"所有分辨率","小于 4K","4K–8K","8K–16K","16K 及以上","尚未读取"});s.resolution->setToolTip("按图像长边像素数分组；4K = 4096 像素");
-
-    s.favorites=new QCheckBox("仅收藏",this);s.favorites->setObjectName("favoriteFilter");filters->addWidget(s.favorites);filters->addStretch();
-    auto *sorting=new QHBoxLayout;layout->addLayout(sorting);auto *sortLabel=new QLabel("排序方式",this);sortLabel->setObjectName("sortRowLabel");sorting->addWidget(sortLabel);s.sort=new QComboBox(this);s.sort->setObjectName("sortCombo");s.sort->addItems({"名称","分辨率","文件大小","修改时间"});sorting->addWidget(s.sort);
+    s.favorites=new QCheckBox("仅收藏");s.favorites->setObjectName("favoriteFilter");filters->addWidget(s.favorites);
+    auto *sortLabel=new QLabel("排序方式");sortLabel->setObjectName("sortRowLabel");sorting->addWidget(sortLabel);s.sort=new QComboBox;s.sort->setObjectName("sortCombo");s.sort->addItems({"名称","分辨率","文件大小","修改时间"});sorting->addWidget(s.sort);
     auto *directions=new QButtonGroup(this);directions->setExclusive(true);
-    s.ascending=new QToolButton(this);s.ascending->setObjectName("sortAscendingButton");s.ascending->setText("↑");s.ascending->setToolTip("升序");s.ascending->setAccessibleName("升序");s.ascending->setCheckable(true);s.ascending->setChecked(true);s.ascending->setMinimumSize(34,32);directions->addButton(s.ascending);sorting->addWidget(s.ascending);
-    s.descending=new QToolButton(this);s.descending->setObjectName("sortDescendingButton");s.descending->setText("↓");s.descending->setToolTip("降序");s.descending->setAccessibleName("降序");s.descending->setCheckable(true);s.descending->setMinimumSize(34,32);directions->addButton(s.descending);sorting->addWidget(s.descending);
+    auto direction=[&](const char *name,QStringView iconName,const QString &tip){auto *b=new QToolButton;b->setObjectName(name);b->setIcon(ui::icon(iconName));b->setToolTip(tip);b->setAccessibleName(tip);b->setCheckable(true);directions->addButton(b);sorting->addWidget(b);return b;};
+    s.ascending=direction("sortAscendingButton",u"arrow-up","升序");s.ascending->setChecked(true);s.descending=direction("sortDescendingButton",u"arrow-down","降序");
     auto *fileMenu=new QMenu(this);fileMenu->setObjectName("fileContextMenu");
-    auto *favorite=fileMenu->addAction("收藏所选");favorite->setObjectName("favoriteAction");
+    auto *favorite=fileMenu->addAction(ui::icon(u"star"),"收藏所选");favorite->setObjectName("favoriteAction");
     auto *unfavorite=fileMenu->addAction("取消收藏");unfavorite->setObjectName("unfavoriteAction");
-    auto *retry=fileMenu->addAction("刷新所选");retry->setObjectName("refreshSelectedAction");fileMenu->addSeparator();
-    for(const auto &pair:{std::pair<QAction*,const char*>{favorite,"favoriteButton"},{unfavorite,"unfavoriteButton"},{retry,"retryButton"}}){auto *button=new QPushButton(pair.first->text(),this);button->setObjectName(pair.second);sorting->addWidget(button);connect(button,&QPushButton::clicked,pair.first,&QAction::trigger);}
-    auto *copyPaths=fileMenu->addAction("复制所选路径");copyPaths->setObjectName("copyPathsAction");
-    auto *reveal=fileMenu->addAction("打开所在文件夹");reveal->setObjectName("revealFileAction");fileMenu->addSeparator();
-    auto *trash=fileMenu->addAction("移入回收站…");trash->setObjectName("trashFilesAction");
-    auto *forget=fileMenu->addAction("从图库移除…");forget->setObjectName("removeMissingAction");
-    s.duplicates=new QPushButton("文件查重",this);s.duplicates->setObjectName("duplicatesButton");sorting->addWidget(s.duplicates);
+    auto *retry=fileMenu->addAction(ui::icon(u"refresh-cw"),"刷新所选");retry->setObjectName("refreshSelectedAction");fileMenu->addSeparator();
+    for(const auto &pair:{std::pair<QAction*,const char*>{favorite,"favoriteButton"},{unfavorite,"unfavoriteButton"},{retry,"retryButton"}}){auto *b=new QPushButton(pair.first->text());b->setObjectName(pair.second);sorting->addWidget(b);connect(b,&QPushButton::clicked,pair.first,&QAction::trigger);}
+    auto *copyPaths=fileMenu->addAction(ui::icon(u"copy"),"复制所选路径");copyPaths->setObjectName("copyPathsAction");
+    auto *reveal=fileMenu->addAction(ui::icon(u"folder-open"),"打开所在文件夹");reveal->setObjectName("revealFileAction");fileMenu->addSeparator();
+    auto *trash=fileMenu->addAction(ui::icon(u"trash-2"),"移入回收站…");trash->setObjectName("trashFilesAction");auto *forget=fileMenu->addAction("从图库移除…");forget->setObjectName("removeMissingAction");
     connect(s.duplicates,&QPushButton::clicked,this,[this,&s]{if(!s.fileBusy&&!s.scanner.busy())emit duplicatesRequested();});
-    sorting->addStretch();sorting->addWidget(new QLabel("缩略图大小",this));
-    auto *size=new QSlider(Qt::Horizontal,this);s.thumbnailSize=size;size->setObjectName("thumbnailSize");size->setRange(128,320);size->setMaximumWidth(180);sorting->addWidget(size);
-    s.missingBanner=new QPushButton(this);s.missingBanner->setObjectName("missingBanner");s.missingBanner->setCheckable(true);layout->addWidget(s.missingBanner);
-    auto *splitter=new QSplitter(this);layout->addWidget(splitter,1);auto *sidebar=new QWidget(splitter);auto *sideLayout=new QVBoxLayout(sidebar);sideLayout->setContentsMargins(0,0,12,0);
-    s.allButton=new QPushButton("全部素材",sidebar);s.allButton->setObjectName("allMaterialsButton");s.allButton->setCheckable(true);s.allButton->setChecked(true);sideLayout->addWidget(s.allButton);
-    s.recentButton=new QPushButton("最近预览",sidebar);s.recentButton->setObjectName("recentButton");s.recentButton->setCheckable(true);sideLayout->addWidget(s.recentButton);
-    sideLayout->addWidget(new QLabel("素材目录",sidebar));s.directoryTree=new QTreeWidget(sidebar);s.directoryTree->setObjectName("directoryTree");s.directoryTree->setHeaderHidden(true);s.directoryTree->setMinimumWidth(180);s.directoryTree->setIndentation(16);sideLayout->addWidget(s.directoryTree);s.view=new QListView(splitter);s.view->setObjectName("galleryView");s.view->setViewMode(QListView::IconMode);s.view->setResizeMode(QListView::Adjust);s.view->setMovement(QListView::Static);s.view->setDragEnabled(true);s.view->setDragDropMode(QAbstractItemView::DragOnly);s.view->setDefaultDropAction(Qt::CopyAction);s.view->setSelectionMode(QAbstractItemView::ExtendedSelection);s.view->setUniformItemSizes(true);s.view->setLayoutMode(QListView::Batched);s.view->setBatchSize(128);s.view->setSpacing(4);s.view->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);s.view->setItemDelegate(new TileDelegate(s.view));
-    s.filter.setSourceModel(&s.model);s.view->setModel(&s.filter);s.details=new QTextEdit(splitter);s.details->setObjectName("detailsPanel");s.details->setReadOnly(true);s.details->setMinimumWidth(230);splitter->setStretchFactor(1,4);splitter->setStretchFactor(2,1);splitter->setSizes({180,820,280});
-    s.count=new QLabel(this);s.tasks=new QLabel("就绪",this);statusBar()->addWidget(s.tasks,1);statusBar()->addPermanentWidget(s.count);s.cancel=new QPushButton("取消文件操作",this);s.cancel->setObjectName("cancelFileOperationButton");statusBar()->addPermanentWidget(s.cancel);s.cancel->hide();
+    s.missingBanner=new QPushButton;s.missingBanner->setObjectName("missingBanner");s.missingBanner->setCheckable(true);layout->addWidget(s.missingBanner);
+    s.count=new QLabel;s.count->setObjectName("selectionSummary");layout->addWidget(s.count);
+    s.pages=new QStackedWidget;layout->addWidget(s.pages,1);s.view=new QListView;s.view->setObjectName("galleryView");s.pages->addWidget(s.view);s.emptyState=new QLabel;s.emptyState->setObjectName("galleryEmptyState");s.emptyState->setAlignment(Qt::AlignCenter);s.emptyState->setWordWrap(true);s.pages->addWidget(s.emptyState);
+    s.view->setViewMode(QListView::IconMode);s.view->setResizeMode(QListView::Adjust);s.view->setMovement(QListView::Static);s.view->setDragEnabled(true);s.view->setDragDropMode(QAbstractItemView::DragOnly);s.view->setDefaultDropAction(Qt::CopyAction);s.view->setSelectionMode(QAbstractItemView::ExtendedSelection);s.view->setUniformItemSizes(true);s.view->setLayoutMode(QListView::Batched);s.view->setBatchSize(128);s.view->setSpacing(4);s.view->setMouseTracking(true);s.view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);s.view->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);s.view->setItemDelegate(new AssetDelegate(s.view));
+    s.filter.setSourceModel(&s.model);s.view->setModel(&s.filter);s.details=new AssetInspector;s.shell->inspector->addWidget(s.details);
+    connect(listMode,&QToolButton::clicked,this,[&s]{s.listMode=true;s.view->setViewMode(QListView::ListMode);s.updateViewSize();});connect(gridMode,&QToolButton::clicked,this,[&s]{s.listMode=false;s.view->setViewMode(QListView::IconMode);s.updateViewSize();});
+    s.tasks=new QLabel("就绪");statusBar()->addWidget(s.tasks,1);s.cancel=new QPushButton("取消文件操作");s.cancel->setObjectName("cancelFileOperationButton");statusBar()->addPermanentWidget(s.cancel);s.cancel->hide();
+    connect(&s.model,&QAbstractItemModel::dataChanged,this,[&s]{s.showDetails();});
     s.reload.setSingleShot(true);s.reload.setInterval(100);s.tick.setSingleShot(true);s.tick.setInterval(0);s.searchDelay.setSingleShot(true);s.searchDelay.setInterval(150);
     connect(&catalog,&Catalog::changed,this,[&s]{if(!s.reload.isActive())s.reload.start();});connect(&s.reload,&QTimer::timeout,this,[&s]{s.reloadCatalog();});
     connect(&catalog,&Catalog::failure,this,[this](const QString &error){QMessageBox::warning(this,"图库操作失败",error);});
@@ -316,7 +309,9 @@ GalleryWindow::GalleryWindow(Catalog &catalog,DecodeService &decoder,QWidget *pa
     connect(s.search,&QLineEdit::textChanged,this,[&s]{s.searchDelay.start();});connect(&s.searchDelay,&QTimer::timeout,this,[&s]{s.applyFilters();});
     for(auto *c:{s.format,s.resolution})connect(c,&QComboBox::currentIndexChanged,this,[&s]{s.applyFilters();});connect(s.favorites,&QCheckBox::toggled,this,[&s]{s.applyFilters();});
     auto sortingChanged=[&s]{s.filter.setSort(static_cast<GalleryFilter::Sort>(s.sort->currentIndex()),s.sortOrder);s.tick.start();};connect(s.sort,&QComboBox::currentIndexChanged,this,sortingChanged);connect(s.ascending,&QToolButton::clicked,this,[&s,sortingChanged]{s.sortOrder=Qt::AscendingOrder;sortingChanged();});connect(s.descending,&QToolButton::clicked,this,[&s,sortingChanged]{s.sortOrder=Qt::DescendingOrder;sortingChanged();});sortingChanged();
-    connect(size,&QSlider::valueChanged,this,[&s](int value){s.view->setGridSize(QSize(value,value*2/3+90));s.view->setIconSize(QSize(value-14,value*2/3));QSettings().setValue("gallery/thumbnailSize",value);s.tick.start();});size->setValue(QSettings().value("gallery/thumbnailSize",208).toInt());s.view->setGridSize(QSize(size->value(),size->value()*2/3+90));s.view->setIconSize(QSize(size->value()-14,size->value()*2/3));
+    connect(size,&QSlider::valueChanged,this,[&s](int value){s.updateViewSize();QSettings().setValue("gallery/thumbnailSize",value);});size->setValue(QSettings().value("gallery/thumbnailSize",256).toInt());s.updateViewSize();
+    connect(s.favoritesNav,&QPushButton::clicked,this,[&s](bool checked){if(checked){s.allButton->click();s.favorites->setChecked(true);}else s.favorites->setChecked(false);});
+
     connect(s.directoryTree,&QTreeWidget::currentItemChanged,this,[&s](QTreeWidgetItem *item){if(!item)return;s.missingOnly=false;s.selectedRoot=item->data(0,Qt::UserRole).toString();s.allButton->setChecked(false);s.recentButton->setChecked(false);s.applyFilters();});
     connect(s.recentButton,&QPushButton::toggled,this,[&s](bool active){if(active){s.missingOnly=false;s.selectedRoot.clear();QSignalBlocker block(s.directoryTree);s.directoryTree->clearSelection();s.directoryTree->setCurrentItem(nullptr);s.allButton->setChecked(false);}else if(s.selectedRoot.isEmpty()&&!s.missingOnly)s.allButton->setChecked(true);s.applyFilters();s.sort->setEnabled(!active);s.ascending->setEnabled(!active);s.descending->setEnabled(!active);});
     connect(s.allButton,&QPushButton::clicked,this,[&s]{s.missingOnly=false;s.allButton->setChecked(true);s.recentButton->setChecked(false);s.selectedRoot.clear();{QSignalBlocker block(s.directoryTree);s.directoryTree->clearSelection();s.directoryTree->setCurrentItem(nullptr);}s.search->clear();s.format->setCurrentIndex(0);s.resolution->setCurrentIndex(0);s.favorites->setChecked(false);s.applyFilters();});
@@ -381,6 +376,10 @@ GalleryWindow::GalleryWindow(Catalog &catalog,DecodeService &decoder,QWidget *pa
         if(!s.view->selectionModel()->isSelected(clicked))s.view->selectionModel()->setCurrentIndex(clicked,QItemSelectionModel::ClearAndSelect);
         if(!s.selected().isEmpty())fileMenu->exec(s.view->viewport()->mapToGlobal(point));
     });
+    connect(s.details,&AssetInspector::requestOpen,this,[&s]{const auto rows=s.view->selectionModel()->selectedIndexes();if(!rows.isEmpty())emit s.view->doubleClicked(rows.front());});
+    connect(s.details,&AssetInspector::requestFavorite,this,[&s,favorite,unfavorite]{auto rows=s.selected();if(!rows.isEmpty())(rows.front().favorite?unfavorite:favorite)->trigger();});
+    connect(s.details,&AssetInspector::requestCopy,copyPaths,&QAction::trigger);
+    connect(s.details,&AssetInspector::requestMenu,this,[fileMenu]{fileMenu->exec(QCursor::pos());});
     connect(s.refresh,&QPushButton::clicked,this,[&s]{s.scan();});connect(s.cancel,&QPushButton::clicked,this,[&s]{if(s.trashCancel){s.trashCancel->store(true);s.cancel->setEnabled(false);s.tasks->setText("正在完成当前项目；其余操作将取消…");}});
     connect(s.add,&QPushButton::clicked,this,[this,&s]{QScopedValueRollback guard(s.editing,true);const auto p=QFileDialog::getExistingDirectory(this,"添加素材文件夹");if(p.isEmpty())return;auto excluded=s.catalog.exclusions();if(excluded.removeAll(normalizedPath(p)))s.catalog.setExclusions(excluded);s.catalog.addRoot(p);QTimer::singleShot(0,this,[&s]{s.scan();});});
     auto removeDirectory=[this,&s](const QString &p){
@@ -412,7 +411,7 @@ GalleryWindow::GalleryWindow(Catalog &catalog,DecodeService &decoder,QWidget *pa
 
     auto *diagnostics=new QPushButton("导出诊断…",this);diagnostics->setObjectName("diagnosticsButton");diagnostics->setToolTip("导出版本和错误日志，可能包含本地路径；分享前请检查内容。");statusBar()->addPermanentWidget(diagnostics);connect(diagnostics,&QPushButton::clicked,this,&GalleryWindow::diagnosticsRequested);
     auto *cacheSettings=new QPushButton("缓存设置…",this);cacheSettings->setObjectName("cacheSettingsButton");
-    statusBar()->addPermanentWidget(cacheSettings);
+    heading->addWidget(cacheSettings);cacheSettings->setText("");cacheSettings->setIcon(ui::icon(u"settings"));cacheSettings->setToolTip("缓存设置");cacheSettings->setAccessibleName("缓存设置");
     connect(cacheSettings,&QPushButton::clicked,this,[this]{CacheSettingsDialog dialog(*this);dialog.exec();});
     restoreGeometry(QSettings().value("gallery/geometry").toByteArray());
     s.reloadCatalog();
@@ -431,7 +430,7 @@ void GalleryWindow::closeEvent(QCloseEvent *event) {if(s_->fileBusy){emit fileOp
 void GalleryWindow::setReadingPaused(bool paused) {
     auto &s=*s_;s.readingPaused=paused;
     {QSignalBlocker block(s.pause);s.pause->setChecked(paused);}
-    s.pause->setText(paused?"继续读取":"暂停读取");
+    s.pause->setText(paused?"继续读取":"暂停读取");s.pause->setIcon(ui::icon(paused?u"play":u"pause"));
     if(paused)s.cancelReads();else s.tick.start();
     s.updateProgress();
 }
@@ -450,6 +449,13 @@ void GalleryWindow::setCacheDirectory(const QString &directory) {
 }
 GalleryWindow::~GalleryWindow() {QSettings().setValue("gallery/geometry",saveGeometry());for(auto &slot:s_->workers)slot.service->cancelAll();}
 bool GalleryWindow::eventFilter(QObject *watched,QEvent *event) {
+    if(s_&&watched==s_->view->viewport()&&!s_->listMode&&event->type()==QEvent::MouseButtonPress){
+        auto *mouse=static_cast<QMouseEvent*>(event);const auto index=s_->view->indexAt(mouse->position().toPoint());
+        if(mouse->button()==Qt::LeftButton&&index.isValid()){
+            const auto rect=s_->view->visualRect(index);const QRect hit(rect.left()+13,rect.top()+13,20,20);
+            if(hit.contains(mouse->position().toPoint())){s_->view->selectionModel()->setCurrentIndex(index,QItemSelectionModel::NoUpdate);s_->view->selectionModel()->select(index,QItemSelectionModel::Toggle);return true;}
+        }
+    }
     if(s_&&watched==s_->view->viewport()&&event->type()==QEvent::Wheel){
         auto *wheel=static_cast<QWheelEvent*>(event);
         if(wheel->modifiers()&Qt::ControlModifier){
@@ -460,5 +466,5 @@ bool GalleryWindow::eventFilter(QObject *watched,QEvent *event) {
         }
         s_->wheelRemainder=0;
     }
-    if(s_&&watched==s_->view->viewport()&&(event->type()==QEvent::Resize||event->type()==QEvent::Show))s_->tick.start();return QMainWindow::eventFilter(watched,event);}
+    if(s_&&watched==s_->view->viewport()&&(event->type()==QEvent::Resize||event->type()==QEvent::Show)){s_->updateViewSize();s_->tick.start();}return QMainWindow::eventFilter(watched,event);}
 }

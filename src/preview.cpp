@@ -1,6 +1,8 @@
 #include "preview.h"
 #include "decode.h"
 #include "gpu_view.h"
+#include "ui_icons.h"
+#include <QFrame>
 #include <QStackedWidget>
 #include <QApplication>
 #include <QOpenGLContext>
@@ -100,12 +102,15 @@ struct PreviewDialog::State {
     Cancel renderCancel;
     Qt::WindowStates previousWindowState;
     State(PreviewDialog *q,Entries values,const QString &cache):owner(q),entries(std::move(values)),decoder(cache,q) {
-        q->setWindowModality(Qt::WindowModal);q->setWindowTitle("HDR Shelf · 图像预览");q->resize(1100,780);
-        auto *layout=new QVBoxLayout(q);auto *nav=new QHBoxLayout;layout->addLayout(nav);
+        q->setWindowModality(Qt::WindowModal);q->setWindowTitle("HDR Shelf · 图像预览");q->resize(1180,820);q->setMinimumSize(720,520);
+        auto *layout=new QVBoxLayout(q);layout->setContentsMargins(16,16,16,12);layout->setSpacing(10);
+        auto *nav=new QHBoxLayout;nav->setSpacing(8);layout->addLayout(nav);
         auto button=[&](const QString &text,const char *name){auto *b=new QPushButton(text,q);b->setObjectName(name);nav->addWidget(b);return b;};
         mode=new QComboBox(q);mode->setObjectName("previewMode");mode->addItems({"二维图像","360° 环视"});nav->addWidget(mode);
-        auto *fit=button("适应窗口","previewFit");fitButton=fit;auto *one=button("100%","previewActualSize");oneButton=one;auto *full=button("全屏 F11","previewFullscreen");nav->addStretch();zoom=new QLabel(q);zoom->setObjectName("previewZoom");zoom->setWordWrap(true);nav->addWidget(zoom);
-        view=new ImageView(q);auto *scene=new QGraphicsScene(view);view->setScene(scene);item=new ImageItem;scene->addItem(item);stack=new QStackedWidget(q);stack->addWidget(view);layout->addWidget(stack,1);
+        auto *fit=button("适应窗口","previewFit");fitButton=fit;auto *one=button("100%","previewActualSize");oneButton=one;auto *full=button("全屏 F11","previewFullscreen");nav->addStretch();zoom=new QLabel(q);zoom->setObjectName("previewZoom");zoom->setWordWrap(true);zoom->setAlignment(Qt::AlignRight|Qt::AlignVCenter);zoom->setProperty("role","secondary");nav->addWidget(zoom);
+        fit->setIcon(ui::icon(u"scan"));full->setIcon(ui::icon(u"maximize"));
+        fit->setToolTip("二维图像适应窗口；环视模式重置视角");one->setToolTip("按屏幕物理像素显示原图");
+        view=new ImageView(q);view->setFrameShape(QFrame::NoFrame);auto *scene=new QGraphicsScene(view);view->setScene(scene);item=new ImageItem;scene->addItem(item);stack=new QStackedWidget(q);stack->addWidget(view);layout->addWidget(stack,1);
         // Offscreen CI and machines without a usable GL context use the complete CPU image.
         if(QApplication::platformName()!="offscreen"&&QApplication::platformName()!="minimal") {
             QOpenGLContext probe;probe.setFormat(QSurfaceFormat::defaultFormat());
@@ -119,14 +124,16 @@ struct PreviewDialog::State {
             QObject::connect(gpu,&GpuImageView::presented,q,[this]{if(original){showStatus();emit owner->imageDisplayed(index);}});
             QTimer::singleShot(1500,q,[this]{if(gpuActive&&!gpu->isValid())fallback("GPU 显示上下文不可用");});
         }
-        auto *controls=new QHBoxLayout;layout->addLayout(controls);controls->addWidget(new QLabel("曝光 EV",q));
+        auto *adjustments=new QFrame(q);adjustments->setObjectName("previewAdjustments");adjustments->setProperty("role","panel");
+        auto *controls=new QHBoxLayout(adjustments);controls->setContentsMargins(12,10,12,10);controls->setSpacing(10);
+        layout->addWidget(adjustments);controls->addWidget(new QLabel("曝光 EV",q));
         slider=new QSlider(Qt::Horizontal,q);slider->setObjectName("previewExposureSlider");slider->setRange(-1000,1000);controls->addWidget(slider,1);
         ev=new QDoubleSpinBox(q);ev->setObjectName("previewExposure");ev->setRange(-10,10);ev->setDecimals(2);ev->setSingleStep(.1);controls->addWidget(ev);
-        automatic=new QPushButton("自动曝光",q);automatic->setObjectName("previewAutoExposure");automatic->setCheckable(true);
+        automatic=new QPushButton("自动曝光",q);automatic->setObjectName("previewAutoExposure");automatic->setCheckable(true);automatic->setIcon(ui::icon(u"sun"));
         automatic->setToolTip("开启时自动计算曝光；关闭恢复手动值。手动调整曝光会退出自动模式。");controls->addWidget(automatic);
         mapping=new QComboBox(q);mapping->setObjectName("previewToneMapping");mapping->addItems({"Reinhard","线性截断"});controls->addWidget(mapping);
-        color=new QLabel(q);color->setObjectName("previewColorInfo");color->setWordWrap(true);layout->addWidget(color);
-        status=new QLabel(q);status->setObjectName("previewStatus");status->setWordWrap(true);layout->addWidget(status);
+        color=new QLabel(q);color->setObjectName("previewColorInfo");color->setWordWrap(true);color->setProperty("role","secondary");layout->addWidget(color);
+        status=new QLabel(q);status->setObjectName("previewStatus");status->setWordWrap(true);status->setProperty("role","secondary");layout->addWidget(status);
         QObject::connect(fit,&QPushButton::clicked,q,&PreviewDialog::fitImage);QObject::connect(one,&QPushButton::clicked,q,&PreviewDialog::actualSize);
         auto toggle=[this]{if(owner->isFullScreen())owner->setWindowState(previousWindowState);else{previousWindowState=owner->windowState();owner->showFullScreen();}};
         QObject::connect(full,&QPushButton::clicked,q,toggle);auto *shortcut=new QShortcut(QKeySequence(Qt::Key_F11),q);QObject::connect(shortcut,&QShortcut::activated,q,toggle);

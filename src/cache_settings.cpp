@@ -1,6 +1,8 @@
 #include "cache_settings.h"
 #include "cache_store.h"
 #include "gallery.h"
+#include "ui_icons.h"
+#include <QFrame>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -15,15 +17,21 @@
 #include <QtConcurrent>
 namespace hdr {
 CacheSettingsDialog::CacheSettingsDialog(GalleryWindow &gallery):QDialog(&gallery),gallery_(gallery) {
-    setWindowTitle("缓存设置");setObjectName("cacheSettingsDialog");resize(700,300);
-    auto *layout=new QVBoxLayout(this);
-    current_=new QLabel(this);current_->setWordWrap(true);current_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    current_->setText("当前缓存目录：\n"+QFileInfo(gallery_.cacheDirectory()).absolutePath());layout->addWidget(current_);
-    auto *hint=new QLabel("选择缓存存放位置。程序会建立 HDRShelf-cache-v1 专用子目录，保存缩略图和原图解码临时数据。\n切换位置后按需重新生成缩略图，旧位置的缓存保留。图库索引、收藏和最近预览仍保留在应用数据目录。",this);hint->setWordWrap(true);layout->addWidget(hint);
-    auto *row=new QHBoxLayout;parent_=new QLineEdit(QFileInfo(QFileInfo(gallery_.cacheDirectory()).absolutePath()).absolutePath(),this);parent_->setObjectName("cacheParentEdit");row->addWidget(parent_,1);
-    browse_=new QPushButton("选择位置…",this);row->addWidget(browse_);layout->addLayout(row);
-    auto *buttons=new QHBoxLayout;apply_=new QPushButton("应用位置",this);apply_->setObjectName("applyCacheButton");clear_=new QPushButton("清空当前缓存",this);clear_->setObjectName("clearCacheButton");close_=new QPushButton("关闭",this);buttons->addWidget(apply_);buttons->addWidget(clear_);buttons->addStretch();buttons->addWidget(close_);layout->addLayout(buttons);
-    status_=new QLabel("清空缓存会暂停读取；完成后保留暂停状态，点击图库“继续读取”再生成。不会删除源素材。",this);status_->setWordWrap(true);layout->addWidget(status_);
+    setWindowTitle("缓存设置");setObjectName("cacheSettingsDialog");resize(700,380);
+    auto *layout=new QVBoxLayout(this);layout->setContentsMargins(20,20,20,16);layout->setSpacing(12);
+    auto *title=new QLabel("缓存与存储",this);title->setProperty("role","heading");layout->addWidget(title);
+    auto *location=new QFrame(this);location->setProperty("role","panel");
+    auto *locationLayout=new QVBoxLayout(location);locationLayout->setContentsMargins(12,12,12,12);locationLayout->setSpacing(10);
+    current_=new QLabel(this);current_->setWordWrap(true);current_->setTextInteractionFlags(Qt::TextSelectableByMouse);current_->setTextFormat(Qt::PlainText);
+    current_->setText("当前缓存目录：\n"+QFileInfo(gallery_.cacheDirectory()).absolutePath());locationLayout->addWidget(current_);
+    auto *row=new QHBoxLayout;row->setSpacing(8);parent_=new QLineEdit(QFileInfo(QFileInfo(gallery_.cacheDirectory()).absolutePath()).absolutePath(),this);parent_->setObjectName("cacheParentEdit");parent_->setAccessibleName("缓存存放位置");row->addWidget(parent_,1);
+    browse_=new QPushButton("选择位置…",this);browse_->setIcon(ui::icon(u"folder-open"));row->addWidget(browse_);locationLayout->addLayout(row);layout->addWidget(location);
+    auto *hint=new QLabel("程序会在所选位置建立 HDRShelf-cache-v1 专用子目录，保存缩略图和原图解码临时数据。\n切换后按需重新生成缩略图，旧缓存保留。图库索引、收藏和最近预览仍保存在应用数据目录。",this);hint->setWordWrap(true);hint->setProperty("role","secondary");layout->addWidget(hint);
+    status_=new QLabel("清空缓存会暂停读取；完成后保留暂停状态，点击图库“继续读取”再生成。不会删除源素材。",this);status_->setWordWrap(true);layout->addWidget(status_);layout->addStretch();
+    auto *buttons=new QHBoxLayout;buttons->setSpacing(8);
+    clear_=new QPushButton("清空当前缓存",this);clear_->setObjectName("clearCacheButton");clear_->setIcon(ui::icon(u"trash-2"));buttons->addWidget(clear_);buttons->addStretch();
+    close_=new QPushButton("关闭",this);buttons->addWidget(close_);
+    apply_=new QPushButton("应用位置",this);apply_->setObjectName("applyCacheButton");apply_->setProperty("role","primary");apply_->setIcon(ui::icon(u"check"));buttons->addWidget(apply_);layout->addLayout(buttons);
     connect(browse_,&QPushButton::clicked,this,[this]{const auto path=QFileDialog::getExistingDirectory(this,"选择缓存存放位置",parent_->text());if(!path.isEmpty())parent_->setText(path);});
     connect(apply_,&QPushButton::clicked,this,[this]{if(parent_->text().trimmed().isEmpty()){status_->setText("请选择缓存存放位置。");return;}run(QDir(parent_->text().trimmed()).absoluteFilePath("HDRShelf-cache-v1"),false);});
     connect(clear_,&QPushButton::clicked,this,[this]{run(QFileInfo(gallery_.cacheDirectory()).absolutePath(),true);});
