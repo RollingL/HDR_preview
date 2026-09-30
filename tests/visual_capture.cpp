@@ -68,10 +68,16 @@ public:
     void capture(const QString &name) {
         if(finishing)return;
         QJsonObject f{{"name",name},{"platform",QApplication::platformName()},{"devicePixelRatio",window.devicePixelRatioF()},{"clientRect",rectangle(window.rect())},{"frameGeometry",rectangle(window.frameGeometry())},{"elapsedMs",elapsed.elapsed()},{"paused",window.readingPaused()},{"readsIdle",window.readsIdle()},{"catalogChanges",changes},{"decoderStarted",starts},{"decoderReady",deliveries},{"buttons",inventory()}};
+        // Controls inside a deliberately scrolled inspector can leave the viewport.
+        // Every ordinary capture must keep all permanent actions on the window.
+        if(name!="long-name-path-inspector-bottom")for(const auto &value:f.value("buttons").toArray()){
+            const auto item=value.toObject();if(!item.value("found").toBool()||(!item.value("conditional").toBool()&&(!item.value("visible").toBool()||!item.value("containedInWindow").toBool())))errors<<name+": action outside window or missing: "+item.value("name").toString();
+        }
+        if(view&&view->horizontalScrollBar()->isVisible())errors<<name+": gallery has horizontal scrolling";
         const auto pixmap=window.grab();f.insert("imagePixels",QJsonObject{{"width",pixmap.width()},{"height",pixmap.height()}});const bool saved=pixmap.save(QDir(output).filePath(name+".png"));f.insert("saved",saved);if(!saved)errors<<"Could not save "+name;
         if(view){f.insert("viewMode",view->viewMode()==QListView::IconMode?"grid":"list");f.insert("visibleModelRows",view->model()->rowCount());f.insert("selected",view->selectionModel()->selectedIndexes().size());f.insert("horizontalScrollbarVisible",view->horizontalScrollBar()->isVisible());f.insert("verticalScroll",view->verticalScrollBar()->value());f.insert("verticalScrollMaximum",view->verticalScrollBar()->maximum());f.insert("viewClientRect",rectangle(QRect(view->mapTo(&window,QPoint()),view->size())));f.insert("gridWidth",view->gridSize().width());}
         QJsonObject regions;
-        for(const auto *name:{"topBar","searchEdit","sidebar","workspace","inspector","assetInspector","inspectorBody","primaryToolbar","filterToolbar","summaryRow","batchToolbar","detailsPanel","inspectorPath"})if(auto *widget=window.findChild<QWidget*>(name))regions.insert(name,QJsonObject{{"clientRect",rectangle(QRect(widget->mapTo(&window,QPoint()),widget->size()))},{"visible",widget->isVisible()}});
+        for(const auto *regionName:{"topBar","searchEdit","sidebar","workspace","inspector","assetInspector","inspectorBody","primaryToolbar","filterToolbar","summaryRow","batchToolbar","detailsPanel","inspectorPath"})if(auto *widget=window.findChild<QWidget*>(regionName))regions.insert(regionName,QJsonObject{{"clientRect",rectangle(QRect(widget->mapTo(&window,QPoint()),widget->size()))},{"visible",widget->isVisible()}});
         if(auto *open=button("inspectorOpenButton")){auto *preview=open->parentWidget();regions.insert("inspectorPreview",QJsonObject{{"clientRect",rectangle(QRect(preview->mapTo(&window,QPoint()),preview->size()))},{"visible",preview->isVisible()}});}
         if(auto *inspector=window.findChild<QWidget*>("assetInspector"))if(auto *scroll=inspector->findChild<QScrollArea*>()){regions.insert("inspectorScroll",QJsonObject{{"value",scroll->verticalScrollBar()->value()},{"maximum",scroll->verticalScrollBar()->maximum()},{"viewportClientRect",rectangle(QRect(scroll->viewport()->mapTo(&window,QPoint()),scroll->viewport()->size()))}});}
         f.insert("regions",regions);

@@ -100,10 +100,14 @@ private slots:
         QTRY_VERIFY(path->isVisible());QCOMPARE(path->text(),entryDisplayPath(entry));QCOMPARE(path->toolTip(),entryDisplayPath(entry));QVERIFY(!path->wordWrap());
         QVERIFY(path->fontMetrics().horizontalAdvance(path->text())>path->width());
         const QString elided=path->fontMetrics().elidedText(path->text(),Qt::ElideMiddle,path->width());QVERIFY(elided!=path->text());QVERIFY(path->fontMetrics().horizontalAdvance(elided)<=path->width());
-        QApplication::clipboard()->setText("sentinel");copy->click();QCOMPARE(QApplication::clipboard()->text(),entryDisplayPath(entry));
+        QApplication::clipboard()->setText("sentinel");copy->click();QCOMPARE(QApplication::clipboard()->text(),QDir::toNativeSeparators(entryDisplayPath(entry)));
         auto bounds=[&](QWidget *widget){return QRect(widget->mapTo(&window,QPoint()),widget->size());};
         auto *addButton=window.findChild<QPushButton*>("addFolderButton");auto *format=window.findChild<QComboBox*>("formatFilter");auto *sort=window.findChild<QComboBox*>("sortCombo");auto *summary=window.findChild<QLabel*>("selectionSummary");QVERIFY(addButton&&format&&sort&&summary);
         QTest::qWait(120);
+        for(auto *chip:window.findChildren<QLabel*>())if(chip->objectName()=="formatChip"||chip->objectName()=="metadataChip"){
+            QVERIFY(chip->isVisible());QVERIFY(!chip->text().isEmpty());
+            QVERIFY2(chip->width()>=chip->fontMetrics().horizontalAdvance(chip->text())+2*chip->margin(),qPrintable(chip->objectName()+" must retain its natural text width"));
+        }
         QVERIFY(bounds(addButton).bottom()<bounds(format).top());
         QVERIFY(qAbs(bounds(format).center().y()-bounds(sort).center().y())<=4);
         QVERIFY(bounds(format).bottom()<bounds(summary).top());
