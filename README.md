@@ -2,7 +2,7 @@
 
 面向 Windows 11 x64 的离线 HDRI 预览与管理工具。C++20、Qt 6 Widgets、OpenImageIO、SQLite；Mac 用于开发与验证。
 
-> Phase 1–3 已通过用户 Windows 11 实机验收。Phase 4.2 与 Phase 5 本轮实机验收已通过；Phase 5.1 功能已于 2026-09-30 全部实机验收通过。0.5.2按参考图完成界面重构，Windows新包验证中，见 [界面验收](docs/UI_REFACTOR_ACCEPTANCE.md)。自动化与实机状态分别记录于 [项目状态](docs/PROJECT_STATUS.md)。
+> Phase 1–3 已通过用户 Windows 11 实机验收。Phase 4.2 与 Phase 5 本轮实机验收已通过；Phase 5.1 功能已于 2026-09-30 全部实机验收通过。0.5.2按参考图完成界面重构，Mac/Windows自动化与便携包验证通过，新界面实机待验收，见 [界面验收](docs/UI_REFACTOR_ACCEPTANCE.md)。自动化与实机状态分别记录于 [项目状态](docs/PROJECT_STATUS.md)。
 
 ## 文档导航
 
@@ -32,11 +32,11 @@
 
 私有仓库：[RollingL/HDR_preview](https://github.com/RollingL/HDR_preview)。
 
-[下载 Phase 5.1 Windows 测试包（0.5.1）](https://github.com/RollingL/HDR_preview/actions/runs/36546842656)：登录后在 Artifacts 下载 `HDRShelf-windows-x64`，解开产物及内部 ZIP，先退出旧版，再运行 `HDRShelf.exe`。本轮步骤见 [Phase 5.1 验收](docs/PHASE_5_1_ACCEPTANCE.md)。Mac/Windows CTest 各 17/17 通过；用户已确认本阶段功能全部实机验收通过。
+[下载界面重构Windows测试包（0.5.2）](https://github.com/RollingL/HDR_preview/actions/runs/36665033202)：登录后在Artifacts下载 `HDRShelf-windows-x64`，解开产物及内部ZIP，先退出旧版再运行 `HDRShelf.exe`。本轮步骤见 [新界面验收](docs/UI_REFACTOR_ACCEPTANCE.md)，改动见 [交付说明](docs/UI_REFACTOR_REPORT.md)。Mac/Windows CTest各17/17通过；新界面实机待验收，0.5.1仍为已确认功能基线。
 
 实机验收必须涵盖资源管理器复制拖放、回收站、长路径、高 DPI、干净系统运行。未完成这些测试之前不宣称可发布。
 
-新版检查步骤见 [Phase 5.1](docs/PHASE_5_1_ACCEPTANCE.md)，[索引与缓存恢复](docs/RECOVERY.md)。
+新版检查步骤见 [界面重构](docs/UI_REFACTOR_ACCEPTANCE.md)，[索引与缓存恢复](docs/RECOVERY.md)。
 
 ## 当前功能
 
