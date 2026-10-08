@@ -1,4 +1,5 @@
 #include "theme.h"
+#include "combo_popup.h"
 #include "ui_tokens.h"
 #include "ui_icons.h"
 #include <QApplication>
@@ -13,6 +14,7 @@
 #include <QStyledItemDelegate>
 #include <QAbstractItemView>
 #include <QEvent>
+#include <QSettings>
 namespace hdr {
 void configureGraphics() {
     QSurfaceFormat format;
@@ -36,6 +38,7 @@ void styleCombo(QComboBox *combo){
     // the platform's menu delegate/checkmark rendering. Selection stays Qt's.
     combo->setItemDelegate(new ComboItemDelegate(combo));
     combo->view()->setMouseTracking(true);
+    setupComboPopup(combo);
 }
 class ComboStyleFilter final : public QObject {
 public:
@@ -49,22 +52,22 @@ void refreshTheme(QApplication &app, Qt::ColorScheme scheme) {
     // Unknown follows the established dark default until the OS reports a scheme.
     const bool dark=scheme!=Qt::ColorScheme::Light;
     ui::DarkTheme=dark;
-    ui::Background=dark?"#222e3f":"#f1f4f8";
-    ui::PanelBackground=dark?"#1b222d":"#e7ecf2";
-    ui::RaisedBackground=dark?"#2a3647":"#ffffff";
-    ui::InputBackground=dark?"#101c24":"#ffffff";
-    ui::BorderColor=dark?"#344256":"#cbd3df";
-    ui::TextPrimary=dark?"#e3e8ee":"#263344";
-    ui::TextSecondary=dark?"#b7c1cf":"#45566c";
-    ui::TextMuted=dark?"#a0adbf":"#5c6d83";
+    ui::Background=dark?"#252525":"#f1f4f8";
+    ui::PanelBackground=dark?"#1e1e1e":"#e7ecf2";
+    ui::RaisedBackground=dark?"#303030":"#ffffff";
+    ui::InputBackground=dark?"#191919":"#ffffff";
+    ui::BorderColor=dark?"#404040":"#cbd3df";
+    ui::TextPrimary=dark?"#e8e8e8":"#263344";
+    ui::TextSecondary=dark?"#c0c0c0":"#45566c";
+    ui::TextMuted=dark?"#aaaaaa":"#5c6d83";
     ui::AccentColor=dark?"#2276d7":"#176dcc";
-    ui::SelectionBackground=dark?"#47566a":"#53647b";
-    ui::SelectionHoverBackground=dark?"#53647b":"#465870";
-    ui::HoverBackground=dark?"#344358":"#e0e7f0";
+    ui::SelectionBackground=dark?"#4b4b4b":"#53647b";
+    ui::SelectionHoverBackground=dark?"#575757":"#465870";
+    ui::HoverBackground=dark?"#383838":"#e0e7f0";
     ui::FavoriteColor=dark?"#f2c66b":"#946000";
-    ui::CardBackground=dark?"#293547":"#ffffff";
-    ui::CardBorderColor=dark?"#354357":"#d2dae5";
-    ui::CardHoverBackground=dark?"#334257":"#e9f0f9";
+    ui::CardBackground=dark?"#2d2d2d":"#ffffff";
+    ui::CardBorderColor=dark?"#404040":"#d2dae5";
+    ui::CardHoverBackground=dark?"#373737":"#e9f0f9";
     ui::SelectedBorder=dark?"#70b4ff":"#176dcc";
     QPalette palette;
     palette.setColor(QPalette::Window,QColor(ui::Background));palette.setColor(QPalette::WindowText,QColor(ui::TextPrimary));
@@ -204,27 +207,27 @@ QProgressBar::chunk { background:@accent; border-radius:2px; }
 )");
     // Resolve longer state names before their shared prefixes.
     sheet.replace("@accentDisabledBorder",dark?"#3c526d":"#b5c4d6");
-    sheet.replace("@disabledBackground",dark?"#263141":"#e5eaf1");
+    sheet.replace("@disabledBackground",dark?"#292929":"#e5eaf1");
     sheet.replace("@accentDisabledText",dark?"#95aac4":"#607a96");
     sheet.replace("@sliderHandleHover",dark?"#d3e6fc":"#176dcc");
     sheet.replace("@pausedBackground",dark?"#493f2d":"#fff0cb");
     sheet.replace("@errorBackground",dark?"#49333b":"#fff0f0");
-    sheet.replace("@indicatorBorder",dark?"#9caec5":"#71859e");
-    sheet.replace("@selectedBorder",dark?"#65778f":"#53647b");
-    sheet.replace("@disabledBorder",dark?"#344054":"#cbd3df");
+    sheet.replace("@indicatorBorder",dark?"#aaaaaa":"#71859e");
+    sheet.replace("@selectedBorder",dark?"#717171":"#53647b");
+    sheet.replace("@disabledBorder",dark?"#3c3c3c":"#cbd3df");
     sheet.replace("@accentDisabled",dark?"#2b4668":"#d3dfed");
-    sheet.replace("@pausedDisabled",dark?"#263141":"#e5eaf1");
+    sheet.replace("@pausedDisabled",dark?"#292929":"#e5eaf1");
     sheet.replace("@selectedHover",ui::SelectionHoverBackground);
-    sheet.replace("@disabledText",dark?"#8290a3":"#748195");
+    sheet.replace("@disabledText",dark?"#929292":"#748195");
     sheet.replace("@accentBorder",dark?"#509cff":"#176dcc");
     sheet.replace("@dangerBorder",dark?"#85606a":"#c3848b");
     sheet.replace("@sliderHandle",dark?"#a1c9f4":"#347ed4");
-    sheet.replace("@scrollHandle",dark?"#64768e":"#8799b0");
+    sheet.replace("@scrollHandle",dark?"#666666":"#8799b0");
     sheet.replace("@pausedBorder",dark?"#a38a54":"#b88420");
     sheet.replace("@errorBorder",dark?"#94636c":"#c18086");
-    sheet.replace("@hoverBorder",dark?"#62738a":"#8699b1");
+    sheet.replace("@hoverBorder",dark?"#707070":"#8699b1");
     sheet.replace("@accentHover",dark?"#176dcc":"#2276d7");
-    sheet.replace("@scrollHover",dark?"#96abc5":"#5e7999");
+    sheet.replace("@scrollHover",dark?"#969696":"#5e7999");
     sheet.replace("@pausedHover",dark?"#5a4a30":"#ffe4a3");
     sheet.replace("@background",ui::Background);
     sheet.replace("@dangerText",dark?"#ffc0c5":"#922f38");
@@ -233,7 +236,7 @@ QProgressBar::chunk { background:@accent; border-radius:2px; }
     sheet.replace("@secondary",ui::TextSecondary);
     sheet.replace("@errorText",dark?"#ffd2d5":"#822c32");
     sheet.replace("@selected",ui::SelectionBackground);
-    sheet.replace("@pressed",dark?"#3c4c62":"#ccd9e9");
+    sheet.replace("@pressed",dark?"#454545":"#ccd9e9");
     sheet.replace("@raised",ui::RaisedBackground);
     sheet.replace("@border",ui::BorderColor);
     sheet.replace("@accent",ui::AccentColor);
@@ -241,12 +244,23 @@ QProgressBar::chunk { background:@accent; border-radius:2px; }
     sheet.replace("@input",ui::InputBackground);
     sheet.replace("@muted",ui::TextMuted);
     sheet.replace("@hover",ui::HoverBackground);
-    sheet.replace("@track",dark?"#45556c":"#bbc8d9");
+    sheet.replace("@track",dark?"#494949":"#bbc8d9");
     sheet.replace("@text",ui::TextPrimary);
     if(!dark)sheet.replace("chevron-down-light.svg","chevron-down-dark.svg");
     app.setStyleSheet(sheet);
     for(auto *widget:app.allWidgets()){if(auto *combo=qobject_cast<QComboBox*>(widget))styleCombo(combo);widget->update();}
 }
+}
+ThemeMode themeMode() {
+    const auto value=QSettings().value("appearance/theme", "dark").toString();
+    if(value=="light")return ThemeMode::Light;
+    if(value=="system")return ThemeMode::System;
+    return ThemeMode::Dark;
+}
+void setThemeMode(ThemeMode mode) {
+    QSettings settings;settings.setValue("appearance/theme",mode==ThemeMode::Light?"light":mode==ThemeMode::System?"system":"dark");settings.sync();
+    if(auto *app=qobject_cast<QApplication*>(QCoreApplication::instance()))
+        refreshTheme(*app,mode==ThemeMode::System?app->styleHints()->colorScheme():mode==ThemeMode::Light?Qt::ColorScheme::Light:Qt::ColorScheme::Dark);
 }
 void applyTheme(QApplication &app) {
     // Register the static-library qrc before QSS first resolves arrow assets.
@@ -262,8 +276,9 @@ void applyTheme(QApplication &app) {
         font.setFamilies({QStringLiteral("PingFang SC"),QStringLiteral("Helvetica Neue")});
 #endif
         font.setPixelSize(14);font.setLetterSpacing(QFont::AbsoluteSpacing,.25);app.setFont(font);
-        QObject::connect(app.styleHints(),&QStyleHints::colorSchemeChanged,&app,[&app](Qt::ColorScheme scheme){refreshTheme(app,scheme);});
+        QObject::connect(app.styleHints(),&QStyleHints::colorSchemeChanged,&app,[&app](Qt::ColorScheme scheme){if(themeMode()==ThemeMode::System)refreshTheme(app,scheme);});
     }
-    refreshTheme(app,app.styleHints()->colorScheme());
+    const auto mode=themeMode();
+    refreshTheme(app,mode==ThemeMode::System?app.styleHints()->colorScheme():mode==ThemeMode::Light?Qt::ColorScheme::Light:Qt::ColorScheme::Dark);
 }
 }

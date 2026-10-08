@@ -1,5 +1,6 @@
 #include "visual_capture.h"
 #include "gallery.h"
+#include "theme.h"
 #include <QAbstractButton>
 #include <QApplication>
 #include <QDir>
@@ -24,6 +25,7 @@
 namespace hdr {
 namespace {
 void captureScheme(Qt::ColorScheme scheme) {
+    setThemeMode(ThemeMode::System);
     auto *hints=QGuiApplication::styleHints();hints->setColorScheme(scheme);
     if(hints->colorScheme()!=scheme)QMetaObject::invokeMethod(hints,"colorSchemeChanged",Qt::DirectConnection,Q_ARG(Qt::ColorScheme,scheme));
 }

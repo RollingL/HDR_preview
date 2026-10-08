@@ -59,6 +59,14 @@
 #include <algorithm>
 
 namespace hdr {
+namespace {
+class BrandMark final : public QLabel {
+public:
+    BrandMark(){setObjectName("brandMark");setFixedSize(40,40);}
+protected:
+    void paintEvent(QPaintEvent *) override {QPainter painter(this);ui::icon(u"aperture",QColor(ui::AccentColor),40).paint(&painter,rect());}
+};
+}
 static QString parentDirectory(const QString &path) {
     auto parent=QFileInfo(path).absolutePath();
 #ifdef Q_OS_WIN
@@ -368,7 +376,7 @@ GalleryWindow::GalleryWindow(Catalog &catalog,DecodeService &decoder,QWidget *pa
     auto *sortGroup=new QWidget;auto *sorting=new FlowLayout(sortGroup);sorting->setSpacing(10);sortGroup->setObjectName("sortingGroup");combinedFilters->addWidget(sortGroup);
     auto *bulkGroup=new QWidget;bulkGroup->setObjectName("batchToolbar");auto *bulk=new FlowLayout(bulkGroup);auto *sideLayout=s.shell->navigation;auto *layout=s.shell->content;
     auto *brand=new QWidget;brand->setObjectName("brandHeader");auto *brandRow=new QHBoxLayout(brand);brandRow->setContentsMargins(12,0,8,30);brandRow->setSpacing(0);
-    auto *mark=new QLabel;mark->setObjectName("brandMark");mark->setFixedSize(40,40);auto updateBrand=[mark]{mark->setPixmap(ui::icon(u"aperture",QColor(ui::AccentColor),40).pixmap(40,40));};updateBrand();connect(QGuiApplication::styleHints(),&QStyleHints::colorSchemeChanged,mark,updateBrand);brandRow->addWidget(mark,0,Qt::AlignVCenter);brandRow->addSpacing(20);
+    auto *mark=new BrandMark;brandRow->addWidget(mark,0,Qt::AlignVCenter);brandRow->addSpacing(20);
     auto *brandText=new QVBoxLayout;brandText->setSpacing(6);auto *title=new QLabel("HDR Shelf");title->setObjectName("appTitle");brandText->addWidget(title);auto *subtitle=new QLabel("光影素材库");subtitle->setObjectName("appSubtitle");brandText->addWidget(subtitle);brandRow->addLayout(brandText);brandRow->addStretch();sideLayout->addWidget(brand);
     auto nav=[&](const QString &text,const char *name,QStringView iconName){auto *b=new QPushButton(text);b->setObjectName(name);b->setProperty("nav",true);b->setCheckable(true);b->setIcon(ui::icon(iconName));b->setIconSize({22,22});connect(b,&QPushButton::toggled,b,[b,name=iconName.toString()](bool checked){b->setIcon(ui::icon(name,checked?QColor(Qt::white):QColor()));});sideLayout->addWidget(b);return b;};
     s.allButton=nav("全部素材","allMaterialsButton",u"grid-2x2");s.allButton->setChecked(true);

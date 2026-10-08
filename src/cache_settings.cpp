@@ -1,5 +1,7 @@
 #include "cache_settings.h"
 #include "cache_store.h"
+#include "theme.h"
+#include <QComboBox>
 #include "gallery.h"
 #include "ui_icons.h"
 #include <QFrame>
@@ -20,6 +22,13 @@ namespace hdr {
 CacheSettingsDialog::CacheSettingsDialog(GalleryWindow &gallery):QDialog(&gallery),gallery_(gallery) {
     setWindowTitle("设置");setObjectName("cacheSettingsDialog");resize(700,440);
     auto *layout=new QVBoxLayout(this);layout->setContentsMargins(20,20,20,16);layout->setSpacing(12);
+    auto *appearanceTitle=new QLabel("外观",this);appearanceTitle->setProperty("role","heading");layout->addWidget(appearanceTitle);
+    auto *appearance=new QHBoxLayout;auto *themeLabel=new QLabel("主题模式",this);appearance->addWidget(themeLabel);
+    auto *theme=new QComboBox(this);theme->setObjectName("themeModeCombo");theme->setAccessibleName("主题模式");
+    theme->addItem("深色",int(ThemeMode::Dark));theme->addItem("浅色",int(ThemeMode::Light));theme->addItem("随系统",int(ThemeMode::System));
+    theme->setCurrentIndex(theme->findData(int(themeMode())));theme->setMinimumWidth(180);themeLabel->setBuddy(theme);appearance->addWidget(theme);appearance->addStretch();layout->addLayout(appearance);
+    connect(theme,&QComboBox::currentIndexChanged,this,[theme]{setThemeMode(static_cast<ThemeMode>(theme->currentData().toInt()));});
+    auto *appearanceHint=new QLabel("主题立即生效并自动保存。",this);appearanceHint->setProperty("role","secondary");layout->addWidget(appearanceHint);
     auto *title=new QLabel("缓存与存储",this);title->setProperty("role","heading");layout->addWidget(title);
     auto *location=new QFrame(this);location->setProperty("role","panel");
     auto *locationLayout=new QVBoxLayout(location);locationLayout->setContentsMargins(12,12,12,12);locationLayout->setSpacing(10);

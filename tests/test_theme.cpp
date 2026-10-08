@@ -10,6 +10,8 @@
 #include <QStandardItemModel>
 #include <QFont>
 #include <QDir>
+#include <QSettings>
+#include <QTemporaryDir>
 #include <QtTest>
 #include <cmath>
 using namespace hdr;
@@ -32,6 +34,7 @@ private slots:
     void followsSchemeWithoutRecreatingIcons() {
         auto *app=qobject_cast<QApplication*>(QCoreApplication::instance());
         applyTheme(*app);
+        setThemeMode(ThemeMode::System);
         setScheme(Qt::ColorScheme::Dark);
         QTRY_VERIFY(ui::isDarkTheme());
         const QIcon dynamic=ui::icon(u"plus");
@@ -125,7 +128,18 @@ private slots:
             QCOMPARE(combo.palette().color(QPalette::Disabled,QPalette::Text),QColor(ui::TextMuted));
         }
     }
+    void preferencesDefaultPersistAndOverrideSystem() {
+        auto *app=qobject_cast<QApplication*>(QCoreApplication::instance());
+        QSettings().remove("appearance/theme");setScheme(Qt::ColorScheme::Light);applyTheme(*app);
+        QCOMPARE(themeMode(),ThemeMode::Dark);QVERIFY(ui::isDarkTheme());
+        const QColor background(ui::Background);QCOMPARE(background.red(),background.green());QCOMPARE(background.green(),background.blue());
+        setThemeMode(ThemeMode::Light);setScheme(Qt::ColorScheme::Dark);QVERIFY(!ui::isDarkTheme());
+        applyTheme(*app);QVERIFY(!ui::isDarkTheme());QCOMPARE(QSettings().value("appearance/theme").toString(),QString("light"));
+        setThemeMode(ThemeMode::Dark);setScheme(Qt::ColorScheme::Light);QVERIFY(ui::isDarkTheme());
+        setThemeMode(ThemeMode::System);setScheme(Qt::ColorScheme::Light);QVERIFY(!ui::isDarkTheme());
+        setScheme(Qt::ColorScheme::Dark);QVERIFY(ui::isDarkTheme());
+    }
     void cleanupTestCase() { QGuiApplication::styleHints()->unsetColorScheme(); }
 };
-int main(int argc,char **argv){QApplication app(argc,argv);ThemeTests tests;return QTest::qExec(&tests,argc,argv);}
+int main(int argc,char **argv){QApplication app(argc,argv);app.setOrganizationName("HDRShelfTests");app.setApplicationName("ThemeTests");QTemporaryDir settings;QSettings::setDefaultFormat(QSettings::IniFormat);QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,settings.path());ThemeTests tests;return QTest::qExec(&tests,argc,argv);}
 #include "test_theme.moc"

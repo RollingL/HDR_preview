@@ -39,7 +39,7 @@
 #include <OpenImageIO/imageio.h>
 using namespace hdr;
 static void setTestScheme(Qt::ColorScheme scheme) {
-    auto *hints=QGuiApplication::styleHints();hints->setColorScheme(scheme);
+    setThemeMode(ThemeMode::System);auto *hints=QGuiApplication::styleHints();hints->setColorScheme(scheme);
     if(scheme!=Qt::ColorScheme::Unknown&&hints->colorScheme()!=scheme){
         qInfo()<<"Headless platform: simulate the system colorSchemeChanged notification";
         QMetaObject::invokeMethod(hints,"colorSchemeChanged",Qt::DirectConnection,Q_ARG(Qt::ColorScheme,scheme));
@@ -483,6 +483,20 @@ private slots:
             QCOMPARE(peak,4);
         }
     }
+    void settingsThemeSwitchesImmediatelyAndPersists() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));GalleryWindow window(catalog,decoder);window.setReadingPaused(true);
+        const auto previous=themeMode();setThemeMode(ThemeMode::Dark);
+        {
+            CacheSettingsDialog dialog(window);dialog.show();auto *combo=dialog.findChild<QComboBox*>("themeModeCombo");QVERIFY(combo);QCOMPARE(combo->currentText(),QString("深色"));
+            for(const auto mode:{ThemeMode::Light,ThemeMode::System,ThemeMode::Dark}) {
+                combo->setCurrentIndex(combo->findData(int(mode)));QCOMPARE(themeMode(),mode);
+                if(mode!=ThemeMode::System)QCOMPARE(ui::isDarkTheme(),mode==ThemeMode::Dark);
+                const auto capture=qEnvironmentVariable("HDRSHELF_SETTINGS_THEME_DIR");if(!capture.isEmpty()){QDir().mkpath(capture);QTest::qWait(100);QVERIFY(dialog.grab().save(capture+QString("/settings-%1.png").arg(int(mode))));}
+            }
+            combo->setCurrentIndex(combo->findData(int(ThemeMode::Light)));
+        }
+        CacheSettingsDialog reopened(window);QCOMPARE(reopened.findChild<QComboBox*>("themeModeCombo")->currentText(),QString("浅色"));setThemeMode(previous);
+    }
     void cacheLocationAndClear() {
         QTemporaryDir tmp;const auto root=tmp.filePath("HDRShelf-cache-v1");QString error;QVERIFY2(CacheStore::prepare(root,&error),qPrintable(error));
         Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(CacheStore::thumbnails(root));
@@ -573,8 +587,9 @@ int main(int argc,char **argv) {
     if(argc==4 && QString::fromLocal8Bit(argv[1])=="--decode") {
         QCoreApplication app(argc,argv);return runWorker(app.arguments()[2],app.arguments()[3]);
     }
-    configureGraphics();QApplication app(argc,argv);applyTheme(app);app.setOrganizationName("HDRShelfTests");app.setApplicationName("GalleryTests");
+    configureGraphics();QApplication app(argc,argv);app.setOrganizationName("HDRShelfTests");app.setApplicationName("GalleryTests");
     QTemporaryDir settings;QSettings::setDefaultFormat(QSettings::IniFormat);QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,settings.path());
+    applyTheme(app);
     GalleryTests tests;return QTest::qExec(&tests,argc,argv);
 }
 #include "test_gallery.moc"

@@ -71,8 +71,7 @@ int main(int argc,char **argv) {
     }
     hdr::configureGraphics();
     QApplication app(argc,argv);
-    hdr::applyTheme(app);
-    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.5.6");
+    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.5.7");
     qRegisterMetaType<hdr::Entries>(); qRegisterMetaType<hdr::DecodeResult>();
     QTemporaryDir smokeDir;
     const bool smoke=app.arguments().contains("--smoke-test");
@@ -82,6 +81,7 @@ int main(int argc,char **argv) {
     const bool visualCapture=smoke&&!qEnvironmentVariableIsEmpty("HDRSHELF_VISUAL_CAPTURE_DIR");
     resetSmoke=smoke&&app.arguments().contains("--reset-smoke-test");
 #endif
+    hdr::applyTheme(app);
     auto data=smoke?smokeDir.path():QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     hdr::SingleInstance instance;
     QPointer<QWidget> primaryWindow;
