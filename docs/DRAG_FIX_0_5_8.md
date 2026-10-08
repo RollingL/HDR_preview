@@ -12,7 +12,7 @@
 
 新回归在旧实现上失败：切到列表时 dragEnabled 实际 false、预期 true。覆盖反复切换、忙碌/恢复、复制动作、固定布局、禁止接收拖入和原始大小写/中文路径 MIME。原有多文件 MIME 去重及源文件保留检查继续执行。
 
-本机完整 CTest 22/22（59.12 秒）；两文件路径专项在 Cocoa 与 offscreen 各 3/3 通过。Windows 最终结果在交付记录补齐。自动化不等同于 Windows 资源管理器或第三方软件真实接收验收。
+本机完整 CTest 22/22（59.12 秒）；两文件路径专项在 Cocoa 与 offscreen 各 3/3 通过。Windows CTest 22/22（82.17 秒），图库 34 项和文件操作 9 项通过，新增拖拽回归明确通过。9 项原有平台相关用例跳过，未计作实机验收。自动化不等同于 Windows 资源管理器或第三方软件真实接收验收。
 
 ## 实机步骤
 
@@ -24,3 +24,12 @@
 6. 拖到实际使用的第三方软件，确认其接收。若仍出现禁止标记，请记录目标软件、双方是否以管理员身份启动及具体操作步骤。
 
 Qt 实现参考：[QListView 6.11.2 源码](https://github.com/qt/qtbase/blob/v6.11.2/src/widgets/itemviews/qlistview.cpp)。
+
+## Windows 交付
+
+- [CI 37732738773](https://github.com/RollingL/HDR_preview/actions/runs/37732738773) 成功；源码 `cab82e71c76e0efba33af1ba1eafcff508304fc2`。
+- 隔离 PATH 下便携启动/解码自检通过；ZIP CRC、版本、源码与验收文档已核对。
+- 包：`build-windows-drag-058/package/HDRShelf-0.5.8-windows-x64.zip`，112 条文件，32,513,437 字节，无用户素材/数据库。
+- SHA-256：`ae4923b0df4d2ef327865d1313733158aa6aa74449690b261c84a8ccab570e25`。
+
+实现、自动化和便携包交付完成；Windows 资源管理器及目标软件的实际拖放待用户复验。
