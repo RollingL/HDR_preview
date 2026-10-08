@@ -5,7 +5,7 @@
 ## 本轮修改
 
 1. 预览顶部使用“二维图像 / 360° 环视”互斥分段按钮，直接在预览窗口中接收点击，移除原模式 QComboBox 及其 popup。2:1/GPU 启用条件、曝光、二维缩放、纹理复用及切图重置保持一致。
-2. 品牌图标和文字间隔 20 DIP，两行文字间隔 6 DIP，整个组合在侧栏中居中。
+2. 品牌图标和文字间隔 20 DIP，两行文字间隔 6 DIP；按用户后续指令，组合偏左对齐，距侧栏左缘约 26 DIP。
 3. 按用户两张 Eagle 参考图调整为蓝灰画布、深色侧栏/输入、灰色选中、蓝色主操作、柔和边框；保留浅深系统主题与暂停暖色。搜索框圆角统一到 8 DIP。
 4. Windows 字体优先 Microsoft YaHei UI、Microsoft YaHei，再回退 Segoe UI；macOS 使用 PingFang SC/Helvetica Neue。正文 14 DIP，字距 0.25 DIP，详情行高为 130%，素材名减轻字重。仅使用系统已安装字体。
 
@@ -14,7 +14,7 @@
 ## 文件范围
 
 - `src/preview.cpp`：模式按钮及既有状态迁移；`tests/test_preview.cpp`：真实鼠标/F11/Esc 回归及全屏截图。
-- `src/gallery.cpp`：品牌组合；`tests/test_gallery.cpp`：品牌间距/居中断言，既有长文与反复缩放回归。
+- `src/gallery.cpp`：品牌组合；`tests/test_gallery.cpp`：品牌间距/左边距断言，既有长文与反复缩放回归。
 - `src/theme.cpp`、`src/ui_tokens.h`、`tests/test_theme.cpp`：主题、字体、状态和对比度。
 - `src/asset_widgets.cpp`：标题字重、卡片边框、详情行距及包含段落格式的独立高度测量。
 - `src/main.cpp`：版本；另修正关闭主窗口 smoke 检查中的竞态，只影响测试参数路径。原检查在正常隐藏后仍要求图库可见；改为等待正常事件循环退出后验证隐藏、子窗口销毁和忙碌状态解除。
@@ -25,7 +25,7 @@
 - 本机统一构建、CTest 19/19（56.51 秒）通过。首轮发现详情行距处理抑制原更新通知，已恢复为一次通知，批量收藏 1000/10000 项回归通过。首轮另发现关闭 smoke 的时序问题，修正后专项连续运行 10 次通过。
 - 原生 Preview 15/15，无跳过，包含带父窗口的 F11、按钮入全屏、鼠标切换、Esc、曝光保留和 GPU 不重复上传。
 - 原生图库定向 5/5；150%/200% 模拟缩放各 5/5。覆盖浅深各 100 次最小/大窗口往返、长错误信息、列表/缩略图切换、搜索和品牌几何检查。
-- 真实主程序 Cocoa 截图两轮：`build/ui-style-055/round1/`、`build/ui-style-055/final/`，各 18 帧；1672/1280/960 DIP，DPR 2，临时 RGBE 经正常扫描和独立解码。第二轮修正详情内容区域的背景继承。
+- 真实主程序 Cocoa 截图两轮：`build/ui-style-055/round1/`、`build/ui-style-055/final/`，各 18 帧；1672/1280/960 DIP，DPR 2，临时 RGBE 经正常扫描和独立解码。第二轮修正详情内容区域的背景继承。用户随后要求品牌偏左，更新后的最终 18 帧在 `build/ui-style-055/final-left/`，图库/主程序截图回归再次通过。
 - 预览截图：`build/ui-style-055/fullscreen-panorama.png`、`preview-panorama.png`。这是实际 PreviewDialog，素材为测试生成的均匀 HDR，因此画面呈均匀灰色。
 - 本机字体为苹方回退，不能据此确认 Windows 微软雅黑的最终字形与度量。
 
