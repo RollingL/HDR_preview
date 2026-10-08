@@ -51,4 +51,10 @@ GPU mip 会增加显存和首帧准备成本；普通方形纹理约增加基础
 
 ## Windows 构建与便携包
 
-待统一构建结果回填。实机步骤见 UI_FEEDBACK_ACCEPTANCE.md。
+- [Windows CI 37713416010](https://github.com/RollingL/HDR_preview/actions/runs/37713416010) 成功，源码提交 `ebc4bbaa5408d162acaad47c5f93f3e2b3f63bbc`，Qt 6.11.2。CTest 19/19 通过（73.26 秒）；图库 30 项、主题 5 项及缓存 junction 7 个数据行全部通过。
+- 仍有 7 项用例跳过：2 项 Windows ACL、1 项 Unix symlink、4 项原生 GPU。GPU 已在 Mac 原生窗口补测；Windows 原生 GPU/权限场景仍未验证。
+- 打包阶段隔离开发环境 PATH 后，启动与独立 HDR/EXR 解码自检通过。ZIP CRC 通过，108 条文件、32,493,601 字节；版本、源码提交、Qt 插件、运行 DLL、许可证和本轮验收清单已核对。
+- 本机包：`build-windows-ui-feedback/package/HDRShelf-0.5.4-windows-x64.zip`。
+- SHA-256：`0aa03e9c1e5cf21eac88e41347eaf45911da1f9364ba12f3e95d7a22f6d8850d`。
+- Windows 真实主程序 offscreen 生成 18 帧及几何记录，位于 `build-windows-ui-feedback/logs/visual-capture/`。该后端未找到字体，文字显示缺字框；仅用于布局/状态检查，不作为 Windows 原生字体视觉验收证据。可读的原生截图见上方 Cocoa 记录。
+- 此次依赖缓存未恢复任何包，重新编译 22 个依赖是约 34 分钟 CI 耗时的主要原因；测试本身未发生超时。实机步骤见 UI_FEEDBACK_ACCEPTANCE.md。
