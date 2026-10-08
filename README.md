@@ -11,6 +11,10 @@
 - 了解约束：[AGENTS.md](AGENTS.md)、[技术决策](PROJECT_CONTEXT.md)、[产品](PRODUCT.md)、[界面规范](DESIGN.md)。
 - 查版本变化：[更新日志](docs/CHANGELOG.md)。更多资料见 [文档索引](docs/README.md)。
 
+## 最新补丁 0.5.10
+
+[Windows 构建与便携包](https://github.com/RollingL/HDR_preview/actions/runs/37746394788)：显式删除可清离线/无权限素材记录，主动刷新清理不可访问目录记录及缩略图。Mac/Windows 22/22，新增 Windows 权限用例通过；实机待验收。下载 `HDRShelf-windows-x64` 并解开内外两层 ZIP。
+
 ## 上一补丁 0.5.9
 
 [Windows 构建与便携包](https://github.com/RollingL/HDR_preview/actions/runs/37743871002)：丢失素材确认删除后清理记录和缩略图。Mac/Windows 22/22 自动化通过，实机待验收。下载 `HDRShelf-windows-x64` 并解开内外两层 ZIP。
