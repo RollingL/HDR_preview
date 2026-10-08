@@ -60,7 +60,7 @@ int main(int argc,char **argv) {
     hdr::configureGraphics();
     QApplication app(argc,argv);
     hdr::applyTheme(app);
-    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.5.4");
+    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.5.5");
     qRegisterMetaType<hdr::Entries>(); qRegisterMetaType<hdr::DecodeResult>();
     QTemporaryDir smokeDir;
     const bool smoke=app.arguments().contains("--smoke-test");
@@ -145,6 +145,10 @@ int main(int argc,char **argv) {
             QObject::connect(check, &QTimer::timeout, &gallery, [&] {
                 if (smokeReturning) {
                     if (duplicatePage) return;
+                    // Closing the main window is expected to hide the gallery.
+                    // Let lastWindowClosed quit normally and verify after exec;
+                    // a timer racing that event must not demand a visible window.
+                    if (app.arguments().contains("--close-mainwindow")) return;
                     const bool returned = gallery.centralWidget()->isVisible() && !gallery.fileOperationsBusy();
                     app.exit(smokeEntered && returned ? 0 : 1);
                 } else if (duplicatePage && !duplicatePage->busy()) {
@@ -163,7 +167,10 @@ int main(int argc,char **argv) {
         else if(visualCapture) hdr::installVisualCapture(app,gallery,catalog,decoder,smokeDir.path());
 #endif
         else if(smoke) QTimer::singleShot(250,&app,&QCoreApplication::quit);
-        return app.exec();
+        const int result=app.exec();
+        if(smoke&&app.arguments().contains("--duplicates-smoke-test")&&app.arguments().contains("--close-mainwindow"))
+            return result==0&&smokeEntered&&smokeReturning&&!duplicatePage&&!gallery.isVisible()&&!gallery.fileOperationsBusy()?0:1;
+        return result;
     }
     QMainWindow window; window.setWindowTitle("HDR Shelf · Phase 1 风险原型"); window.resize(1100,760);
     auto central=new QWidget; auto layout=new QVBoxLayout(central);

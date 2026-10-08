@@ -5,7 +5,9 @@
 #include <QStyleHints>
 #include <QPushButton>
 #include <QComboBox>
+#include <QFont>
 #include <QtTest>
+#include <cmath>
 using namespace hdr;
 namespace {
 void setScheme(Qt::ColorScheme scheme) {
@@ -45,6 +47,27 @@ private slots:
         setScheme(Qt::ColorScheme::Dark);
         QTRY_VERIFY(ui::isDarkTheme());
         QCOMPARE(dynamic.pixmap(QSize(32,32),1.,QIcon::Normal).toImage(),dark);
+    }
+    void hierarchyAndReadableTypography() {
+        const auto luminance=[](const QColor &color){
+            const auto linear=[](double x){return x<=.04045?x/12.92:std::pow((x+.055)/1.055,2.4);};
+            return .2126*linear(color.redF())+.7152*linear(color.greenF())+.0722*linear(color.blueF());
+        };
+        const auto contrast=[&](const QColor &a,const QColor &b){const auto x=luminance(a),y=luminance(b);return (std::max(x,y)+.05)/(std::min(x,y)+.05);};
+        QCOMPARE(QApplication::font().pixelSize(),14);
+        QCOMPARE(QApplication::font().letterSpacingType(),QFont::AbsoluteSpacing);
+        QVERIFY(std::abs(QApplication::font().letterSpacing()-.25)<.01);
+        for(auto scheme:{Qt::ColorScheme::Light,Qt::ColorScheme::Dark}){
+            setScheme(scheme);QTRY_COMPARE(ui::isDarkTheme(),scheme==Qt::ColorScheme::Dark);
+            QVERIFY(QColor(ui::Background)!=QColor(ui::PanelBackground));
+            QVERIFY(QColor(ui::Background)!=QColor(ui::InputBackground));
+            QVERIFY(contrast(QColor(ui::TextPrimary),QColor(ui::Background))>=4.5);
+            QVERIFY(contrast(QColor(ui::TextSecondary),QColor(ui::Background))>=4.5);
+            QVERIFY(contrast(QColor(ui::TextMuted),QColor(ui::InputBackground))>=4.5);
+            QVERIFY(contrast(Qt::white,QColor(ui::AccentColor))>=4.5);
+            QVERIFY(contrast(Qt::white,QColor(ui::SelectionBackground))>=4.5);
+            QVERIFY(contrast(Qt::white,QColor(ui::SelectionHoverBackground))>=4.5);
+        }
     }
     void pauseStateIsVisibleInBothSchemes() {
         auto *app=qobject_cast<QApplication*>(QCoreApplication::instance());

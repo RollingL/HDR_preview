@@ -176,6 +176,11 @@ private slots:
                 const auto searchCenter=search->mapTo(bar,search->rect().center());
                 QVERIFY(qAbs(searchCenter.y()-bar->rect().center().y())<=1);
                 QVERIFY(search->actions().isEmpty()); // Magnifier is painted, unaffected by toolbutton padding.
+                auto *brand=window.findChild<QWidget*>("brandHeader");auto *mark=window.findChild<QLabel*>("brandMark");auto *title=window.findChild<QLabel*>("appTitle");
+                QVERIFY(brand&&mark&&title);
+                const QRect markRect(mark->mapTo(brand,QPoint()),mark->size()),titleRect(title->mapTo(brand,QPoint()),title->size());
+                QCOMPARE(titleRect.left()-markRect.right()-1,20);
+                QVERIFY(qAbs(markRect.united(titleRect).center().x()-brand->rect().center().x())<=1);
             }
             window.setReadingPaused(false);QTest::qWait(30);const auto running=pause->grab().toImage();QVERIFY(!pause->isChecked());QCOMPARE(pause->text(),QString("暂停读取"));
             window.setReadingPaused(true);QTest::qWait(30);const auto paused=pause->grab().toImage();QVERIFY(pause->isChecked());QCOMPARE(pause->text(),QString("继续读取"));

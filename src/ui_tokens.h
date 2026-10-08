@@ -5,16 +5,19 @@ namespace hdr::ui {
 // Updated by applyTheme on the GUI thread. Read colors when painting.
 inline bool DarkTheme = true;
 inline bool isDarkTheme() { return DarkTheme; }
-inline const char *Background = "#10161d";
-inline const char *PanelBackground = "#181f29";
-inline const char *RaisedBackground = "#1b2430";
-inline const char *BorderColor = "#2e3b4c";
-inline const char *TextPrimary = "#edf2f8";
-inline const char *TextSecondary = "#b9c9dc";
-inline const char *TextMuted = "#96a8be";
-inline const char *AccentColor = "#2f80ed";
-inline const char *SelectionBackground = "#2056a7";
-inline const char *FavoriteColor = "#f9c74f";
+inline const char *Background = "#222e3f";
+inline const char *PanelBackground = "#1b222d";
+inline const char *RaisedBackground = "#2a3647";
+inline const char *InputBackground = "#101c24";
+inline const char *HoverBackground = "#344358";
+inline const char *SelectionHoverBackground = "#53647b";
+inline const char *BorderColor = "#344256";
+inline const char *TextPrimary = "#e3e8ee";
+inline const char *TextSecondary = "#b7c1cf";
+inline const char *TextMuted = "#a0adbf";
+inline const char *AccentColor = "#2276d7";
+inline const char *SelectionBackground = "#47566a";
+inline const char *FavoriteColor = "#f2c66b";
 inline constexpr int BorderRadius = 6;
 inline constexpr int ControlHeight = 34;
 inline constexpr int SidebarWidth = 292;
@@ -28,7 +31,8 @@ inline constexpr int PrimaryHeight = 44;
 inline constexpr int FilterHeight = 42;
 inline constexpr int NavigationHeight = 48;
 inline constexpr int DefaultThumbnailSize = 288;
-inline const char *CardBackground = "#202730";
-inline const char *CardHoverBackground = "#252d37";
-inline const char *SelectedBorder = "#4196ff";
+inline const char *CardBackground = "#293547";
+inline const char *CardBorderColor = "#354357";
+inline const char *CardHoverBackground = "#334257";
+inline const char *SelectedBorder = "#70b4ff";
 }

@@ -26,7 +26,7 @@
 #include <QShortcut>
 #include <QFileInfo>
 #include <QSignalBlocker>
-#include <QStandardItemModel>
+#include <QButtonGroup>
 #include <cmath>
 #include <algorithm>
 #include <exception>
@@ -95,7 +95,8 @@ struct PreviewDialog::State {
     QLabel *status,*color,*zoom;
     QSlider *slider;
     QDoubleSpinBox *ev;
-    QComboBox *mapping,*mode;
+    QComboBox *mapping;
+    QWidget *mode;QButtonGroup *modes;
     QPushButton *fitButton,*oneButton,*automatic;
     double manualExposure=0;
     QFutureWatcher<Rendered> watcher;
@@ -106,7 +107,13 @@ struct PreviewDialog::State {
         auto *layout=new QVBoxLayout(q);layout->setContentsMargins(16,16,16,12);layout->setSpacing(10);
         auto *nav=new QHBoxLayout;nav->setSpacing(8);layout->addLayout(nav);
         auto button=[&](const QString &text,const char *name){auto *b=new QPushButton(text,q);b->setObjectName(name);nav->addWidget(b);return b;};
-        mode=new QComboBox(q);mode->setObjectName("previewMode");mode->addItems({"二维图像","360° 环视"});nav->addWidget(mode);
+        // Direct controls remain in the fullscreen dialog's widget hierarchy;
+        // switching modes never depends on a separate native popup window.
+        mode=new QWidget(q);mode->setObjectName("previewMode");mode->setAccessibleName("预览模式");
+        auto *modeLayout=new QHBoxLayout(mode);modeLayout->setContentsMargins(0,0,0,0);modeLayout->setSpacing(4);
+        modes=new QButtonGroup(q);modes->setExclusive(true);
+        for(int index=0;index<2;++index){auto *choice=new QPushButton(index?"360° 环视":"二维图像",mode);choice->setObjectName(index?"previewModePanoramaButton":"previewMode2DButton");choice->setCheckable(true);choice->setAutoDefault(false);modes->addButton(choice,index);modeLayout->addWidget(choice);}
+        modes->button(0)->setChecked(true);nav->addWidget(mode);
         auto *fit=button("适应窗口","previewFit");fitButton=fit;auto *one=button("100%","previewActualSize");oneButton=one;auto *full=button("全屏 F11","previewFullscreen");nav->addStretch();zoom=new QLabel(q);zoom->setObjectName("previewZoom");zoom->setWordWrap(true);zoom->setAlignment(Qt::AlignRight|Qt::AlignVCenter);zoom->setProperty("role","secondary");nav->addWidget(zoom);
         fit->setIcon(ui::icon(u"scan"));full->setIcon(ui::icon(u"maximize"));
         fit->setToolTip("二维图像适应窗口；环视模式重置视角");one->setToolTip("按屏幕物理像素显示原图");
@@ -145,21 +152,23 @@ struct PreviewDialog::State {
             else {wantAuto=false;QSignalBlocker e(ev),s(slider);ev->setValue(manualExposure);slider->setValue(qRound(ev->value()*100));}
             schedule();
         });
-        QObject::connect(mode,&QComboBox::currentIndexChanged,q,[this](int value){
-            if(value==1&&!panoramaAvailable()){QSignalBlocker block(mode);mode->setCurrentIndex(0);return;}
-            if(gpu)gpu->setPanorama(value==1);
-            fitButton->setText(value==1?"重置视角":"适应窗口");oneButton->setEnabled(value==0);updateZoom();showStatus();
-        });
+        QObject::connect(modes,&QButtonGroup::idClicked,q,[this](int value){setMode(value);});
         updateMode();
         view->changed=[this]{updateZoom();};
         QObject::connect(&decoder,&DecodeService::ready,q,[this](const DecodeResult &r){decoded(r);});
         QObject::connect(&watcher,&QFutureWatcher<Rendered>::finished,q,[this]{rendered();});
     }
     bool panoramaAvailable() const {return gpuActive&&original&&std::abs(qint64(original->width)-qint64(original->height)*2)<=1;}
+    void setMode(int value){
+        if(value==1&&!panoramaAvailable())value=0;
+        modes->button(value)->setChecked(true);
+        if(gpu)gpu->setPanorama(value==1);
+        fitButton->setText(value==1?"重置视角":"适应窗口");oneButton->setEnabled(value==0);updateZoom();showStatus();
+    }
     void updateMode(){
-        auto *model=qobject_cast<QStandardItemModel*>(mode->model());model->item(1)->setEnabled(panoramaAvailable());
+        modes->button(1)->setEnabled(panoramaAvailable());
         mode->setToolTip(!gpuActive?"360° 环视需要 OpenGL 3.3 GPU 显示支持；当前使用二维 CPU 预览。":"360° 环视按完整 2:1 经纬度全景解释图像；拖动环视，滚轮调整视角。立方体贴图和普通照片不适用。");
-        if(!panoramaAvailable())mode->setCurrentIndex(0);
+        if(!panoramaAvailable()&&modes->checkedId()!=0)setMode(0);
     }
     void updateZoom(){if(gpuActive&&gpu->panorama()){zoom->setText(QString("视角 %1°\n方位 %2° · 俯仰 %3°").arg(gpu->fieldOfView(),0,'f',0).arg(gpu->yawDegrees(),0,'f',0).arg(gpu->pitchDegrees(),0,'f',0));return;}if(zoom)zoom->setText(QString("缩放 %1%").arg(owner->zoomScale()*owner->devicePixelRatioF()*100,0,'f',1));}
     void showStatus(){
@@ -255,7 +264,7 @@ bool PreviewDialog::renderBusy() const{return d->rendering||d->pending||d->reque
 void PreviewDialog::setCurrentIndex(int index){
     if(index<0||index>=d->entries.size())return;
     ++d->generation;++d->revision;if(d->renderCancel)d->renderCancel->store(true);d->index=index;d->pending=false;d->wantAuto=false;d->decoder.cancelPreview();d->requestId=0;
-    d->mode->setCurrentIndex(0);d->original.reset();d->updateMode();if(d->gpu)d->gpu->setImage({});d->item->reset({});d->view->setSceneRect({});d->view->resetTransform();
+    d->original.reset();d->updateMode();if(d->gpu)d->gpu->setImage({});d->item->reset({});d->view->setSceneRect({});d->view->resetTransform();
     {QSignalBlocker b(d->ev),s(d->slider),m(d->mapping);d->ev->setValue(0);d->slider->setValue(0);d->mapping->setCurrentIndex(0);QSignalBlocker a(d->automatic);d->automatic->setChecked(false);d->manualExposure=0;}
     setWindowTitle("HDR Shelf · "+QFileInfo(entryDisplayPath(d->entries[index])).fileName());d->color->clear();d->status->setText("正在完整载入原图…大图首次加载需等待，载入后缩放和平移不会重新解码。");
     d->requestId=d->decoder.requestFull(d->entries[index]);

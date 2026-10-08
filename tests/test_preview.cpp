@@ -82,17 +82,41 @@ private slots:
         const auto e=fixture("panorama.exr",512,256);
         PreviewDialog dialog({e},0,temp.filePath("cache"));QSignalSpy shown(&dialog,&PreviewDialog::imageDisplayed);dialog.show();
         QTRY_VERIFY_WITH_TIMEOUT(!shown.isEmpty(),15000);
-        auto *mode=dialog.findChild<QComboBox*>("previewMode");QVERIFY(mode);
-        auto *model=qobject_cast<QStandardItemModel*>(mode->model());QVERIFY(model);
+        auto *twoD=dialog.findChild<QPushButton*>("previewMode2DButton");auto *panorama=dialog.findChild<QPushButton*>("previewModePanoramaButton");QVERIFY(twoD&&panorama);
         auto *gpu=dialog.findChild<GpuImageView*>();
-        if(!gpu){QVERIFY(!model->item(1)->isEnabled());return;}
-        QVERIFY(model->item(1)->isEnabled());dialog.actualSize();const auto scale=dialog.zoomScale();const auto uploads=gpu->textureUploads();
-        mode->setCurrentIndex(1);QVERIFY(gpu->panorama());QVERIFY(!dialog.findChild<QPushButton*>("previewActualSize")->isEnabled());
+        if(!gpu){QVERIFY(!panorama->isEnabled());return;}
+        QVERIFY(panorama->isEnabled());dialog.actualSize();const auto scale=dialog.zoomScale();const auto uploads=gpu->textureUploads();
+        QTest::mouseClick(panorama,Qt::LeftButton);QVERIFY(gpu->panorama());QVERIFY(!dialog.findChild<QPushButton*>("previewActualSize")->isEnabled());
         dialog.findChild<QDoubleSpinBox*>("previewExposure")->setValue(1.5);QCOMPARE(gpu->textureUploads(),uploads);
         dialog.fitImage();QCOMPARE(gpu->fieldOfView(),75.);
         QTest::qWait(100);if(!qEnvironmentVariableIsEmpty("HDRSHELF_PANORAMA_SCREENSHOT"))dialog.grab().save(qEnvironmentVariable("HDRSHELF_PANORAMA_SCREENSHOT"));
-        mode->setCurrentIndex(0);QVERIFY(!gpu->panorama());QCOMPARE(dialog.zoomScale(),scale);QVERIFY(dialog.findChild<QPushButton*>("previewActualSize")->isEnabled());
-        dialog.setCurrentIndex(0);QCOMPARE(mode->currentIndex(),0);QVERIFY(!model->item(1)->isEnabled());
+        QTest::mouseClick(twoD,Qt::LeftButton);QVERIFY(!gpu->panorama());QCOMPARE(dialog.zoomScale(),scale);QVERIFY(dialog.findChild<QPushButton*>("previewActualSize")->isEnabled());
+        dialog.setCurrentIndex(0);QVERIFY(twoD->isChecked());QVERIFY(!panorama->isEnabled());
+    }
+    void fullscreenModeButtonsRemainClickable(){
+        const auto image=fixture("fullscreen-modes.exr",512,256);QVERIFY(!image.version.isEmpty());
+        QWidget parent;parent.resize(900,650);parent.show();
+        PreviewDialog dialog({image},0,temp.filePath("cache"),&parent);dialog.show();
+        QSignalSpy shown(&dialog,&PreviewDialog::imageDisplayed);QTRY_VERIFY_WITH_TIMEOUT(!shown.isEmpty()&&!dialog.renderBusy(),20000);
+        auto *twoD=dialog.findChild<QPushButton*>("previewMode2DButton"),*panorama=dialog.findChild<QPushButton*>("previewModePanoramaButton");
+        auto *full=dialog.findChild<QPushButton*>("previewFullscreen");auto *ev=dialog.findChild<QDoubleSpinBox*>("previewExposure");QVERIFY(twoD&&panorama&&full&&ev);
+        auto *gpu=dialog.findChild<GpuImageView*>();const bool gpuActive=gpu&&gpu->isVisible();
+        const auto uploads=gpuActive?gpu->textureUploads():0;ev->setValue(.75);
+        for(int pass=0;pass<2;++pass){
+            // Cover both the keyboard shortcut and the visible fullscreen action.
+            if(pass==0){dialog.raise();dialog.activateWindow();QTRY_VERIFY(dialog.isActiveWindow());twoD->setFocus();QTest::keyClick(twoD,Qt::Key_F11);}else QTest::mouseClick(full,Qt::LeftButton);
+            QTRY_VERIFY2(dialog.isFullScreen(),qPrintable(QString("Fullscreen entry pass %1").arg(pass)));QTRY_VERIFY(twoD->isVisible()&&panorama->isVisible());
+            QVERIFY(dialog.rect().contains(QRect(twoD->mapTo(&dialog,QPoint()),twoD->size())));
+            if(gpuActive){
+                QVERIFY(panorama->isEnabled());QTest::mouseClick(panorama,Qt::LeftButton);QTRY_VERIFY(gpu->panorama());QVERIFY(panorama->isChecked());QVERIFY(!twoD->isChecked());
+                QVERIFY(!dialog.findChild<QPushButton*>("previewActualSize")->isEnabled());
+                if(pass==0&&!qEnvironmentVariableIsEmpty("HDRSHELF_FULLSCREEN_SCREENSHOT")){QTest::qWait(100);QVERIFY(dialog.grab().save(qEnvironmentVariable("HDRSHELF_FULLSCREEN_SCREENSHOT")));}
+                QTest::mouseClick(twoD,Qt::LeftButton);QTRY_VERIFY(!gpu->panorama());QVERIFY(twoD->isChecked());QVERIFY(dialog.findChild<QPushButton*>("previewActualSize")->isEnabled());
+                QCOMPARE(gpu->textureUploads(),uploads);
+            }else{QVERIFY(!panorama->isEnabled());QTest::mouseClick(twoD,Qt::LeftButton);QVERIFY(twoD->isChecked());}
+            QCOMPARE(ev->value(),.75);QVERIFY(!QApplication::activePopupWidget());
+            QTest::keyClick(twoD,Qt::Key_Escape);QTRY_VERIFY(!dialog.isFullScreen());QVERIFY(dialog.isVisible());
+        }
     }
     void fullImageZoomAndExposure(){
         // Keep the physical image larger than the viewport at native 100% on high DPI.
