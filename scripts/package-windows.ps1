@@ -20,33 +20,17 @@ if (!(Test-Path "$crt/vcruntime140.dll") -or !(Test-Path "$crt/msvcp140.dll")) {
   throw "MSVC x64 redistributable DLL directory is missing: $crt"
 }
 Copy-Item "$crt/*.dll" $stage -Force
-Copy-Item docs/PROTOTYPE_README.md (Join-Path $stage 'README.md') -Force
-Copy-Item docs/WINDOWS_ACCEPTANCE.md $stage -Force
-Copy-Item docs/PHASE_2_ACCEPTANCE.md $stage -Force
-Copy-Item docs/PHASE_3_ACCEPTANCE.md $stage -Force
-Copy-Item docs/UX_PERFORMANCE_REVISION.md $stage -Force
-Copy-Item docs/PHASE_3_2_ACCEPTANCE.md $stage -Force
-Copy-Item docs/PHASE_3_3_ACCEPTANCE.md $stage -Force
-Copy-Item docs/PHASE_4_ACCEPTANCE.md $stage -Force
-Copy-Item docs/PHASE_4_1_ACCEPTANCE.md $stage -Force
-Copy-Item docs/PHASE_4_2_ACCEPTANCE.md $stage -Force
-Copy-Item docs/PHASE_5_ACCEPTANCE.md $stage -Force
-Copy-Item docs/PHASE_5_1_ACCEPTANCE.md $stage -Force
-Copy-Item docs/UI_REFACTOR_ACCEPTANCE.md $stage -Force
-Copy-Item docs/UI_FEEDBACK_ACCEPTANCE.md $stage -Force
-Copy-Item docs/UI_STYLE_ACCEPTANCE_0_5_5.md $stage -Force
-Copy-Item docs/UI_SETTINGS_ACCEPTANCE_0_5_6.md $stage -Force
-Copy-Item docs/UI_THEME_ACCEPTANCE_0_5_7.md $stage -Force
-Copy-Item docs/DRAG_FIX_0_5_8.md $stage -Force
-Copy-Item docs/RECOVERY.md $stage -Force
-Copy-Item docs/THIRD_PARTY.md $stage -Force
+Copy-Item docs/USER_GUIDE.md (Join-Path $stage 'README.md') -Force
+foreach ($document in @('CHANGELOG.md','REGRESSION_CHECKLIST.md','RECOVERY.md','THIRD_PARTY.md')) {
+  Copy-Item (Join-Path 'docs' $document) $stage -Force
+}
 $revision = git rev-parse HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Cannot identify packaged Git revision' }
 $qtVersion = & "$QtPrefix/bin/qmake.exe" -query QT_VERSION
 if ($LASTEXITCODE -ne 0) { throw 'Cannot identify packaged Qt version' }
 $manifest = Get-Content vcpkg.json -Raw | ConvertFrom-Json
 @"
-HDRShelf Windows x64 0.5.8 UI refactor acceptance build
+HDRShelf Windows x64 0.5.8 portable build
 Git revision: $revision
 Qt version: $qtVersion
 vcpkg baseline: $($manifest.'builtin-baseline')

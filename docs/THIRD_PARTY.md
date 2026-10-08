@@ -4,7 +4,7 @@ HDR Shelf links to unmodified Qt shared libraries and OpenImageIO. This document
 
 | Component | Role | Upstream |
 |---|---|---|
-| Qt 6.11.2 Core/Gui/Widgets/Sql/Concurrent | UI, process management, SQLite plugin | https://code.qt.io/cgit/qt/qtbase.git/tree/?h=v6.11.2 |
+| Qt 6.11.2 Core/Network/Gui/Widgets/Svg/OpenGL/OpenGLWidgets/Sql/Concurrent | UI, process management, SQLite plugin | https://code.qt.io/cgit/qt/qtbase.git/tree/?h=v6.11.2 |
 | OpenImageIO | HDR / EXR reading | https://github.com/AcademySoftwareFoundation/OpenImageIO |
 | OpenEXR / Imath | EXR codec / floating point math | https://github.com/AcademySoftwareFoundation/openexr |
 | SQLite | Local catalog through Qt SQLite plugin | https://sqlite.org/ |

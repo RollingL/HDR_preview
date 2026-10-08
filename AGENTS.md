@@ -1,14 +1,18 @@
 # 项目开发约定
 
+## 当前状态
+
+0.5.8 已由用户于 2026-10-08 确认实机验收通过、需求满足，开发暂停。接手后先建立上下文，等待用户新需求；不要自动推进旧计划、归档中的 TODO 或 Phase 6。
+
 ## 开始工作
 
-1. 先读 `PROJECT_CONTEXT.md`、`docs/PROJECT_PLAN.md`、`docs/PROJECT_STATUS.md`。
+1. 先读 `PROJECT_CONTEXT.md`、`docs/PROJECT_PLAN.md`、`docs/PROJECT_STATUS.md`、`docs/HANDOFF.md`。
 2. 检查 Git 状态和当前 phase，保留现有工作。
 3. 用户后续明确指令优先于本文件。无需对已授权的常规开发反复请求许可。
 
 ## 分阶段执行
 
-- 按 Phase 1–6 推进；每阶段说明目标、实施、测试、遗留问题。
+- 获得新需求后按范围分阶段推进；每阶段说明目标、实施、测试、遗留问题。历史 Phase 1–6 仅供参考。
 - 阶段结束更新 `docs/PROJECT_STATUS.md`；架构决策变更同步 `PROJECT_CONTEXT.md`。
 - 标明“实现”“自动化通过”“实机验收”三个不同状态。
 - Phase 1 的 Windows 构建/解码/打包检查是跨平台风险门槛；未通过不得宣布门槛完成。
