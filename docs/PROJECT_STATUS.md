@@ -20,7 +20,7 @@
 | 原 Windows CI | [37746394788](https://github.com/RollingL/HDR_preview/actions/runs/37746394788) |
 | 原始便携包 | `HDRShelf-0.5.10-windows-x64.zip`，32,496,313 字节、97 条文件 |
 | SHA-256 | `220f0f4db306cd6b1b3558c20f066e3309963f5f17b32a325a8500dedd1e1373` |
-| 验证归档 | Release 的 `HDRShelf-0.5.10-validation.zip`、`SHA256SUMS.txt` |
+| 验证归档 | Release 的 `HDRShelf-0.5.10-validation.zip`、`HDRShelf-0.5.10-mac-rebuild-validation.zip`、`SHA256SUMS.txt` |
 | 包检查 | 隔离 PATH 启动/解码、ZIP CRC、版本和源码提交核对通过 |
 
 Windows 原有平台/GPU 限制共 10 项跳过，详情保存在验证归档。截图为合成素材的自动化应用截图，不冒充用户实机证据。Release 保存原始已验收 ZIP，包内文档保留构建时状态；最新接手/验收结论看 main。本次整理没有重新编译或替换 Windows 验收程序。
@@ -33,6 +33,7 @@ Windows 原有平台/GPU 限制共 10 项跳过，详情保存在验证归档。
 
 - 当前树仅保留源码、测试、资源、构建/环境脚本、依赖锁和有效文档；旧阶段报告与参考图从当前树移除，Git 历史 `cc33325` 可恢复。
 - 修正 Apple Silicon 依赖锁为标准 `@EXPLICIT`，131 个固定包均带校验值；移除旧电脑路径。安装脚本检查 CLT 和锁文件，缺锁不静默重新求解不同依赖。
-- GitHub 保留当前验收 Release 与对应 CI；旧便携产物、草稿和冗余工作流记录清理后不再作为交接入口。
-- 旧 Mac 的 build 目录和 .tools 为可重建生成物；远端存档核对完成后清理。实际用户图库/设置位于工作区之外，不属于本次开发目录清理。
-- **迁移验证：**全新克隆与独立安装/构建正在验证，结果随后更新；新 Mac 硬件尚未实际运行。
+- GitHub 已保留 v0.5.10 Release 与对应 CI，删除 37 条被替代的 Actions 记录及其产物、旧 v0.5.8 草稿；保留当前有效的 vcpkg 依赖缓存。main 和 Git 历史保留。
+- 旧 Mac 的 build 目录和 .tools 为可重建生成物；远端存档已核对，本轮清理全部 33 个生成目录（含独立迁移验证目录）。实际用户图库/设置位于工作区之外，不属于本次开发目录清理。
+- **迁移验证：**从 GitHub 全新克隆 `31e3b80`，安装 131 个锁定包，以独立 Qt/OIIO 路径完成编译、CTest 22/22（95.48 秒）。本机新目录验证通过，新 Mac 硬件尚未实际运行，不将此结果当作新机验收。
+- **整理检查：**本地 Markdown 链接与脚本语法通过；src/tests/Windows 构建依赖不变。Release 三份 ZIP 重新下载后 SHA-256 全部一致。程序包不依赖 Actions 保留期，旧文档可从 Git 历史恢复。

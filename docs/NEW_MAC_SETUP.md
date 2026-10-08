@@ -112,4 +112,4 @@ Mac 通过不代表 Windows 通过。Windows 构建依据 [.github/workflows/win
 
 ## 验证边界
 
-这份说明依据仓库脚本与依赖清单编写。新 Mac 尚未到位，不能把文档检查或旧 Mac 的恢复检查称作“新 Mac 已验证”。首次恢复时将机器架构、系统/编译器版本、构建和测试结果记入 [PROJECT_STATUS.md](PROJECT_STATUS.md)，然后按 [HANDOFF.md](HANDOFF.md) 等待或处理用户的新需求。
+已在当前 Mac 通过 GitHub 全新克隆、独立安装 131 个锁定包、编译及 22/22 回归（95.48 秒），记录保存在 Release 的 mac-rebuild-validation.zip。新 Mac 尚未到位，不能把文档检查或旧 Mac 的恢复检查称作“新 Mac 已验证”。首次恢复时将机器架构、系统/编译器版本、构建和测试结果记入 [PROJECT_STATUS.md](PROJECT_STATUS.md)，然后按 [HANDOFF.md](HANDOFF.md) 等待或处理用户的新需求。
