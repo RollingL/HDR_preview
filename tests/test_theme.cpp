@@ -5,7 +5,11 @@
 #include <QStyleHints>
 #include <QPushButton>
 #include <QComboBox>
+#include <QAbstractItemView>
+#include <QStyledItemDelegate>
+#include <QStandardItemModel>
 #include <QFont>
+#include <QDir>
 #include <QtTest>
 #include <cmath>
 using namespace hdr;
@@ -99,6 +103,26 @@ private slots:
                     if(std::abs(pixel.red()-background.red())+std::abs(pixel.green()-background.green())+std::abs(pixel.blue()-background.blue())>45)++changed;
                 }
             QVERIFY2(changed>5,"The combo arrow must have visible strokes in both themes");
+        }
+    }
+    void comboPopupKeepsNativeSelectionAndTheme() {
+        QComboBox combo;combo.addItems({QStringLiteral("名称"),QStringLiteral("不可用"),QStringLiteral("修改时间")});
+        auto *model=qobject_cast<QStandardItemModel*>(combo.model());QVERIFY(model);model->item(1)->setEnabled(false);
+        combo.resize(180,42);combo.show();combo.ensurePolished();
+        QVERIFY(qobject_cast<QStyledItemDelegate*>(combo.itemDelegate()));
+        for(auto scheme:{Qt::ColorScheme::Light,Qt::ColorScheme::Dark}){
+            setScheme(scheme);QTRY_COMPARE(ui::isDarkTheme(),scheme==Qt::ColorScheme::Dark);
+            combo.setEnabled(true);combo.setCurrentIndex(0);combo.setFocus();
+            QTest::keyClick(&combo,Qt::Key_Down);QCOMPARE(combo.currentIndex(),2);
+            combo.showPopup();QTRY_VERIFY(combo.view()->isVisible());
+            const auto capture=qEnvironmentVariable("HDRSHELF_COMBO_SCREENSHOT_DIR");
+            if(!capture.isEmpty()) {QDir().mkpath(capture);QTest::qWait(100);const auto name=scheme==Qt::ColorScheme::Dark?"dark":"light";QVERIFY(combo.view()->window()->grab().save(capture+"/popup-"+name+".png"));QVERIFY(combo.grab().save(capture+"/combo-"+name+".png"));}
+            const auto row=combo.view()->visualRect(combo.model()->index(0,0));
+            QVERIFY(row.height()>=32);QVERIFY(row.height()<=44);
+            QCOMPARE(combo.view()->palette().color(QPalette::Highlight),QColor(ui::SelectionBackground));
+            QTest::keyClick(combo.view(),Qt::Key_Escape);QTRY_VERIFY(!combo.view()->isVisible());QCOMPARE(combo.currentIndex(),2);
+            combo.setEnabled(false);QCoreApplication::processEvents();
+            QCOMPARE(combo.palette().color(QPalette::Disabled,QPalette::Text),QColor(ui::TextMuted));
         }
     }
     void cleanupTestCase() { QGuiApplication::styleHints()->unsetColorScheme(); }

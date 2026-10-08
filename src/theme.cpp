@@ -9,6 +9,10 @@
 #include <QStyleHints>
 #include <QWidget>
 #include <QVariant>
+#include <QComboBox>
+#include <QStyledItemDelegate>
+#include <QAbstractItemView>
+#include <QEvent>
 namespace hdr {
 void configureGraphics() {
     QSurfaceFormat format;
@@ -17,6 +21,30 @@ void configureGraphics() {
     QSurfaceFormat::setDefaultFormat(format);
 }
 namespace {
+class ComboItemDelegate final : public QStyledItemDelegate {
+public:
+    explicit ComboItemDelegate(QObject *parent):QStyledItemDelegate(parent){}
+    QSize sizeHint(const QStyleOptionViewItem &option,const QModelIndex &index)const override {
+        auto result=QStyledItemDelegate::sizeHint(option,index);
+        result.setHeight(qMax(32,result.height()));return result;
+    }
+};
+void styleCombo(QComboBox *combo){
+    if(combo->property("hdrPopupStyled").toBool())return;
+    combo->setProperty("hdrPopupStyled",true);
+    // A standard item delegate follows item-view QSS consistently, instead of
+    // the platform's menu delegate/checkmark rendering. Selection stays Qt's.
+    combo->setItemDelegate(new ComboItemDelegate(combo));
+    combo->view()->setMouseTracking(true);
+}
+class ComboStyleFilter final : public QObject {
+public:
+    explicit ComboStyleFilter(QObject *parent):QObject(parent){}
+    bool eventFilter(QObject *object,QEvent *event)override {
+        if(event->type()==QEvent::Polish)if(auto *combo=qobject_cast<QComboBox*>(object))styleCombo(combo);
+        return false;
+    }
+};
 void refreshTheme(QApplication &app, Qt::ColorScheme scheme) {
     // Unknown follows the established dark default until the OS reports a scheme.
     const bool dark=scheme!=Qt::ColorScheme::Light;
@@ -90,11 +118,18 @@ QToolButton[role="quiet"]:hover, QPushButton[role="quiet"]:hover { background:@r
 QLineEdit, QComboBox, QDoubleSpinBox, QSpinBox { background:@input; color:@text; border:1px solid @border; border-radius:6px; padding:5px 9px; min-height:22px; selection-background-color:@selected; selection-color:white; }
 QLineEdit:focus, QComboBox:focus, QDoubleSpinBox:focus, QSpinBox:focus, QTextEdit:focus, QPlainTextEdit:focus { border-color:@accent; }
 QLineEdit#searchEdit { padding-left:12px; min-height:26px; font-size:16px; border-radius:8px; }
-QComboBox { padding-right:24px; }
-QComboBox::drop-down { subcontrol-origin:padding; subcontrol-position:top right; width:24px; border:0; }
+QComboBox { padding-right:30px; }
+QComboBox:hover { border-color:@hoverBorder; }
+QComboBox:on { border-color:@accent; }
+QComboBox:focus, QComboBox:focus:hover { border-color:@accent; }
+QComboBox::drop-down { subcontrol-origin:padding; subcontrol-position:top right; width:28px; border:0; background:transparent; }
 QComboBox::down-arrow { image:url(:/icons/chevron-down-light.svg); width:14px; height:14px; }
-QComboBox QAbstractItemView { background:@raised; color:@text; selection-background-color:@selected; selection-color:white; padding:4px; border:1px solid @border; }
-QComboBox QAbstractItemView::item { min-height:28px; }
+QComboBox QAbstractItemView { background:@raised; color:@text; selection-background-color:@selected; selection-color:white; padding:4px; border:1px solid @hoverBorder; border-radius:6px; outline:0; }
+QComboBox QAbstractItemView::item { min-height:20px; padding:6px 10px; margin:1px 2px; border:0; border-radius:4px; }
+QComboBox QAbstractItemView::item:hover { background:@hover; color:@text; }
+QComboBox QAbstractItemView::item:selected { background:@selected; color:white; }
+QComboBox QAbstractItemView::item:selected:hover { background:@selectedHover; color:white; }
+QComboBox QAbstractItemView::item:disabled { background:transparent; color:@disabledText; }
 QListView, QTreeWidget, QTextEdit, QPlainTextEdit { background:@background; border:1px solid @border; border-radius:6px; padding:4px; }
 QListView#galleryView, QTreeView#directoryTree { background:transparent; border:0; padding:0; outline:none; }
 QTreeView::item { min-height:28px; padding:2px; }
@@ -210,7 +245,7 @@ QProgressBar::chunk { background:@accent; border-radius:2px; }
     sheet.replace("@text",ui::TextPrimary);
     if(!dark)sheet.replace("chevron-down-light.svg","chevron-down-dark.svg");
     app.setStyleSheet(sheet);
-    for(auto *widget:app.allWidgets())widget->update();
+    for(auto *widget:app.allWidgets()){if(auto *combo=qobject_cast<QComboBox*>(widget))styleCombo(combo);widget->update();}
 }
 }
 void applyTheme(QApplication &app) {
@@ -219,6 +254,7 @@ void applyTheme(QApplication &app) {
     if(!app.property("hdrThemeConnected").toBool()){
         app.setProperty("hdrThemeConnected",true);
         app.setStyle(QStyleFactory::create("Fusion"));
+        app.installEventFilter(new ComboStyleFilter(&app));
         QFont font=app.font();
 #ifdef Q_OS_WIN
         font.setFamilies({QStringLiteral("Microsoft YaHei UI"),QStringLiteral("Microsoft YaHei"),QStringLiteral("Segoe UI")});

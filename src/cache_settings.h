@@ -16,13 +16,14 @@ protected:
     void closeEvent(QCloseEvent *event) override;
 private:
     void run(const QString &root,bool clear);
+    void resetApplication();
     GalleryWindow &gallery_;
     QLineEdit *parent_;
     QLabel *current_,*status_;
-    QPushButton *browse_,*apply_,*clear_,*close_;
+    QPushButton *browse_,*apply_,*clear_,*close_,*reset_;
     QTimer wait_;
     QFutureWatcher<QString> task_;
-    bool busy_=false,wasPaused_=false;
+    bool busy_=false,wasPaused_=false,resetting_=false;
     std::function<void()> pending_;
 };
 }

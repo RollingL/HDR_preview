@@ -8,6 +8,9 @@
 #include <QDialogButtonBox>
 #include <QTextEdit>
 #include <QFile>
+#include <QDirIterator>
+#include <QDir>
+#include <QProgressBar>
 #include <QImage>
 #include <QLabel>
 #include <QMenu>
@@ -23,10 +26,31 @@ class DuplicateDialogTests final:public QObject {
     Q_OBJECT
     static bool add(Catalog &catalog,const QString &path,const QByteArray &bytes,const QString &cache={}){QFile file(path);if(!file.open(QIODevice::WriteOnly)||file.write(bytes)!=bytes.size())return false;file.close();Entry e;e.path=normalizedPath(path);e.displayPath=displayPathForFile(path);e.size=bytes.size();e.version=fileVersion(path);e.format="hdr";catalog.upsert({e});if(!cache.isEmpty()){DecodeService decoder(cache);QImage image(192,96,QImage::Format_RGB32);image.fill(QColor(76,118,160));if(!image.save(decoder.thumbnailPath(e)))return false;}return true;}
 private slots:
+    void openingRemainsIdleUntilExplicitStart(){
+        QTemporaryDir temp;Catalog catalog(temp.filePath("db"));QVERIFY(catalog.open());
+        const auto cache=temp.filePath("cache");
+        QVERIFY(add(catalog,temp.filePath("A.HDR"),"identical source bytes"));QVERIFY(add(catalog,temp.filePath("B.HDR"),"identical source bytes"));
+        const auto before=catalog.entries();QSignalSpy changes(&catalog,&Catalog::changed);
+        DuplicateDialog dialog(catalog,cache);
+        auto cacheFiles=[&]{QStringList paths;QDirIterator it(cache,QDir::Files,QDirIterator::Subdirectories);while(it.hasNext())paths<<it.next();paths.sort();return paths;};
+        const auto initialCache=cacheFiles();dialog.show();
+        auto *scan=dialog.findChild<QPushButton*>("duplicatesScanButton"),*cancel=dialog.findChild<QPushButton*>("duplicatesCancelButton"),*clean=dialog.findChild<QPushButton*>("duplicatesCleanButton");
+        auto *tree=dialog.findChild<QTreeWidget*>("duplicateGroups");auto *status=dialog.findChild<QLabel*>("duplicateStatus");QVERIFY(scan&&cancel&&clean&&tree&&status);
+        QVERIFY(!dialog.busy());QVERIFY(scan->isEnabled());QCOMPARE(scan->text(),QString("开始查重"));QVERIFY(!cancel->isEnabled());QVERIFY(!clean->isEnabled());
+        const QString initialStatus=status->text();QVERIFY(initialStatus.contains("尚未开始"));
+        // Give queued startup callbacks and potential decoder deliveries time to run.
+        QTest::qWait(300);QVERIFY(!dialog.busy());QCOMPARE(tree->topLevelItemCount(),0);QCOMPARE(status->text(),initialStatus);QCOMPARE(changes.size(),0);QCOMPARE(cacheFiles(),initialCache);
+        const auto after=catalog.entries();QCOMPARE(after.size(),before.size());
+        for(int i=0;i<before.size();++i){QCOMPARE(after[i].path,before[i].path);QCOMPARE(after[i].version,before[i].version);QCOMPARE(after[i].status,before[i].status);QCOMPARE(after[i].width,before[i].width);QCOMPARE(after[i].error,before[i].error);QCOMPARE(fileVersion(before[i].path),before[i].version);}
+        QCOMPARE(dialog.findChild<QProgressBar*>()->value(),0);
+        // Starting remains functional and enters a real task synchronously.
+        QTest::mouseClick(scan,Qt::LeftButton);QVERIFY(dialog.busy());QCOMPARE(scan->text(),QString("重新查重"));
+        QTRY_COMPARE_WITH_TIMEOUT(tree->topLevelItemCount(),1,10000);
+    }
     void allGroupsThumbnailsAndDefaultCancel(){
         QTemporaryDir temp;Catalog catalog(temp.filePath("db"));QVERIFY(catalog.open());const auto cache=temp.filePath("cache");
         const auto a=temp.filePath("First.HDR"),b=temp.filePath("Second.HDR"),c=temp.filePath("Third.HDR"),d=temp.filePath("Fourth.HDR");QVERIFY(add(catalog,a,"identical bytes",cache));QVERIFY(add(catalog,b,"identical bytes",cache));QVERIFY(add(catalog,c,"another equal size",cache));QVERIFY(add(catalog,d,"another equal size",cache));
-        DuplicateDialog dialog(catalog,cache);dialog.show();auto *tree=dialog.findChild<QTreeWidget*>("duplicateGroups");auto *clean=dialog.findChild<QPushButton*>("duplicatesCleanButton");QVERIFY(tree&&clean);QCOMPARE(dialog.windowTitle(),QString("文件查重"));
+        DuplicateDialog dialog(catalog,cache);dialog.show();dialog.findChild<QPushButton*>("duplicatesScanButton")->click();auto *tree=dialog.findChild<QTreeWidget*>("duplicateGroups");auto *clean=dialog.findChild<QPushButton*>("duplicatesCleanButton");QVERIFY(tree&&clean);QCOMPARE(dialog.windowTitle(),QString("文件查重"));
         QTRY_COMPARE_WITH_TIMEOUT(tree->topLevelItemCount(),2,10000);QVERIFY(!dialog.busy());QVERIFY(!clean->isEnabled());
         for(int g=0;g<2;++g){auto *group=tree->topLevelItem(g);QVERIFY(group->isExpanded());QCOMPARE(group->childCount(),2);for(int m=0;m<2;++m){auto *item=group->child(m);QCOMPARE(item->checkState(0),Qt::Unchecked);QVERIFY(item->text(1).endsWith(".HDR"));QVERIFY(item->toolTip(1).contains(temp.path()));}}
         QTRY_VERIFY(dialog.property("thumbnailCacheEntries").toInt()>0);
@@ -39,7 +63,7 @@ private slots:
     void contextMenuChecksSingleAndSelectedBatch(){
         QTemporaryDir temp;Catalog catalog(temp.filePath("db"));QVERIFY(catalog.open());const auto cache=temp.filePath("cache");
         QVERIFY(add(catalog,temp.filePath("A.HDR"),"first pair",cache));QVERIFY(add(catalog,temp.filePath("B.HDR"),"first pair",cache));QVERIFY(add(catalog,temp.filePath("C.HDR"),"second pair bytes",cache));QVERIFY(add(catalog,temp.filePath("D.HDR"),"second pair bytes",cache));
-        DuplicateDialog dialog(catalog,cache);dialog.show();auto *tree=dialog.findChild<QTreeWidget*>("duplicateGroups");QTRY_COMPARE_WITH_TIMEOUT(tree->topLevelItemCount(),2,10000);QVERIFY(!dialog.findChild<QTextEdit*>());QVERIFY(!dialog.findChild<QPushButton*>("duplicateDetailsButton")->isVisible());
+        DuplicateDialog dialog(catalog,cache);dialog.show();dialog.findChild<QPushButton*>("duplicatesScanButton")->click();auto *tree=dialog.findChild<QTreeWidget*>("duplicateGroups");QTRY_COMPARE_WITH_TIMEOUT(tree->topLevelItemCount(),2,10000);QVERIFY(!dialog.findChild<QTextEdit*>());QVERIFY(!dialog.findChild<QPushButton*>("duplicateDetailsButton")->isVisible());
         auto invoke=[&](QTreeWidgetItem *item,const char *name,bool enabled=true){tree->scrollToItem(item);bool observed=false;QTimer::singleShot(0,&dialog,[&]{auto *menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());if(!menu)return;auto *action=menu->findChild<QAction*>(name);if(!action){menu->close();return;}observed=action->isEnabled()==enabled;if(enabled){menu->setActiveAction(action);QTest::keyClick(menu,Qt::Key_Return);}else QTest::keyClick(menu,Qt::Key_Escape);});QMetaObject::invokeMethod(tree,"customContextMenuRequested",Qt::DirectConnection,Q_ARG(QPoint,tree->visualItemRect(item).center()));return observed;};
         auto *first=tree->topLevelItem(0)->child(0),*second=tree->topLevelItem(0)->child(1),*third=tree->topLevelItem(1)->child(0);
         tree->clearSelection();first->setSelected(true);second->setSelected(true);QVERIFY(invoke(first,"duplicateCheckAction"));QCOMPARE(first->checkState(0),Qt::Checked);QCOMPARE(second->checkState(0),Qt::Checked);QCOMPARE(tree->selectedItems().size(),2);QVERIFY(!dialog.findChild<QPushButton*>("duplicatesCleanButton")->isEnabled());
@@ -54,7 +78,7 @@ private slots:
         QFETCH(bool,partialFailure);QTemporaryDir temp;Catalog catalog(temp.filePath("db"));QVERIFY(catalog.open());const auto cache=temp.filePath("cache");
         QVERIFY(add(catalog,temp.filePath("A.HDR"),"first duplicate",cache));QVERIFY(add(catalog,temp.filePath("B.HDR"),"first duplicate",cache));QVERIFY(add(catalog,temp.filePath("C.HDR"),"second duplicate payload",cache));QVERIFY(add(catalog,temp.filePath("D.HDR"),"second duplicate payload",cache));catalog.setFavorites(catalog.entries(),true);
         const auto failed=std::make_shared<QString>();DuplicateTrash trash=[failed](const QString &path,QString *error){if(path==*failed){if(error)*error="injected recycle failure";return false;}if(QFile::rename(path,path+".recycled"))return true;if(error)*error="temporary fixture rename failed";return false;};
-        DuplicateDialog dialog(catalog,cache,nullptr,trash);dialog.show();auto *tree=dialog.findChild<QTreeWidget*>("duplicateGroups");QTRY_COMPARE_WITH_TIMEOUT(tree->topLevelItemCount(),2,10000);
+        DuplicateDialog dialog(catalog,cache,nullptr,trash);dialog.show();dialog.findChild<QPushButton*>("duplicatesScanButton")->click();auto *tree=dialog.findChild<QTreeWidget*>("duplicateGroups");QTRY_COMPARE_WITH_TIMEOUT(tree->topLevelItemCount(),2,10000);
         QStringList selected,retained;for(int g=0;g<2;++g){auto *group=tree->topLevelItem(g);selected<<normalizedPath(group->child(0)->toolTip(1));retained<<normalizedPath(group->child(1)->toolTip(1));group->child(0)->setCheckState(0,Qt::Checked);}if(partialFailure)*failed=selected.last();
         bool accepted=false;QTimer::singleShot(0,&dialog,[&]{auto *confirm=dialog.findChild<QDialog*>("duplicateCleanupConfirmation");if(!confirm)return;auto *buttons=confirm->findChild<QDialogButtonBox*>();if(!buttons)return;accepted=true;buttons->button(QDialogButtonBox::Yes)->click();});dialog.findChild<QPushButton*>("duplicatesCleanButton")->click();QVERIFY(accepted);
         QTRY_VERIFY_WITH_TIMEOUT(!dialog.busy(),10000);QCOMPARE(tree->topLevelItemCount(),0);QCOMPARE(catalog.entries().size(),partialFailure?3:2);
@@ -68,16 +92,16 @@ private slots:
     }
     void missingThumbnailsGeneratedInWorkers(){
         QTemporaryDir temp;Catalog catalog(temp.filePath("db"));QVERIFY(catalog.open());const auto path=temp.filePath("Original.HDR");auto output=OIIO::ImageOutput::create(path.toStdString());QVERIFY(output);OIIO::ImageSpec spec(4,2,3,OIIO::TypeDesc::FLOAT);QVERIFY(output->open(path.toStdString(),spec));QVector<float> pixels(24,.5f);QVERIFY(output->write_image(OIIO::TypeDesc::FLOAT,pixels.constData()));QVERIFY(output->close());QFile source(path);QVERIFY(source.open(QIODevice::ReadOnly));const auto bytes=source.readAll();source.close();QVERIFY(add(catalog,path,bytes));QVERIFY(add(catalog,temp.filePath("Copy.HDR"),bytes));
-        const auto cache=temp.filePath("cache");DuplicateDialog dialog(catalog,cache);dialog.show();auto ready=[&]{const auto entries=catalog.entries();return entries.size()==2&&entries[0].status=="ready"&&entries[1].status=="ready";};QTRY_VERIFY_WITH_TIMEOUT(ready(),20000);DecodeService reader(cache);for(const auto &entry:catalog.entries()){QCOMPARE(entry.width,4);QVERIFY(QFile::exists(reader.thumbnailPath(entry)));}QVERIFY(QFile::exists(path));
+        const auto cache=temp.filePath("cache");DuplicateDialog dialog(catalog,cache);dialog.show();dialog.findChild<QPushButton*>("duplicatesScanButton")->click();auto ready=[&]{const auto entries=catalog.entries();return entries.size()==2&&entries[0].status=="ready"&&entries[1].status=="ready";};QTRY_VERIFY_WITH_TIMEOUT(ready(),20000);DecodeService reader(cache);for(const auto &entry:catalog.entries()){QCOMPARE(entry.width,4);QVERIFY(QFile::exists(reader.thumbnailPath(entry)));}QVERIFY(QFile::exists(path));
     }
     void closeButtonEmitsFinished(){
-        QTemporaryDir temp;Catalog catalog(temp.filePath("db"));QVERIFY(catalog.open());QWidget host;DuplicateDialog dialog(catalog,temp.filePath("cache"),&host);dialog.show();QVERIFY(dialog.isWindow());QCOMPARE(dialog.findChild<QPushButton*>("duplicatesBackButton")->text(),QString("关闭"));QSignalSpy finished(&dialog,&QDialog::finished);QTest::qWait(100);QTRY_VERIFY(!dialog.busy());dialog.findChild<QPushButton*>("duplicatesBackButton")->click();QTRY_COMPARE(finished.count(),1);
+        QTemporaryDir temp;Catalog catalog(temp.filePath("db"));QVERIFY(catalog.open());QWidget host;DuplicateDialog dialog(catalog,temp.filePath("cache"),&host);dialog.show();QVERIFY(dialog.isWindow());QCOMPARE(dialog.findChild<QPushButton*>("duplicatesBackButton")->text(),QString("关闭"));QSignalSpy finished(&dialog,&QDialog::finished);dialog.findChild<QPushButton*>("duplicatesScanButton")->click();QTest::qWait(100);QTRY_VERIFY(!dialog.busy());dialog.findChild<QPushButton*>("duplicatesBackButton")->click();QTRY_COMPARE(finished.count(),1);
     }
     void closeCancelsWithoutBlockingOrDeleting(){
         QTemporaryDir temp;Catalog catalog(temp.filePath("db"));QVERIFY(catalog.open());QByteArray bytes(1024*1024,'x');for(int i=0;i<12;++i)QVERIFY(add(catalog,temp.filePath(QString("%1.hdr").arg(i)),bytes));
         auto *dialog=new DuplicateDialog(catalog,temp.filePath("cache"));QPointer<DuplicateDialog> guarded(dialog);dialog->setAttribute(Qt::WA_DeleteOnClose);dialog->show();dialog->findChild<QPushButton*>("duplicatesScanButton")->click();QVERIFY(dialog->busy());QElapsedTimer timer;timer.start();dialog->reject();QVERIFY(timer.elapsed()<1000);QTRY_VERIFY_WITH_TIMEOUT(guarded.isNull(),10000);for(int i=0;i<12;++i)QVERIFY(QFile::exists(temp.filePath(QString("%1.hdr").arg(i))));
     }
-    void emptyCatalogCompletes(){QTemporaryDir temp;Catalog catalog(temp.filePath("db"));QVERIFY(catalog.open());DuplicateDialog dialog(catalog,temp.filePath("cache"));dialog.show();QTest::qWait(100);QTRY_VERIFY_WITH_TIMEOUT(!dialog.busy(),10000);QCOMPARE(dialog.findChild<QTreeWidget*>("duplicateGroups")->topLevelItemCount(),0);QVERIFY(!dialog.findChild<QPushButton*>("duplicatesCleanButton")->isEnabled());}
+    void emptyCatalogCompletes(){QTemporaryDir temp;Catalog catalog(temp.filePath("db"));QVERIFY(catalog.open());DuplicateDialog dialog(catalog,temp.filePath("cache"));dialog.show();dialog.findChild<QPushButton*>("duplicatesScanButton")->click();QTest::qWait(100);QTRY_VERIFY_WITH_TIMEOUT(!dialog.busy(),10000);QCOMPARE(dialog.findChild<QTreeWidget*>("duplicateGroups")->topLevelItemCount(),0);QVERIFY(!dialog.findChild<QPushButton*>("duplicatesCleanButton")->isEnabled());}
 };
 int main(int argc,char **argv){if(argc==4&&QString::fromLocal8Bit(argv[1])=="--decode"){QCoreApplication app(argc,argv);return runWorker(app.arguments()[2],app.arguments()[3]);}QApplication app(argc,argv);applyTheme(app);DuplicateDialogTests tests;return QTest::qExec(&tests,argc,argv);}
 #include "test_duplicate_dialog.moc"

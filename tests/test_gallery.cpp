@@ -235,6 +235,31 @@ private slots:
         QCOMPARE(proxy.index(0,0).data().toString(),"b.hdr");QVERIFY(!model.index(1,0).data(Qt::DecorationRole).isValid());
         proxy.setRecent({a.path},true);QCOMPARE(proxy.rowCount(),1);
     }
+    void clearRecentOnlyWhenSelectedAndPersists() {
+        QTemporaryDir tmp;QVERIFY(tmp.isValid());const auto data=tmp.filePath("data");
+        Catalog catalog(data);QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));
+        const auto first=add(catalog,decoder,tmp.filePath("first.hdr"),2048,true);
+        const auto second=add(catalog,decoder,tmp.filePath("second.exr"),4096);
+        catalog.recordPreview(first.path);catalog.recordPreview(second.path);
+        GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.show();
+        auto *recent=window.findChild<QPushButton*>("recentButton");auto *clear=window.findChild<QPushButton*>("clearRecentButton");
+        auto *all=window.findChild<QPushButton*>("allMaterialsButton");auto *view=window.findChild<QListView*>("galleryView");
+        QVERIFY(recent&&clear&&all&&view);QVERIFY(!clear->isVisible());
+        recent->click();QVERIFY(clear->isVisible());QVERIFY(clear->isEnabled());QCOMPARE(view->model()->rowCount(),2);
+        if(!qEnvironmentVariableIsEmpty("HDRSHELF_RECENT_SCREENSHOT")){QTest::qWait(100);QVERIFY(window.grab().save(qEnvironmentVariable("HDRSHELF_RECENT_SCREENSHOT")));}
+        all->click();QVERIFY(!clear->isVisible());QCOMPARE(catalog.recentPaths().size(),2);
+        recent->click();clear->click();QVERIFY(recent->isChecked());QVERIFY(clear->isVisible());QVERIFY(!clear->isEnabled());
+        QCOMPARE(view->model()->rowCount(),0);QVERIFY(catalog.recentPaths().isEmpty());
+        QCOMPARE(catalog.entries().size(),2);const auto retained=catalog.entries();QVERIFY(std::any_of(retained.begin(),retained.end(),[&](const Entry &entry){return entry.path==first.path&&entry.favorite;}));
+        QVERIFY(QFileInfo::exists(first.path));QVERIFY(QFileInfo::exists(second.path));
+        Catalog reopened(data);QVERIFY(reopened.open());QVERIFY(reopened.recentPaths().isEmpty());QCOMPARE(reopened.entries().size(),2);
+        all->click();QVERIFY(!clear->isVisible());QCOMPARE(view->model()->rowCount(),2);
+        catalog.recordPreview(first.path);recent->click();QVERIFY(clear->isEnabled());QCOMPARE(view->model()->rowCount(),1);
+        auto *menu=window.findChild<QMenu*>("fileContextMenu");QVERIFY(menu);QVERIFY(!window.findChild<QAction*>("removeMissingAction"));
+        auto *trash=window.findChild<QAction*>("trashFilesAction");QVERIFY(trash);QCOMPARE(trash->text(),QString("删除文件"));QVERIFY(menu->actions().contains(trash));
+        for(const auto *action:menu->actions())QVERIFY(!action->text().contains("从图库移除"));
+        auto *banner=window.findChild<QPushButton*>("missingBanner");QVERIFY(banner);QVERIFY(!banner->text().contains("从图库移除"));
+    }
     void subdirectoriesRecentAndMissingBanner() {
         QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());
         const auto root=tmp.filePath("library"),child=root+"/outdoor/sunset";QVERIFY(QDir().mkpath(child));catalog.addRoot(root);
@@ -467,12 +492,55 @@ private slots:
         const auto parent=tmp.filePath("chosen");path->setText(parent);apply->click();
         const auto target=parent+"/HDRShelf-cache-v1";QTRY_COMPARE_WITH_TIMEOUT(window.cacheDirectory(),CacheStore::thumbnails(target),10000);QTRY_VERIFY(apply->isEnabled());
         QCOMPARE(QSettings().value("cache/parent").toString(),parent);
+        const auto knownRoots=QSettings().value("cache/knownRoots").toStringList();
+        QVERIFY(knownRoots.contains(root));QVERIFY(knownRoots.contains(target));
         QFile png(decoder.thumbnailPath(entry));QVERIFY(png.open(QIODevice::WriteOnly));png.write("temporary cached bytes");png.close();
         QFile unrelated(parent+"/keep.exr");QVERIFY(unrelated.open(QIODevice::WriteOnly));unrelated.write("source stays");unrelated.close();
         clear->click();QTRY_VERIFY_WITH_TIMEOUT(clear->isEnabled(),10000);QVERIFY(!QFile::exists(png.fileName()));QVERIFY(window.readingPaused());
         QVERIFY(QFile::exists(entry.path));QVERIFY(QFile::exists(unrelated.fileName()));QVERIFY(catalog.entries().first().favorite);QCOMPARE(catalog.recentPaths(),QStringList{entry.path});
         QVERIFY(QFile::exists(CacheStore::thumbnails(root)+"/"+QFileInfo(png.fileName()).fileName()));
         const auto screenshot=qEnvironmentVariable("HDRSHELF_CACHE_SCREENSHOT");if(!screenshot.isEmpty())dialog.grab().save(screenshot);
+    }
+    void resetSettingsConfirmationWaitsWithoutDeletingData() {
+        QTemporaryDir tmp;QVERIFY(tmp.isValid());
+        const auto cacheRoot=tmp.filePath("HDRShelf-cache-v1"),library=tmp.filePath("library");
+        QVERIFY(CacheStore::prepare(cacheRoot));QVERIFY(QDir().mkpath(library));
+        Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());catalog.addRoot(library);
+        DecodeService decoder(CacheStore::thumbnails(cacheRoot));
+        const auto entry=add(catalog,decoder,library+"/source.hdr",64,true);catalog.recordPreview(entry.path);
+        GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.show();
+        CacheSettingsDialog dialog(window);dialog.show();
+        auto *reset=dialog.findChild<QPushButton*>("resetApplicationButton");QVERIFY(reset);
+        QSignalSpy requested(&window,&GalleryWindow::resetRequested);
+        bool defaultIsCancel=false,answerFound=false;
+        auto answerRole=QMessageBox::RejectRole;
+        QTimer answer;answer.setInterval(10);
+        connect(&answer,&QTimer::timeout,&dialog,[&]{
+            auto *box=dialog.findChild<QMessageBox*>("resetApplicationConfirmation");
+            if(!box||!box->isVisible())return;
+            answer.stop();
+            defaultIsCancel=box->defaultButton()&&box->buttonRole(box->defaultButton())==QMessageBox::RejectRole;
+            for(auto *button:box->buttons())if(box->buttonRole(button)==answerRole){answerFound=true;button->click();return;}
+            box->reject(); // A missing role must fail the test without leaving a modal loop open.
+        });
+        answer.start();reset->click();
+        QVERIFY(answerFound);QVERIFY(defaultIsCancel);QCOMPARE(requested.count(),0);QVERIFY(!window.fileOperationsBusy());QVERIFY(dialog.isVisible());
+        QCOMPARE(catalog.roots(),QStringList{normalizedPath(library)});QCOMPARE(catalog.entries().size(),1);QVERIFY(catalog.entries().front().favorite);
+        QCOMPARE(catalog.recentPaths(),QStringList{entry.path});QVERIFY(QFileInfo::exists(entry.path));QVERIFY(QFileInfo::exists(decoder.thumbnailPath(entry)));
+        bool readyAtSignal=false,busyAtSignal=false,acceptedAtSignal=false,preservedAtSignal=false;
+        connect(&window,&GalleryWindow::resetRequested,&dialog,[&]{
+            readyAtSignal=window.resetReady()&&window.readsIdle();busyAtSignal=window.fileOperationsBusy();acceptedAtSignal=dialog.result()==QDialog::Accepted;
+            const auto entries=catalog.entries();preservedAtSignal=entries.size()==1&&entries.front().favorite&&catalog.recentPaths()==QStringList{entry.path}&&QFileInfo::exists(entry.path);
+        });
+        // Exercise cancellation of a real scan over temporary data. Main's
+        // destructive reset handler is deliberately not connected in this test.
+        auto *scan=window.findChild<QPushButton*>("refreshButton");QVERIFY(scan);scan->click();QVERIFY(!scan->isEnabled());
+        answerRole=QMessageBox::DestructiveRole;answerFound=false;defaultIsCancel=false;answer.start();reset->click();
+        QVERIFY(answerFound);QVERIFY(defaultIsCancel);QVERIFY(window.fileOperationsBusy());
+        QTRY_COMPARE_WITH_TIMEOUT(requested.count(),1,10000);
+        QVERIFY(readyAtSignal);QVERIFY(busyAtSignal);QVERIFY(acceptedAtSignal);QVERIFY(preservedAtSignal);QVERIFY(!dialog.isVisible());
+        QFile source(entry.path);QVERIFY(source.open(QIODevice::ReadOnly));QCOMPARE(source.readAll(),QByteArray("cached gallery fixture"));source.close();
+        window.setFileOperationsBusy(false);window.close();
     }
     void searchAndStableRefresh() {
         QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());

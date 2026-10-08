@@ -7,6 +7,7 @@
 #include <QTemporaryDir>
 #include <QGraphicsView>
 #include <QDoubleSpinBox>
+#include <QLineEdit>
 #include <QSlider>
 #include <QComboBox>
 #include <QPushButton>
@@ -154,6 +155,13 @@ private slots:
         QCOMPARE(dialog.displayedRegion(),QRect(0,0,e.width,e.height));
         auto *ev=dialog.findChild<QDoubleSpinBox*>("previewExposure");auto *slider=dialog.findChild<QSlider*>("previewExposureSlider");auto *mapping=dialog.findChild<QComboBox*>("previewToneMapping");
         QVERIFY(ev&&slider&&mapping);
+        QCOMPARE(ev->buttonSymbols(),QAbstractSpinBox::NoButtons);
+        QVERIFY(!ev->isReadOnly());
+        auto *numericEditor=ev->findChild<QLineEdit*>();QVERIFY(numericEditor);
+        numericEditor->setFocus();numericEditor->selectAll();
+        QTest::keyClicks(numericEditor,ev->locale().toString(1.25,'f',2));QTest::keyClick(numericEditor,Qt::Key_Return);
+        QCOMPARE(ev->value(),1.25);QCOMPARE(slider->value(),125);
+        slider->setValue(-75);QCOMPARE(ev->value(),-.75);
         QElapsedTimer feedback;feedback.start();
         ev->setValue(8);ev->setValue(-8);ev->setValue(2);
         QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);QCOMPARE(slider->value(),200);

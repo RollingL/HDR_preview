@@ -56,12 +56,14 @@ public:
     bool readingPaused() const;
     void resetThumbnailScheduling();
     bool readsIdle() const;
+    bool resetReady() const;
     QString cacheDirectory() const;
     void setCacheDirectory(const QString &directory);
 signals:
     void duplicatesRequested();
     void diagnosticsRequested();
     void fileOperationsCloseRequested();
+    void resetRequested();
 protected:
     void closeEvent(QCloseEvent *event) override;
     bool eventFilter(QObject *watched,QEvent *event) override;

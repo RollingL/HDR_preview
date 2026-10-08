@@ -135,7 +135,7 @@ struct PreviewDialog::State {
         auto *controls=new QHBoxLayout(adjustments);controls->setContentsMargins(12,10,12,10);controls->setSpacing(10);
         layout->addWidget(adjustments);controls->addWidget(new QLabel("曝光 EV",q));
         slider=new QSlider(Qt::Horizontal,q);slider->setObjectName("previewExposureSlider");slider->setRange(-1000,1000);controls->addWidget(slider,1);
-        ev=new QDoubleSpinBox(q);ev->setObjectName("previewExposure");ev->setRange(-10,10);ev->setDecimals(2);ev->setSingleStep(.1);controls->addWidget(ev);
+        ev=new QDoubleSpinBox(q);ev->setObjectName("previewExposure");ev->setButtonSymbols(QAbstractSpinBox::NoButtons);ev->setRange(-10,10);ev->setDecimals(2);ev->setSingleStep(.1);controls->addWidget(ev);
         automatic=new QPushButton("自动曝光",q);automatic->setObjectName("previewAutoExposure");automatic->setCheckable(true);automatic->setIcon(ui::icon(u"sun"));
         automatic->setToolTip("开启时自动计算曝光；关闭恢复手动值。手动调整曝光会退出自动模式。");controls->addWidget(automatic);
         mapping=new QComboBox(q);mapping->setObjectName("previewToneMapping");mapping->addItems({"Reinhard","线性截断"});controls->addWidget(mapping);

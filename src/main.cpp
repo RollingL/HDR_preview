@@ -1,4 +1,9 @@
 #include "cache_store.h"
+#include "reset_store.h"
+#include <QSettings>
+#include <QProgressDialog>
+#include <QCloseEvent>
+#include <QDir>
 #ifdef HDRSHELF_VISUAL_CAPTURE
 #include "visual_capture.h"
 #include <QSettings>
@@ -35,6 +40,13 @@
 #include <QHBoxLayout>
 #include <QFile>
 #include <QUrl>
+class ResetProgressDialog final : public QProgressDialog {
+public:
+    using QProgressDialog::QProgressDialog;
+    void reject() override {} // Cleanup is already committed; wait for its result.
+protected:
+    void closeEvent(QCloseEvent *event) override { event->ignore(); }
+};
 // A deliberately separate Phase 1 probe: it never operates on user artwork.
 class ProbeDragButton : public QPushButton {
 public:
@@ -60,13 +72,15 @@ int main(int argc,char **argv) {
     hdr::configureGraphics();
     QApplication app(argc,argv);
     hdr::applyTheme(app);
-    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.5.5");
+    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.5.6");
     qRegisterMetaType<hdr::Entries>(); qRegisterMetaType<hdr::DecodeResult>();
     QTemporaryDir smokeDir;
     const bool smoke=app.arguments().contains("--smoke-test");
+    bool resetSmoke=false;
+    if(smoke){QSettings::setDefaultFormat(QSettings::IniFormat);QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,smokeDir.filePath("settings"));}
 #ifdef HDRSHELF_VISUAL_CAPTURE
     const bool visualCapture=smoke&&!qEnvironmentVariableIsEmpty("HDRSHELF_VISUAL_CAPTURE_DIR");
-    if(visualCapture){QSettings::setDefaultFormat(QSettings::IniFormat);QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,smokeDir.filePath("settings"));}
+    resetSmoke=smoke&&app.arguments().contains("--reset-smoke-test");
 #endif
     auto data=smoke?smokeDir.path():QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     hdr::SingleInstance instance;
@@ -89,6 +103,8 @@ int main(int argc,char **argv) {
         else QMessageBox::critical(nullptr, "无法启动 HDR Shelf", instance.error());
         return 1;
     }
+    bool resetRequested=false;QStringList resetRoots;
+    const int applicationResult=[&]() -> int {
     hdr::Diagnostics diagnostics(data);
     hdr::Catalog catalog(data);
     QObject::connect(&catalog,&hdr::Catalog::failure,&app,[](const QString &error){hdr::Diagnostics::record("索引异常："+error);}); if(!catalog.open()) { if(smoke) qCritical().noquote()<<catalog.error(); else QMessageBox::critical(nullptr,"索引无法打开",catalog.error()); return 1; }
@@ -104,10 +120,23 @@ int main(int argc,char **argv) {
     }
     QString migrationError;
     if(!hdr::CacheStore::migrateLegacy(data,cacheRoot,&migrationError))qWarning().noquote()<<migrationError;
+    if(!smoke){QSettings settings;auto roots=settings.value("cache/knownRoots").toStringList();roots<<cacheRoot;roots.removeDuplicates();settings.setValue("cache/knownRoots",roots);}
     hdr::DecodeService decoder(hdr::CacheStore::thumbnails(cacheRoot));
+    if(resetSmoke){
+        const auto source=data+"/library/source.hdr";QDir().mkpath(QFileInfo(source).absolutePath());QFile file(source);if(!file.open(QIODevice::WriteOnly))return 1;file.write("reset fixture source stays");file.close();
+        hdr::Entry entry;entry.path=hdr::normalizedPath(source);entry.version=hdr::fileVersion(source);entry.format="hdr";
+        catalog.addRoot(QFileInfo(source).absolutePath());catalog.upsert({entry});catalog.setFavorites({entry},true);catalog.recordPreview(entry.path);
+        QSettings().setValue("reset-test",true);
+    }
     if (!app.arguments().contains("--risk-probe")) {
         hdr::GalleryWindow gallery(catalog,decoder);
+        if(resetSmoke)gallery.setReadingPaused(true);
         primaryWindow = &gallery;
+        QObject::connect(&gallery,&hdr::GalleryWindow::resetRequested,&app,[&]{
+            resetRoots=QSettings().value("cache/knownRoots").toStringList();
+            resetRoots<<QFileInfo(gallery.cacheDirectory()).absolutePath();resetRoots.removeDuplicates();
+            resetRequested=true;QTimer::singleShot(0,&app,[&app]{app.exit(0);});
+        });
         QObject::connect(&gallery,&hdr::GalleryWindow::diagnosticsRequested,&gallery,[&]{
             const auto destination=QFileDialog::getSaveFileName(&gallery,"导出诊断（包含本地路径，分享前请检查）","HDRShelf-diagnostics.txt","文本文件 (*.txt)");
             if(destination.isEmpty())return;
@@ -138,7 +167,12 @@ int main(int argc,char **argv) {
         gallery.show();
         if (activationPending) activateExisting();
         bool smokeEntered = false, smokeReturning = false;
-        if(smoke && app.arguments().contains("--duplicates-smoke-test")) {
+        if(resetSmoke){
+            gallery.setFileOperationsBusy(true);auto *wait=new QTimer(&gallery);wait->setInterval(25);
+            QObject::connect(wait,&QTimer::timeout,&gallery,[&gallery,wait]{if(gallery.resetReady()){wait->stop();emit gallery.resetRequested();}});wait->start();
+            QTimer::singleShot(10000,&gallery,[&app]{app.exit(1);});
+        }
+        else if(smoke && app.arguments().contains("--duplicates-smoke-test")) {
             QTimer::singleShot(0, &gallery, &hdr::GalleryWindow::duplicatesRequested);
             auto *check = new QTimer(&gallery);
             check->setInterval(25);
@@ -212,4 +246,25 @@ int main(int argc,char **argv) {
     if (activationPending) activateExisting();
     if(smoke) QTimer::singleShot(250,&app,&QCoreApplication::quit);
     return app.exec();
+    }(); // Destroy gallery, readers, catalog and diagnostics before removing data.
+    if(!resetRequested)return applicationResult;
+    app.setQuitOnLastWindowClosed(false);
+    ResetProgressDialog progress("正在清理应用数据和缓存…",QString(),0,0);
+    progress.setWindowTitle("完全重置软件");progress.setCancelButton(nullptr);progress.setMinimumDuration(0);progress.setAutoClose(false);
+    QFutureWatcher<QString> cleanup;
+    QObject::connect(&cleanup,&QFutureWatcher<QString>::finished,&app,[&app]{app.exit(0);});
+    QTimer::singleShot(0,&app,[&]{cleanup.setFuture(QtConcurrent::run([data,resetRoots]{QString error;hdr::ResetStore::clear(data,resetRoots,&error);return error;}));});
+    progress.show();app.exec();progress.hide();
+    QString error=cleanup.result();
+    if(error.isEmpty()){QSettings settings;settings.clear();settings.sync();if(settings.status()!=QSettings::NoError)error="设置未能清除，请检查应用设置的写入权限。";}
+    if(resetSmoke){
+        if(!error.isEmpty()){qCritical().noquote()<<error;return 1;}
+        QFile source(data+"/library/source.hdr");if(!source.open(QIODevice::ReadOnly)||source.readAll()!="reset fixture source stays")return 1;
+        for(const auto *name:{"catalog.sqlite","favorites.json","recent-previews.json","logs/session.log"})if(QFile::exists(data+"/"+name))return 1;
+        if(!QSettings().allKeys().isEmpty())return 1;
+        hdr::Catalog fresh(data);return fresh.open()&&fresh.roots().isEmpty()&&fresh.entries().isEmpty()&&fresh.recentPaths().isEmpty()?0:1;
+    }
+    if(error.isEmpty())QMessageBox::information(nullptr,"重置完成","应用数据和已记录位置的缓存已清除，源素材保留。软件即将退出，下次启动为初始状态。");
+    else QMessageBox::warning(nullptr,"重置未完成","部分内容可能已清理，尚未恢复初始状态。软件即将退出，请排除问题后重新打开重试。\n\n"+error);
+    return error.isEmpty()?0:1;
 }
