@@ -42,13 +42,13 @@ private slots:
 #ifdef Q_OS_UNIX
         QVERIFY(::symlink(QFile::encodeName(target).constData(),QFile::encodeName(alias).constData())==0);
 #elif defined(Q_OS_WIN)
-        QProcess create;create.start("cmd",{"/c","mklink","/J",alias,target});QVERIFY(create.waitForFinished());QVERIFY(create.exitCode()==0);
+        QProcess create;create.start("cmd.exe",{"/c","mklink","/J",QDir::toNativeSeparators(alias),QDir::toNativeSeparators(target)});QVERIFY(create.waitForFinished());QVERIFY2(create.exitCode()==0,qPrintable(QString::fromLocal8Bit(create.readAllStandardError())));
 #else
         QSKIP("No directory-link fixture on this platform");
 #endif
         QString error;QVERIFY(!ResetStore::clear(data,{},&error));QVERIFY(!ResetStore::clear(alias,{},&error));QVERIFY(QFileInfo::exists(target+"/session.log"));QVERIFY(QFileInfo::exists(data+"/favorites.json"));
 #ifdef Q_OS_WIN
-        QProcess remove;remove.start("cmd",{"/c","rmdir",alias});QVERIFY(remove.waitForFinished());QCOMPARE(remove.exitCode(),0);
+        QProcess remove;remove.start("cmd.exe",{"/c","rmdir",QDir::toNativeSeparators(alias)});QVERIFY(remove.waitForFinished());QCOMPARE(remove.exitCode(),0);
 #else
         QVERIFY(QFile::remove(alias));
 #endif
