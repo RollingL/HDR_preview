@@ -1,4 +1,5 @@
 #include "duplicate_dialog.h"
+#include "ui_tokens.h"
 #include "catalog.h"
 #include "decode.h"
 #include "duplicates.h"
@@ -41,12 +42,12 @@ public:
     void paint(QPainter *p,const QStyleOptionViewItem &o,const QModelIndex &index)const override {
         if(!index.parent().isValid()||index.column()!=1){QStyledItemDelegate::paint(p,o,index);return;}
         p->save();p->fillRect(o.rect,(o.state&QStyle::State_Selected)?o.palette.highlight():o.palette.base());
-        QRect imageRect(o.rect.left()+10,o.rect.top()+12,176,104);p->fillRect(imageRect,QColor(25,29,35));const auto image=thumbnail(index);
+        QRect imageRect(o.rect.left()+10,o.rect.top()+12,176,104);p->fillRect(imageRect,QColor(ui::RaisedBackground));const auto image=thumbnail(index);
         if(!image.isNull()){QSize size=image.size();size.scale(imageRect.size(),Qt::KeepAspectRatio);QRect target(QPoint(),size);target.moveCenter(imageRect.center());p->drawPixmap(target,image);}
         else {p->setPen(o.palette.mid().color());p->drawText(imageRect,Qt::AlignCenter,index.data(Qt::UserRole+2).toString().isEmpty()?QStringLiteral("缩略图待读取"):index.data(Qt::UserRole+2).toString());}
         const int left=imageRect.right()+18,width=std::max(0,o.rect.right()-left-12);p->setPen(o.palette.text().color());auto font=o.font;font.setBold(true);p->setFont(font);QFontMetrics fm(font);
         p->drawText(QRect(left,o.rect.top()+23,width,25),Qt::AlignVCenter,fm.elidedText(index.data(Qt::DisplayRole).toString(),Qt::ElideMiddle,width));
-        p->setFont(o.font);p->setPen((o.state&QStyle::State_Selected)?o.palette.highlightedText().color():QColor("#b8c8dc"));p->drawText(QRect(left,o.rect.top()+58,width,24),Qt::AlignVCenter,o.fontMetrics.elidedText(index.data(Qt::ToolTipRole).toString(),Qt::ElideMiddle,width));
+        p->setFont(o.font);p->setPen((o.state&QStyle::State_Selected)?o.palette.highlightedText().color():QColor(ui::TextSecondary));p->drawText(QRect(left,o.rect.top()+58,width,24),Qt::AlignVCenter,o.fontMetrics.elidedText(index.data(Qt::ToolTipRole).toString(),Qt::ElideMiddle,width));
         p->restore();
     }
 };

@@ -21,6 +21,8 @@ public:
     void setExclusions(const QStringList &paths);
     Entries entries() const;
     void upsert(const Entries &entries);
+    // Call on the catalog thread. Applies only existing rows matching the snapshot.
+    bool refreshEntries(const Entries &expected, const Entries &refreshed, Entries *applied);
     void decoded(const DecodeResult &result);
     void setStatus(const QString &path, const QString &status, const QString &error);
     void setStatuses(const QStringList &paths, const QString &status, const QString &error);

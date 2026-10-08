@@ -5,12 +5,14 @@
 class QVBoxLayout;
 class QHBoxLayout;
 class QSplitter;
-class QGridLayout;
+class QPaintEvent;
 namespace hdr {
 class SearchField final : public QLineEdit {
 public:
-    using QLineEdit::QLineEdit;
+    explicit SearchField(QWidget *parent=nullptr);
     QSize sizeHint() const override;
+protected:
+    void paintEvent(QPaintEvent *) override;
 };
 // Wrap complete control groups without shrinking labels or adding horizontal scrolling.
 class FlowLayout final : public QLayout {
@@ -34,14 +36,7 @@ private:
 class SummaryRow final : public QWidget {
 public:
     SummaryRow(QWidget *leading,QWidget *actions,QWidget *parent=nullptr);
-protected:
-    void resizeEvent(QResizeEvent *) override;
-    bool event(QEvent *) override;
-private:
-    void updateWrap();
-    QWidget *leading_,*actions_;
-    QGridLayout *grid_;
-    bool wrapped_=false;
+
 };
 class GalleryShell final : public QWidget {
 public:

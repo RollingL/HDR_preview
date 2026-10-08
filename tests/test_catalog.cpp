@@ -26,6 +26,53 @@ class CatalogTests final : public QObject {
     }
 private slots:
     void initTestCase() { qRegisterMetaType<Entries>(); }
+    void conditionalRefreshPreservesMetadataFavoritesAndBatchesSignals() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());
+        const auto one=file(tmp.filePath("one.hdr")),two=file(tmp.filePath("two.hdr"));catalog.upsert({one,two});catalog.decoded(decoded(one));catalog.decoded(decoded(two));
+        const Entries expected=catalog.entries();QCOMPARE(expected.size(),2);
+        catalog.setFavorites(expected,true); // Changed after the snapshot: never restore old favorite state.
+        Entries refreshed=expected;refreshed[0].version+="-new";refreshed[0].size+=40;refreshed[0].modified=1234;refreshed[0].format="exr";refreshed[0].status="pending";refreshed[0].error.clear();
+        refreshed[1].status="pending";refreshed[1].error="refresh requested";
+        QSignalSpy changes(&catalog,&Catalog::changed);Entries applied;
+        QVERIFY(catalog.refreshEntries(expected,refreshed,&applied));QCOMPARE(changes.size(),1);QCOMPARE(applied.size(),2);
+        QCOMPARE(applied[0].version,refreshed[0].version);QCOMPARE(applied[0].width,0);QCOMPARE(applied[0].height,0);QCOMPARE(applied[0].channels,0);QVERIFY(applied[0].color.isEmpty());
+        QCOMPARE(applied[0].size,refreshed[0].size);QCOMPARE(applied[0].modified,qint64(1234));QCOMPARE(applied[0].format,QString("exr"));
+        QCOMPARE(applied[1].width,4096);QCOMPARE(applied[1].height,2048);QCOMPARE(applied[1].channels,3);QCOMPARE(applied[1].color,QString("linear Rec.709"));QCOMPARE(applied[1].error,QString("refresh requested"));
+        for(const auto &e:applied)QVERIFY(e.favorite);
+        Entries unavailable=applied;unavailable[0].status="missing";unavailable[1].status="offline";for(auto &e:unavailable)e.version.clear();
+        const Entries previous=applied;QVERIFY(catalog.refreshEntries(previous,unavailable,&applied));QCOMPARE(changes.size(),2);
+        QCOMPARE(applied[0].version,previous[0].version);QCOMPARE(applied[1].version,previous[1].version);QCOMPARE(applied[1].width,4096);QVERIFY(applied[1].favorite);
+    }
+    void conditionalRefreshSkipsStaleAndRemovedRows() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());
+        catalog.upsert({file(tmp.filePath("one.hdr")),file(tmp.filePath("two.hdr")),file(tmp.filePath("three.hdr"))});
+        const Entries expected=catalog.entries();QCOMPARE(expected.size(),3);
+        Entry newer=expected[0];newer.version+="-newer-scan";catalog.upsert({newer});QVERIFY(catalog.removeFiles({expected[1].path}));
+        Entries refreshed=expected;for(int i=0;i<refreshed.size();++i){refreshed[i].version+="-refresh";refreshed[i].displayPath=tmp.filePath(QString("label-%1/result.hdr").arg(i));}
+        QSignalSpy changes(&catalog,&Catalog::changed);Entries applied;
+        QVERIFY(catalog.refreshEntries(expected,refreshed,&applied));QCOMPARE(changes.size(),1);QCOMPARE(applied.size(),1);QCOMPARE(applied[0].id,expected[2].id);
+        QCOMPARE(catalog.entries().size(),2);QCOMPARE(catalog.displayPath(normalizedPath(refreshed[0].displayPath)),normalizedPath(refreshed[0].displayPath));
+        // A skipped row must not create path labels either (check the persisted table).
+        const QString connection=QUuid::createUuid().toString();
+        {auto db=QSqlDatabase::addDatabase("QSQLITE",connection);db.setDatabaseName(tmp.filePath("data/catalog.sqlite"));QVERIFY(db.open());QSqlQuery q(db);QVERIFY(q.prepare("SELECT count(*) FROM path_labels WHERE path=?"));q.addBindValue(normalizedPath(refreshed[0].displayPath));QVERIFY(q.exec());QVERIFY(q.next());QCOMPARE(q.value(0).toInt(),0);}
+        QSqlDatabase::removeDatabase(connection);
+        QVERIFY(catalog.refreshEntries(expected,refreshed,&applied));QVERIFY(applied.isEmpty());QCOMPARE(changes.size(),1);
+        auto invalid=refreshed;invalid[0].path+="-wrong";QVERIFY(!catalog.refreshEntries(expected,invalid,&applied));QVERIFY(applied.isEmpty());QCOMPARE(changes.size(),1);
+        QVERIFY(!catalog.refreshEntries(expected,{},&applied));QVERIFY(applied.isEmpty());
+    }
+    void conditionalRefreshRollsBackWholeBatch() {
+        QTemporaryDir tmp;const auto directory=tmp.filePath("data");Catalog catalog(directory);QVERIFY(catalog.open());
+        catalog.upsert({file(tmp.filePath("one.hdr")),file(tmp.filePath("two.hdr"))});const Entries expected=catalog.entries();QCOMPARE(expected.size(),2);
+        const QString connection=QUuid::createUuid().toString();
+        {auto db=QSqlDatabase::addDatabase("QSQLITE",connection);db.setDatabaseName(directory+"/catalog.sqlite");QVERIFY(db.open());QSqlQuery q(db);QVERIFY(q.exec("CREATE TRIGGER reject_refresh BEFORE UPDATE ON files WHEN NEW.status='force_failure' BEGIN SELECT RAISE(ABORT,'test rollback'); END"));}
+        QSqlDatabase::removeDatabase(connection);
+        Entries refreshed=expected;for(auto &e:refreshed)e.version+="-refresh";refreshed[0].displayPath=tmp.filePath("new-label/renamed.hdr");refreshed[1].status="force_failure";
+        QSignalSpy changes(&catalog,&Catalog::changed),failures(&catalog,&Catalog::failure);Entries applied=expected;
+        QVERIFY(!catalog.refreshEntries(expected,refreshed,&applied));QVERIFY(applied.isEmpty());QCOMPARE(changes.size(),0);QCOMPARE(failures.size(),1);
+        const auto actual=catalog.entries();QCOMPARE(actual.size(),expected.size());for(int i=0;i<actual.size();++i){QCOMPARE(actual[i].version,expected[i].version);QCOMPARE(actual[i].displayPath,expected[i].displayPath);}
+        {auto db=QSqlDatabase::addDatabase("QSQLITE",connection);db.setDatabaseName(directory+"/catalog.sqlite");QVERIFY(db.open());QSqlQuery q(db);QVERIFY(q.prepare("SELECT count(*) FROM path_labels WHERE path=?"));q.addBindValue(normalizedPath(refreshed[0].displayPath));QVERIFY(q.exec());QVERIFY(q.next());QCOMPARE(q.value(0).toInt(),0);}
+        QSqlDatabase::removeDatabase(connection);
+    }
     void recentPreviewsPersistAndRemainWhenFileMissing() {
         QTemporaryDir tmp;QString first,second;
         {Catalog c(tmp.filePath("data"));QVERIFY(c.open());first=file(tmp.filePath("first.hdr")).path;second=file(tmp.filePath("second.exr")).path;

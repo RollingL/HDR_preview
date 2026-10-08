@@ -21,6 +21,8 @@ public:
     void one();
     double zoomScale() const { return scale_; }
     quint64 textureUploads() const { return uploads_; }
+    bool renderBusy() const { return image_ && (dirty_ || building_); }
+    QPointF imagePointAt(const QPointF &position) const { return center_+(position-QPointF(width()/2.,height()/2.))/scale_; }
 signals:
     void changed();
     void failed(const QString &reason);
@@ -35,11 +37,15 @@ protected:
     void mouseReleaseEvent(QMouseEvent*) override;
 private:
     void fail(const QString &reason);
+    bool buildMipmaps();
+    void releaseTextures();
     std::shared_ptr<FloatImage> image_;
-    QOpenGLShaderProgram program_;
-    GLuint texture_=0,vao_=0;
+    QOpenGLShaderProgram program_, reduction_;
+    GLuint texture_=0,tailTexture_=0,mipFramebuffer_=0,vao_=0;
     quint64 uploads_=0;
     int tileWidth_=1,tileHeight_=1,tileColumns_=1;
+    int tileLastLevel_=0,lastLevel_=0,buildLevel_=1,buildLayer_=0;
+    bool building_=false;
     bool dirty_=false,ready_=false,broken_=false,fitting_=true,dragging_=false;
     double scale_=1,exposure_=0;
     bool reinhard_=true,panorama_=false;

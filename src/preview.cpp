@@ -164,6 +164,7 @@ struct PreviewDialog::State {
     void updateZoom(){if(gpuActive&&gpu->panorama()){zoom->setText(QString("视角 %1°\n方位 %2° · 俯仰 %3°").arg(gpu->fieldOfView(),0,'f',0).arg(gpu->yawDegrees(),0,'f',0).arg(gpu->pitchDegrees(),0,'f',0));return;}if(zoom)zoom->setText(QString("缩放 %1%").arg(owner->zoomScale()*owner->devicePixelRatioF()*100,0,'f',1));}
     void showStatus(){
         if(!original)return;
+        if(gpuActive&&gpu->renderBusy()){status->setText("原图已载入，正在准备 GPU 显示…");return;}
         QString hint;
         if(gpuActive&&gpu->panorama())hint=" · 拖动环视，滚轮调整视角；按 2:1 经纬度全景显示";
         else if(!panoramaAvailable())hint=" · 360° 环视需 GPU 和 2:1 经纬度全景";
@@ -182,11 +183,37 @@ struct PreviewDialog::State {
             try {
                 double value=exposure;
                 if(automatic){
-                    // At most 262144 uniformly distributed pixels; never copy the full float image.
+                    // One deterministically jittered sample per 2D stratum, at most
+                    // 262144 samples. A fixed linear stride aliases periodic pixels.
+                    // Weight by stratum area so uneven edge cells are not overrepresented.
+                    // Small images are measured exactly. No image copy or sample buffer.
+                    constexpr qsizetype budget=262144;
                     const qsizetype pixels=qsizetype(image->width)*image->height;
-                    const qsizetype step=std::max(qsizetype(1),(pixels+262143)/262144);double sum=0;qsizetype count=0;
-                    for(qsizetype i=0;i<pixels;i+=step){if(cancel->load())return result;const float *p=image->pixels.constData()+i*4;double lum=.2126*std::max(0.f,p[0])+.7152*std::max(0.f,p[1])+.0722*std::max(0.f,p[2]);if(p[3]>0&&std::isfinite(lum)){sum+=std::log(std::max(lum,1e-6));++count;}}
-                    value=count?std::clamp(std::log2(.18/std::exp(sum/count)),-10.,10.):0;
+                    double sum=0,weight=0;
+                    auto accumulate=[&](qsizetype pixel,double area){
+                        const float *p=image->pixels.constData()+pixel*4;
+                        const double lum=.2126*std::max(0.f,p[0])+.7152*std::max(0.f,p[1])+.0722*std::max(0.f,p[2]);
+                        if(p[3]>0&&std::isfinite(lum)){sum+=area*std::log(std::max(lum,1e-6));weight+=area;}
+                    };
+                    if(pixels<=budget){
+                        for(qsizetype i=0;i<pixels;++i){if(cancel->load())return result;accumulate(i,1);}
+                    }else{
+                        const int columns=std::clamp(int(std::sqrt(double(budget)*image->width/image->height)),1,std::min(image->width,int(budget)));
+                        const int rows=std::min(image->height,int(budget)/columns);
+                        // SplitMix64 finalizer: stable, independent x/y offsets for each
+                        // cell, rather than reusing one sampling phase across a whole row.
+                        auto mix=[](quint64 n){n+=0x9e3779b97f4a7c15ULL;n=(n^(n>>30))*0xbf58476d1ce4e5b9ULL;n=(n^(n>>27))*0x94d049bb133111ebULL;return n^(n>>31);};
+                        for(int row=0;row<rows;++row)for(int column=0;column<columns;++column){
+                            if(cancel->load())return result;
+                            const qsizetype x0=qsizetype(column)*image->width/columns,x1=qsizetype(column+1)*image->width/columns;
+                            const qsizetype y0=qsizetype(row)*image->height/rows,y1=qsizetype(row+1)*image->height/rows;
+                            const quint64 cell=quint64(row)*columns+column;
+                            const qsizetype x=x0+qsizetype(mix(cell*2)%quint64(x1-x0));
+                            const qsizetype y=y0+qsizetype(mix(cell*2+1)%quint64(y1-y0));
+                            accumulate(y*image->width+x,double(x1-x0)*double(y1-y0));
+                        }
+                    }
+                    value=weight?std::clamp(std::log2(.18/std::exp(sum/weight)),-10.,10.):0;
                 }
                 result.automatic=value;
                 if(!gpuOnly){result.image=toneMap(*image,value,reinhard,cancel);if(result.image.isNull()&&!cancel->load())result.error="完整原图显示内存不足，请关闭其他大图后重试";}
@@ -202,7 +229,7 @@ struct PreviewDialog::State {
                 if(r.autoRequested){wantAuto=false;QSignalBlocker b(ev),s(slider);ev->setValue(r.automatic);slider->setValue(qRound(ev->value()*100));}
                 if(gpuActive)gpu->setDisplay(ev->value(),mapping->currentIndex()==0);
                 else if(!r.image.isNull()){item->image=std::move(r.image);item->update();}
-                showStatus();emit owner->imageDisplayed(index);
+                showStatus();if(!gpuActive)emit owner->imageDisplayed(index);
             }
         }
         startRender();
@@ -224,7 +251,7 @@ PreviewDialog::~PreviewDialog(){if(d->renderCancel)d->renderCancel->store(true);
 int PreviewDialog::currentIndex() const{return d->index;}
 double PreviewDialog::zoomScale() const{return d->gpuActive?d->gpu->zoomScale():d->view->transform().m11();}
 QRect PreviewDialog::displayedRegion() const{return d->original?QRect(0,0,d->original->width,d->original->height):QRect();}
-bool PreviewDialog::renderBusy() const{return d->rendering||d->pending||d->requestId!=0;}
+bool PreviewDialog::renderBusy() const{return d->rendering||d->pending||d->requestId!=0||(d->gpuActive&&d->gpu->renderBusy());}
 void PreviewDialog::setCurrentIndex(int index){
     if(index<0||index>=d->entries.size())return;
     ++d->generation;++d->revision;if(d->renderCancel)d->renderCancel->store(true);d->index=index;d->pending=false;d->wantAuto=false;d->decoder.cancelPreview();d->requestId=0;

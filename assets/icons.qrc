@@ -6,6 +6,7 @@
     <file alias="calendar.svg">icons/calendar.svg</file>
     <file alias="check-light.svg">icons/check-light.svg</file>
     <file alias="check.svg">icons/check.svg</file>
+    <file alias="chevron-down-dark.svg">icons/chevron-down-dark.svg</file>
     <file alias="chevron-down-light.svg">icons/chevron-down-light.svg</file>
     <file alias="chevron-down.svg">icons/chevron-down.svg</file>
     <file alias="chevron-right.svg">icons/chevron-right.svg</file>

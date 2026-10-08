@@ -31,8 +31,10 @@ public:
     }
     QPixmap scaledPixmap(const QSize &size, QIcon::Mode mode, QIcon::State state, qreal scale) override {
         const QSize logical = size.isEmpty() ? QSize(size_, size_) : size;
+        const QColor color = mode == QIcon::Disabled ? QColor(TextMuted)
+            : (color_.isValid() ? color_ : (mode == QIcon::Selected ? QColor(Qt::white) : QColor(TextSecondary)));
         const QString key = QStringLiteral("hdr-lucide:%1:%2:%3x%4:%5:%6:%7")
-            .arg(sourceKey_, color_.name(QColor::HexArgb))
+            .arg(sourceKey_, color.name(QColor::HexArgb))
             .arg(logical.width()).arg(logical.height()).arg(scale, 0, 'g', 12)
             .arg(static_cast<int>(mode)).arg(static_cast<int>(state));
         QPixmap image;
@@ -41,7 +43,6 @@ public:
         image.setDevicePixelRatio(scale);
         image.fill(Qt::transparent);
         QByteArray source = svg_;
-        const QColor color = mode == QIcon::Disabled ? QColor(TextMuted) : color_;
         source.replace("currentColor", color.name().toUtf8());
         QSvgRenderer renderer(source);
         {
@@ -67,7 +68,7 @@ QIcon icon(QStringView name, QColor color, int size) {
     if (asset == QStringLiteral("more-horizontal")) asset = QStringLiteral("ellipsis");
     // GUI-thread-only icons share engines across toolbar and delegate repaints.
     static QHash<QString, QIcon> cache;
-    const QString key = asset + color.name(QColor::HexArgb) + QString::number(size);
+    const QString key = asset + (color.isValid() ? color.name(QColor::HexArgb) : QStringLiteral("auto")) + QString::number(size);
     const auto cached = cache.constFind(key);
     if (cached != cache.cend()) return *cached;
     QFile file(QStringLiteral(":/icons/%1.svg").arg(asset));

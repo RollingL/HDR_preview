@@ -24,12 +24,18 @@ using namespace hdr;
 class PreviewTests final:public QObject {
     Q_OBJECT
     QTemporaryDir temp;
-    Entry fixture(const QString &name,int width=2048,int height=1024,float value=.5f,float alpha=1.f) {
+    Entry fixture(const QString &name,int width=2048,int height=1024,float value=.5f,float alpha=1.f,int pattern=-1,int shift=0) {
         Entry e;e.path=temp.filePath(name);e.format="exr";e.width=width;e.height=height;e.status="ready";
         auto output=OIIO::ImageOutput::create(e.path.toUtf8().toStdString());if(!output)return {};
         OIIO::ImageSpec spec(width,height,4,OIIO::TypeDesc::HALF);spec.tile_width=64;spec.tile_height=64;
         QVector<float> pixels(width*height*4);for(int i=0;i<pixels.size();i+=4){pixels[i]=pixels[i+1]=pixels[i+2]=value;pixels[i+3]=alpha;}
         if(name=="panorama.exr")for(int y=0;y<height;++y)for(int x=0;x<width;++x){const auto i=(y*width+x)*4;pixels[i]=float(.4+.3*std::cos(x*6.28318530718/width));pixels[i+1]=float(.2+.6*y/height);pixels[i+2]=.6f;if(x%64<2||y%64<2)pixels[i]=pixels[i+1]=pixels[i+2]=1.5f;}
+        if(pattern>=0)for(int y=0;y<height;++y)for(int x=0;x<width;++x){
+            const int coordinate=pattern==0?x:pattern==1?y:x+y;
+            const float luminance=(coordinate+shift)%2?.01f:1.f;
+            const qsizetype i=(qsizetype(y)*width+x)*4;
+            pixels[i]=pixels[i+1]=pixels[i+2]=luminance;
+        }
         if(!output->open(e.path.toUtf8().toStdString(),spec)||!output->write_image(OIIO::TypeDesc::FLOAT,pixels.data())||!output->close())return {};
         e.version=fileVersion(e.path);return e;
     }
@@ -53,6 +59,7 @@ private slots:
         QTest::mousePress(&view,Qt::LeftButton,Qt::NoModifier,QPoint(200,100));QMouseEvent move(QEvent::MouseMove,QPointF(220,110),QPointF(view.mapToGlobal(QPoint(220,110))),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);QApplication::sendEvent(&view,&move);QTest::mouseRelease(&view,Qt::LeftButton,Qt::NoModifier,QPoint(220,110));view.grabFramebuffer();QCOMPARE(view.textureUploads(),uploads);
         // Transparent black neighboring an opaque bright pixel must not darken its color during interpolation.
         auto edge=std::make_shared<FloatImage>();edge->width=2;edge->height=1;edge->pixels={.5f,.5f,.5f,1.f,0,0,0,0};view.setImage(edge);view.setDisplay(0,true);
+        QTRY_VERIFY_WITH_TIMEOUT(!view.renderBusy(),10000);
         const auto rendered=view.grabFramebuffer();const int red=rendered.pixelColor(rendered.width()/2,rendered.height()/2).red();QVERIFY2((red>=109&&red<=113)||(red>=125&&red<=129),qPrintable(QString("Transparent edge red: %1").arg(red)));
         // Beyond a single GPU texture; the center lies exactly across a 2048-pixel tile seam.
         auto wide=std::make_shared<FloatImage>();wide->width=32768;wide->height=2;wide->pixels.resize(qsizetype(wide->width)*2*4);
@@ -61,7 +68,8 @@ private slots:
         QTRY_VERIFY(center()>=155&&center()<=157);QCOMPARE(view.textureUploads(),beforeWide+1);QVERIFY(errors.isEmpty());
         // Left tile ends opaque, right tile starts transparent. At the seam alpha is interpolated once.
         for(int y=0;y<2;++y)for(int x=16384;x<32768;++x){const qsizetype i=(qsizetype(y)*32768+x)*4;wide->pixels[i]=wide->pixels[i+1]=wide->pixels[i+2]=wide->pixels[i+3]=0;}
-        view.setImage(wide);view.one();
+        const int framesBeforeSeam=frames.size();view.setImage(wide);view.one();
+        QTRY_VERIFY_WITH_TIMEOUT(frames.size()>framesBeforeSeam&&!view.renderBusy(),10000);
         const QPoint startSeam(view.width()/2,view.height()/2);QTest::mousePress(&view,Qt::LeftButton,Qt::NoModifier,startSeam);
         const QPointF endSeam=QPointF(startSeam)+QPointF(.5/view.devicePixelRatioF(),0);
         QMouseEvent seamMove(QEvent::MouseMove,endSeam,QPointF(view.mapToGlobal(startSeam)),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);QApplication::sendEvent(&view,&seamMove);QTest::mouseRelease(&view,Qt::LeftButton,Qt::NoModifier,startSeam);
@@ -96,26 +104,36 @@ private slots:
         QVERIFY(dialog.zoomScale()>0);
         QVERIFY(!dialog.findChild<QPushButton*>("previewPrevious"));
         QVERIFY(!dialog.findChild<QPushButton*>("previewNext"));
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),20000);
         const int framesBefore=shown.size();
         auto *view=dialog.findChild<QGraphicsView*>("previewView");QVERIFY(view);
-        const QPoint anchor=view->viewport()->rect().center()+QPoint(45,25);const auto before=view->mapToScene(anchor);
-        QWheelEvent wheel(QPointF(anchor),QPointF(view->viewport()->mapToGlobal(anchor)),QPoint(),QPoint(0,120),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
-        QApplication::sendEvent(view->viewport(),&wheel);const auto after=view->mapToScene(anchor);
+        auto *gpu=dialog.findChild<GpuImageView*>();if(gpu&&!gpu->isVisible())gpu=nullptr;
+        QWidget *surface=gpu?static_cast<QWidget*>(gpu):view->viewport();
+        QVERIFY(surface->isVisible());
+        const auto imagePoint=[&](const QPoint &point){return gpu?gpu->imagePointAt(point):view->mapToScene(point);};
+        const auto uploadsBefore=gpu?gpu->textureUploads():0;
+        const QPoint anchor=surface->rect().center()+QPoint(45,25);const auto before=imagePoint(anchor);
+        const double scaleBefore=dialog.zoomScale();
+        QWheelEvent wheel(QPointF(anchor),QPointF(surface->mapToGlobal(anchor)),QPoint(),QPoint(0,120),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+        QApplication::sendEvent(surface,&wheel);const auto after=imagePoint(anchor);
+        QVERIFY(dialog.zoomScale()>scaleBefore);
         QVERIFY2(QLineF(before,after).length()<4,"Zoom should retain the cursor anchor away from view boundaries");
-        const QPoint start=view->viewport()->rect().center(),end=start+QPoint(60,30);
-        const auto sceneBefore=view->mapToScene(start);
-        QTest::mousePress(view->viewport(),Qt::LeftButton,Qt::NoModifier,start);
-        QMouseEvent move(QEvent::MouseMove,QPointF(end),QPointF(view->viewport()->mapToGlobal(end)),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
-        QApplication::sendEvent(view->viewport(),&move);QTest::mouseRelease(view->viewport(),Qt::LeftButton,Qt::NoModifier,end);
-        QVERIFY(QLineF(sceneBefore,view->mapToScene(start)).length()>15);
+        const QPoint start=surface->rect().center(),end=start+QPoint(60,30);
+        const auto sceneBefore=imagePoint(start);
+        QTest::mousePress(surface,Qt::LeftButton,Qt::NoModifier,start);
+        QMouseEvent move(QEvent::MouseMove,QPointF(end),QPointF(surface->mapToGlobal(end)),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
+        QApplication::sendEvent(surface,&move);QTest::mouseRelease(surface,Qt::LeftButton,Qt::NoModifier,end);
+        QVERIFY(QLineF(sceneBefore,imagePoint(start)).length()>15);
         dialog.fitImage();QTest::qWait(300);QVERIFY(!dialog.renderBusy());
-        QCOMPARE(shown.size(),framesBefore);QCOMPARE(dialog.displayedRegion(),QRect(0,0,e.width,e.height));
+        // GPU repaint presents frames; neither renderer may decode/upload again for navigation.
+        if(gpu)QCOMPARE(gpu->textureUploads(),uploadsBefore);else QCOMPARE(shown.size(),framesBefore);
+        QCOMPARE(dialog.displayedRegion(),QRect(0,0,e.width,e.height));
         auto *ev=dialog.findChild<QDoubleSpinBox*>("previewExposure");auto *slider=dialog.findChild<QSlider*>("previewExposureSlider");auto *mapping=dialog.findChild<QComboBox*>("previewToneMapping");
         QVERIFY(ev&&slider&&mapping);
         QElapsedTimer feedback;feedback.start();
         ev->setValue(8);ev->setValue(-8);ev->setValue(2);
         QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);QCOMPARE(slider->value(),200);
-        const auto centerColor=[&]{const auto image=view->viewport()->grab().toImage();return image.pixelColor(image.width()/2,image.height()/2);};
+        const auto centerColor=[&]{const auto image=gpu?gpu->grabFramebuffer():view->viewport()->grab().toImage();return image.pixelColor(image.width()/2,image.height()/2);};
         QTRY_VERIFY_WITH_TIMEOUT(centerColor().red()>=210&&centerColor().red()<=215,10000);
         qInfo()<<"Full original latest-exposure UI feedback ms:"<<feedback.elapsed();
         mapping->setCurrentIndex(1);QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);QTRY_COMPARE(centerColor().red(),255);
@@ -145,13 +163,44 @@ private slots:
         automatic->click();dialog.setCurrentIndex(1);
         QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);QVERIFY(!automatic->isChecked());QCOMPARE(ev->value(),0.);
     }
+    void automaticExposureRejectsPeriodicStrideAliasing_data(){
+        QTest::addColumn<int>("width");QTest::addColumn<int>("height");QTest::addColumn<int>("pattern");
+        QTest::newRow("vertical-original-report")<<1024<<512<<0;
+        QTest::newRow("horizontal")<<1024<<512<<1;
+        QTest::newRow("checkerboard")<<1024<<512<<2;
+        QTest::newRow("larger-vertical")<<2048<<1024<<0;
+        QTest::newRow("exact-small")<<256<<128<<0;
+    }
+    void automaticExposureRejectsPeriodicStrideAliasing(){
+        QFETCH(int,width);QFETCH(int,height);QFETCH(int,pattern);
+        const auto first=fixture("periodic-original.exr",width,height,.5f,1.f,pattern,0);
+        const auto shifted=fixture("periodic-shifted.exr",width,height,.5f,1.f,pattern,1);
+        QVERIFY(!first.version.isEmpty());QVERIFY(!shifted.version.isEmpty());
+        PreviewDialog dialog({first,shifted},0,temp.filePath("cache"));dialog.show();
+        auto *automatic=dialog.findChild<QPushButton*>("previewAutoExposure");auto *ev=dialog.findChild<QDoubleSpinBox*>("previewExposure");
+        QVERIFY(automatic&&ev);
+        const double expected=std::log2(.18/std::sqrt(.01));double values[2]{};
+        for(int index=0;index<2;++index){
+            if(index)dialog.setCurrentIndex(index);
+            automatic->click();QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),20000);
+            QVERIFY(automatic->isChecked());values[index]=ev->value();
+            QVERIFY2(std::abs(values[index]-expected)<.04,qPrintable(QString("Measured %1 EV, expected approximately %2 EV").arg(values[index]).arg(expected)));
+        }
+        QVERIFY(std::abs(values[0]-values[1])<.06);
+        // An in-flight auto result must not replace a later manual EV or new image.
+        automatic->click();ev->setValue(.7);automatic->click();ev->setValue(1.25);
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),20000);QVERIFY(!automatic->isChecked());QCOMPARE(ev->value(),1.25);
+        automatic->click();dialog.setCurrentIndex(0);
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),20000);QCOMPARE(ev->value(),0.);QVERIFY(!automatic->isChecked());
+    }
     void transparentOriginalIsCompositedOnce(){
         const auto e=fixture("alpha.exr",2048,1024,.25f,.5f);
         PreviewDialog dialog({e},0,temp.filePath("cache"));QSignalSpy shown(&dialog,&PreviewDialog::imageDisplayed);dialog.show();
         QTRY_VERIFY_WITH_TIMEOUT(!shown.isEmpty(),20000);dialog.actualSize();
         QTRY_VERIFY_WITH_TIMEOUT(!dialog.displayedRegion().isEmpty(),15000);QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),15000);
         auto *view=dialog.findChild<QGraphicsView*>("previewView");QVERIFY(view);
-        const auto image=view->viewport()->grab().toImage();const int red=image.pixelColor(image.width()/2,image.height()/2).red();
+        auto *gpu=dialog.findChild<GpuImageView*>();if(gpu&&!gpu->isVisible())gpu=nullptr;
+        const auto image=gpu?gpu->grabFramebuffer():view->viewport()->grab().toImage();const int red=image.pixelColor(image.width()/2,image.height()/2).red();
         // sRGB(toneMap(.5)) ~=156 at alpha .5 over checker 66 or 98.
         QVERIFY2((red>=109&&red<=113)||(red>=125&&red<=129),qPrintable(QString("Unexpected alpha composite: %1").arg(red)));
     }

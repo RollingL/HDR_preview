@@ -24,10 +24,14 @@ signals:
     void requestFavorite();
     void requestCopy();
     void requestMenu();
+protected:
+    void changeEvent(QEvent *event) override;
 private:
+    void refreshIcons();
+    bool favoriteState_=false;
     QWidget *preview_;
     QLabel *name_, *selection_, *format_, *resolution_, *size_, *modified_, *path_, *state_;
     QTextEdit *details_;
-    QToolButton *open_, *favorite_, *copy_, *menu_;
+    QToolButton *open_=nullptr, *favorite_=nullptr, *copy_=nullptr, *menu_=nullptr;
 };
 }

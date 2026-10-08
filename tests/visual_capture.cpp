@@ -18,10 +18,15 @@
 #include <QMap>
 #include <QSlider>
 #include <QTimer>
+#include <QStyleHints>
 #include <functional>
 
 namespace hdr {
 namespace {
+void captureScheme(Qt::ColorScheme scheme) {
+    auto *hints=QGuiApplication::styleHints();hints->setColorScheme(scheme);
+    if(hints->colorScheme()!=scheme)QMetaObject::invokeMethod(hints,"colorSchemeChanged",Qt::DirectConnection,Q_ARG(Qt::ColorScheme,scheme));
+}
 QJsonObject rectangle(const QRect &r) {return {{"x",r.x()},{"y",r.y()},{"width",r.width()},{"height",r.height()}};}
 // Small, valid RGBE sources. All information shown by the app is read by its
 // normal scanner and worker process; these are patterns, never mock metadata.
@@ -98,7 +103,7 @@ public:
         if(canonicalTemp.isEmpty()||!(canonicalCatalog==canonicalTemp||canonicalCatalog.startsWith(canonicalTemp+"/"))||!catalog.roots().isEmpty()||!catalog.entries().isEmpty()){errors<<"Visual capture requires an empty catalog inside the supplied temporary directory.";finish();return;}
         if(output.isEmpty()||!QDir().mkpath(output)){errors<<"Invalid capture output directory";finish();return;}
         view=window.findChild<QListView*>("galleryView");slider=window.findChild<QSlider*>("thumbnailSize");if(!view||!slider){errors<<"Gallery controls unavailable";finish();return;}defaultSize=slider->value();
-        window.resize(1672,940);window.show();window.activateWindow();
+        captureScheme(Qt::ColorScheme::Dark);window.resize(1672,940);window.show();window.activateWindow();
         for(int i=0;i<3;++i)if(!writePattern(QDir(root).filePath(QString("pattern-%1.hdr").arg(i+1)),i))errors<<"Cannot create temporary RGBE source";
         if(!errors.isEmpty()){finish();return;}
         catalog.addRoot(root);click("refreshButton");poll.start();
@@ -126,7 +131,17 @@ public:
     }
     void selectLongName(){
         for(int i=0;i<view->model()->rowCount();++i){const auto index=view->model()->index(i,0);if(index.data().toString().contains("very-long")){view->selectionModel()->setCurrentIndex(index,QItemSelectionModel::ClearAndSelect);view->scrollTo(index);break;}}
-        later([this]{capture("long-name-path");if(auto *inspector=window.findChild<QWidget*>("assetInspector"))if(auto *scroll=inspector->findChild<QScrollArea*>())scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum());later([this]{capture("long-name-path-inspector-bottom");finish();});});
+        later([this]{capture("long-name-path");if(auto *inspector=window.findChild<QWidget*>("assetInspector"))if(auto *scroll=inspector->findChild<QScrollArea*>())scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum());later([this]{capture("long-name-path-inspector-bottom");themeSequence();});});
+    }
+    void themeSequence(){
+        if(auto *inspector=window.findChild<QWidget*>("assetInspector"))if(auto *scroll=inspector->findChild<QScrollArea*>())scroll->verticalScrollBar()->setValue(0);
+        view->selectionModel()->setCurrentIndex(view->model()->index(0,0),QItemSelectionModel::ClearAndSelect);view->scrollToTop();
+        captureScheme(Qt::ColorScheme::Light);
+        window.setReadingPaused(false);later([this]{capture("light-running");window.setReadingPaused(true);later([this]{capture("light-paused");resizeStress(0);});});
+    }
+    void resizeStress(int step){
+        if(step==40){window.resize(1672,940);later([this]{capture("light-after-resize");captureScheme(Qt::ColorScheme::Dark);later([this]{capture("dark-paused");window.setReadingPaused(false);later([this]{capture("dark-running");finish();});});});return;}
+        window.resize(step%2?QSize(1672,940):window.minimumSize());later([this,step]{resizeStress(step+1);},12);
     }
     void finish(){
         if(finishing)return;finishing=true;poll.stop();

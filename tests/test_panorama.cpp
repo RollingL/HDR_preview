@@ -52,6 +52,75 @@ private slots:
         view.resetPanorama();QCOMPARE(view.yawDegrees(),0.);QCOMPARE(view.pitchDegrees(),0.);QCOMPARE(view.fieldOfView(),75.);
         view.setPanorama(false);QCOMPARE(view.zoomScale(),scale);view.setPanorama(true);view.one();QCOMPARE(view.zoomScale(),scale);
     }
+    void gpuMinificationAreaAndAlpha() {
+        if(QApplication::platformName()=="offscreen"||QApplication::platformName()=="minimal")QSKIP("GPU minification regression requires a native window system");
+        GpuImageView view;view.resize(512,256);view.show();
+        QSignalSpy errors(&view,&GpuImageView::failed),frames(&view,&GpuImageView::presented);
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        const auto blank=view.grabFramebuffer();
+        // Exact four-source-pixels per physical screen pixel at every DPR.
+        auto image=std::make_shared<FloatImage>();image->width=blank.width()*4;image->height=blank.height()*4;
+        image->pixels.resize(qsizetype(image->width)*image->height*4);
+        auto fill=[&](bool transparent){for(int y=0;y<image->height;++y)for(int x=0;x<image->width;++x){
+            const qsizetype i=(qsizetype(y)*image->width+x)*4;const bool bright=x%4==0;
+            image->pixels[i]=bright?1.f:0.f;image->pixels[i+1]=transparent&&!bright?1000.f:0.f;
+            image->pixels[i+2]=0;image->pixels[i+3]=transparent?(bright?1.f:0.f):1.f;
+        }};
+        fill(false);view.setImage(image);
+        QTRY_VERIFY_WITH_TIMEOUT(!frames.isEmpty()||!errors.isEmpty(),10000);
+        QVERIFY2(errors.isEmpty(),errors.isEmpty()?"":qPrintable(errors[0][0].toString()));
+        auto first=view.grabFramebuffer();const auto uploads=view.textureUploads();
+        for(int y=first.height()/4;y<first.height()*3/4;y+=17)for(int x=first.width()/4;x<first.width()*3/4;x+=19)
+            QVERIFY(std::abs(first.pixelColor(x,y).red()-display(.25))<=2);
+        // Half a physical output pixel changes the source phase by two columns.
+        drag(view,QPointF(.5/view.devicePixelRatioF(),0));auto shifted=view.grabFramebuffer();
+        for(int y=first.height()/4;y<first.height()*3/4;y+=17)for(int x=first.width()/4;x<first.width()*3/4;x+=19)
+            QVERIFY(std::abs(shifted.pixelColor(x,y).red()-first.pixelColor(x,y).red())<=2);
+        view.one();auto full=view.grabFramebuffer();int low=255,high=0;
+        for(int x=full.width()/2-8;x<full.width()/2+8;++x){const int red=full.pixelColor(x,full.height()/2).red();low=std::min(low,red);high=std::max(high,red);}
+        QVERIFY(low<5);QVERIFY(high>150);QCOMPARE(view.textureUploads(),uploads);
+        // Transparent bright green must contribute neither color nor fringes.
+        fill(true);frames.clear();view.setImage(image);
+        QTRY_VERIFY_WITH_TIMEOUT(!frames.isEmpty()||!errors.isEmpty(),10000);QVERIFY(errors.isEmpty());
+        const auto alpha=view.grabFramebuffer();
+        for(int y=alpha.height()/4;y<alpha.height()*3/4;y+=17)for(int x=alpha.width()/4;x<alpha.width()*3/4;x+=19){
+            const int background=((x/16+y/16)%2)?66:98;const auto actual=alpha.pixelColor(x,y);
+            QVERIFY(std::abs(actual.red()-qRound(.25*display(1)+.75*background))<=2);
+            QVERIFY(std::abs(actual.green()-qRound(.75*background))<=2);
+        }
+    }
+    void gpuOddTileEdgesAndPanoramaMinification() {
+        if(QApplication::platformName()=="offscreen"||QApplication::platformName()=="minimal")QSKIP("GPU tile regression requires a native window system");
+        GpuImageView view;view.resize(512,256);QSignalSpy errors(&view,&GpuImageView::failed),frames(&view,&GpuImageView::presented);
+        auto image=std::make_shared<FloatImage>();image->width=4099;image->height=513;
+        image->pixels.resize(qsizetype(image->width)*image->height*4);
+        for(qsizetype i=0;i<image->pixels.size();i+=4){image->pixels[i]=.4f;image->pixels[i+1]=.4f;image->pixels[i+2]=.4f;image->pixels[i+3]=1;}
+        view.setImage(image);view.show();QTRY_VERIFY_WITH_TIMEOUT(!frames.isEmpty()||!errors.isEmpty(),10000);QVERIFY(errors.isEmpty());
+        const auto flat=view.grabFramebuffer();
+        for(double fx:{.01,.25,.499,.501,.75,.99})QVERIFY(std::abs(flat.pixelColor(int(flat.width()*fx),flat.height()/2).red()-display(.4))<=2);
+        // Near a pole and the periodic seam, odd edge padding stays neutral.
+        const auto uploads=view.textureUploads();view.setPanorama(true);
+        drag(view,QPointF(-180.*view.height()/75.,89.*view.height()/75.));const auto pole=view.grabFramebuffer();
+        for(double fy:{.2,.5,.8})for(double fx:{.2,.5,.8})QVERIFY(std::abs(pole.pixelColor(int(pole.width()*fx),int(pole.height()*fy)).red()-display(.4))<=2);
+        QCOMPARE(view.textureUploads(),uploads);QVERIFY(errors.isEmpty());
+        // Extreme minification reaches the global tail beyond per-tile levels.
+        // Align the subpixel image center to one physical framebuffer sample.
+        view.setPanorama(false);view.fit();const QPointF middle(view.width()/2.,view.height()/2.);
+        QWheelEvent farOut(middle,middle,QPoint(),QPoint(0,-100000),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+        QApplication::sendEvent(&view,&farOut);drag(view,QPointF(.5/view.devicePixelRatioF(),.5/view.devicePixelRatioF()));
+        const auto coarse=view.grabFramebuffer();QVERIFY(std::abs(coarse.pixelColor(coarse.width()/2,coarse.height()/2).red()-display(.4))<=2);
+        QCOMPARE(view.textureUploads(),uploads);
+        // More than 16 layer passes guarantees an unfinished chain after one
+        // paint, without relying on timing or allocating a giant square image.
+        auto interrupted=std::make_shared<FloatImage>();interrupted->width=10240;interrupted->height=256;
+        interrupted->pixels.fill(.8f,qsizetype(interrupted->width)*interrupted->height*4);
+        frames.clear();view.setImage(interrupted);view.grabFramebuffer();QVERIFY(frames.isEmpty());
+        view.setImage(nullptr);view.grabFramebuffer();frames.clear();
+        auto replacement=std::make_shared<FloatImage>();replacement->width=1;replacement->height=1;replacement->pixels={.2f,.2f,.2f,1};
+        view.setPanorama(false);view.setImage(replacement);
+        QTRY_VERIFY_WITH_TIMEOUT(!frames.isEmpty()||!errors.isEmpty(),10000);QVERIFY(errors.isEmpty());
+        const auto finalFrame=view.grabFramebuffer();QVERIFY(std::abs(finalFrame.pixelColor(finalFrame.width()/2,finalFrame.height()/2).red()-display(.2))<=2);
+    }
     void gpuProjectionAndNoReupload() {
         if(QApplication::platformName()=="offscreen"||QApplication::platformName()=="minimal")QSKIP("GPU projection regression requires a native window system");
         GpuImageView view;view.resize(480,240);QSignalSpy errors(&view,&GpuImageView::failed),frames(&view,&GpuImageView::presented);

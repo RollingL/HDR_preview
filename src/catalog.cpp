@@ -1,3 +1,4 @@
+#include <QThread>
 #include "catalog.h"
 #include <QSqlQuery>
 #include <QSqlError>
@@ -174,6 +175,45 @@ void Catalog::upsert(const Entries &list) {
     if (!db_.commit()) { db_.rollback(); emit failure(db_.lastError().text()); return; }
     pathLabels_.insert(labels);
     emit changed();
+}
+bool Catalog::refreshEntries(const Entries &expected,const Entries &refreshed,Entries *applied) {
+    if(applied)applied->clear();
+    auto fail=[this](const QString &message){error_=message;emit failure(error_);return false;};
+    if(QThread::currentThread()!=thread())return fail("刷新结果必须在图库线程应用");
+    if(expected.size()!=refreshed.size())return fail("刷新结果与请求数量不一致");
+    for(qsizetype i=0;i<expected.size();++i)if(expected[i].path!=refreshed[i].path)return fail("刷新结果路径与请求不一致");
+    if(expected.isEmpty())return true;
+    if(!db_.transaction())return fail(db_.lastError().text());
+    auto rollback=[&](const QString &message){db_.rollback();return fail(message);};
+    QSqlQuery update(db_),read(db_);
+    if(!update.prepare("UPDATE files SET display_path=CASE WHEN :display!='' THEN :display ELSE display_path END,"
+                       "width=CASE WHEN version=:version THEN width ELSE 0 END,height=CASE WHEN version=:version THEN height ELSE 0 END,"
+                       "channels=CASE WHEN version=:version THEN channels ELSE 0 END,color=CASE WHEN version=:version THEN color ELSE '' END,"
+                       "version=:version,size=:size,modified=:modified,format=:format,status=:status,error=:error "
+                       "WHERE id=:id AND path=:path AND version=:expectedVersion")||
+       !read.prepare("SELECT version,size,modified,format,width,height,channels,color,status,error,favorite,display_path FROM files WHERE id=? AND path=?"))
+        return rollback(update.lastError().isValid()?update.lastError().text():read.lastError().text());
+    Entries committed;QHash<QString,QString> labels;
+    for(qsizetype i=0;i<expected.size();++i){
+        const auto &before=expected[i];const auto &after=refreshed[i];
+        const QString version=(after.status=="missing"||after.status=="offline")?before.version:after.version;
+        update.bindValue(":display",after.displayPath);update.bindValue(":version",version);update.bindValue(":size",after.size);
+        update.bindValue(":modified",after.modified);update.bindValue(":format",after.format);update.bindValue(":status",after.status);update.bindValue(":error",after.error);
+        update.bindValue(":id",before.id);update.bindValue(":path",before.path);update.bindValue(":expectedVersion",before.version);
+        if(!update.exec())return rollback(update.lastError().text());
+        if(update.numRowsAffected()==0)continue;
+        if(!after.displayPath.isEmpty()&&!savePathLabels(after.displayPath,labels)){db_.rollback();return false;}
+        read.bindValue(0,before.id);read.bindValue(1,before.path);
+        if(!read.exec()||!read.next())return rollback(read.lastError().isValid()?read.lastError().text():QString("刷新后的素材记录不可用"));
+        Entry actual=after;actual.id=before.id;actual.version=read.value(0).toString();actual.size=read.value(1).toLongLong();actual.modified=read.value(2).toLongLong();actual.format=read.value(3).toString();
+        actual.width=read.value(4).toInt();actual.height=read.value(5).toInt();actual.channels=read.value(6).toInt();actual.color=read.value(7).toString();actual.status=read.value(8).toString();actual.error=read.value(9).toString();actual.favorite=read.value(10).toBool();actual.displayPath=read.value(11).toString();
+        read.finish();committed<<actual;
+    }
+    update.finish();
+    if(!db_.commit())return rollback(db_.lastError().text());
+    pathLabels_.insert(labels);if(applied)*applied=committed;
+    if(!committed.isEmpty())emit changed();
+    return true;
 }
 void Catalog::decoded(const DecodeResult &r) {
     QSqlQuery q(db_);

@@ -3,6 +3,7 @@
 #include "gallery.h"
 #include "gallery_shell.h"
 #include "theme.h"
+#include "ui_tokens.h"
 #include "preview.h"
 #include "catalog.h"
 #include "decode.h"
@@ -30,10 +31,20 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QLabel>
+#include <QTextEdit>
+#include <QStyleHints>
+#include <QScrollArea>
 #include "scan.h"
 #include <QTreeWidgetItemIterator>
 #include <OpenImageIO/imageio.h>
 using namespace hdr;
+static void setTestScheme(Qt::ColorScheme scheme) {
+    auto *hints=QGuiApplication::styleHints();hints->setColorScheme(scheme);
+    if(scheme!=Qt::ColorScheme::Unknown&&hints->colorScheme()!=scheme){
+        qInfo()<<"Headless platform: simulate the system colorSchemeChanged notification";
+        QMetaObject::invokeMethod(hints,"colorSchemeChanged",Qt::DirectConnection,Q_ARG(Qt::ColorScheme,scheme));
+    }
+}
 class GalleryTests final : public QObject {
     Q_OBJECT
     static Entry add(Catalog &catalog, DecodeService &decoder, const QString &path, int width, bool favorite=false) {
@@ -118,6 +129,59 @@ private slots:
         for(auto *button:window.centralWidget()->findChildren<QAbstractButton*>())if(button->isVisible())QVERIFY2(window.rect().contains(bounds(button)),qPrintable(button->objectName()));
         view->selectionModel()->clearSelection();for(auto *button:batch){QVERIFY(button->isVisible());QVERIFY(!button->isEnabled());}
         QVERIFY(QFile::exists(entry.path));
+    }
+    void repeatedMinimumResizeSettles_data() {
+        QTest::addColumn<bool>("dark");QTest::newRow("light")<<false;QTest::newRow("dark")<<true;
+    }
+    void repeatedMinimumResizeSettles() {
+        QFETCH(bool,dark);setTestScheme(dark?Qt::ColorScheme::Dark:Qt::ColorScheme::Light);QCOMPARE(ui::isDarkTheme(),dark);
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));
+        const auto root=tmp.filePath("library");QVERIFY(QDir().mkpath(root));catalog.addRoot(root);
+        auto entry=add(catalog,decoder,root+"/long-material-name-很长的素材名称-for-resize-regression.hdr",4096);
+        catalog.setStatus(entry.path,"error",QString("长错误信息 with wrapping / ").repeated(50));
+        GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.show();
+        auto *view=window.findChild<QListView*>("galleryView");view->selectAll();
+        auto *details=window.findChild<QTextEdit*>("detailsPanel");QVERIFY(details);
+        class LayoutCounter final:public QObject {
+        public:int events=0;
+        bool eventFilter(QObject *,QEvent *event)override {if(event->type()==QEvent::Resize||event->type()==QEvent::LayoutRequest)++events;return false;}
+        } counter;
+        for(auto *widget:window.findChildren<QWidget*>())widget->installEventFilter(&counter);
+        QElapsedTimer elapsed;elapsed.start();int heartbeat=0;QTimer timer;timer.setInterval(10);connect(&timer,&QTimer::timeout,&window,[&]{++heartbeat;});timer.start();
+        auto *slider=window.findChild<QSlider*>("thumbnailSize");
+        for(int i=0;i<100;++i) {
+            window.resize(i%2?QSize(1672,940):window.minimumSize());
+            if(i%20==0)slider->setValue(i%40?slider->minimum():slider->maximum());
+            if(i%25==0)window.findChild<QToolButton*>(i%50?"listModeButton":"gridModeButton")->click();
+            QTest::qWait(12);
+        }
+        QTest::qWait(200);const int settled=counter.events;QTest::qWait(150);
+        QVERIFY2(counter.events-settled<40,"Layout keeps invalidating itself after the resize stops");
+        QVERIFY(heartbeat>20);QVERIFY(elapsed.elapsed()<20000);QVERIFY(details->toPlainText().contains("长错误信息"));
+        QVERIFY(!view->horizontalScrollBar()->isVisible());
+        auto *inspector=window.findChild<QWidget*>("assetInspector");auto *scroll=inspector->findChild<QScrollArea*>();QVERIFY(scroll);QVERIFY(scroll->verticalScrollBar()->maximum()>0);
+        scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum());QTest::qWait(50);
+        QVERIFY(details->mapTo(scroll->viewport(),QPoint(0,details->height())).y()<=scroll->viewport()->height());
+        setTestScheme(Qt::ColorScheme::Unknown);
+    }
+    void searchAndPauseStatesStayAligned() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));
+        GalleryWindow window(catalog,decoder);window.show();
+        auto *search=window.findChild<QLineEdit*>("searchEdit");auto *bar=window.findChild<QWidget*>("topBar");
+        auto *pause=window.findChild<QPushButton*>("pauseReadingButton");QVERIFY(search&&bar&&pause);
+        for(const auto scheme:{Qt::ColorScheme::Light,Qt::ColorScheme::Dark}) {
+            setTestScheme(scheme);QCOMPARE(ui::isDarkTheme(),scheme==Qt::ColorScheme::Dark);
+            for(const auto width:{960,1280,1672}){
+                window.resize(width,940);QTest::qWait(60);
+                const auto searchCenter=search->mapTo(bar,search->rect().center());
+                QVERIFY(qAbs(searchCenter.y()-bar->rect().center().y())<=1);
+                QVERIFY(search->actions().isEmpty()); // Magnifier is painted, unaffected by toolbutton padding.
+            }
+            window.setReadingPaused(false);QTest::qWait(30);const auto running=pause->grab().toImage();QVERIFY(!pause->isChecked());QCOMPARE(pause->text(),QString("暂停读取"));
+            window.setReadingPaused(true);QTest::qWait(30);const auto paused=pause->grab().toImage();QVERIFY(pause->isChecked());QCOMPARE(pause->text(),QString("继续读取"));
+            QVERIFY(running.pixelColor(qRound(8*running.devicePixelRatio()),qRound(8*running.devicePixelRatio()))!=paused.pixelColor(qRound(8*paused.devicePixelRatio()),qRound(8*paused.devicePixelRatio())));
+        }
+        setTestScheme(Qt::ColorScheme::Unknown);
     }
     void summaryRowRewrapsWhenCountGrowsWithoutResize() {
         auto *summary=new QLabel("0 项");auto *actions=new QWidget;auto *flow=new FlowLayout(actions);
@@ -283,8 +347,52 @@ private slots:
         window.setReadingPaused(false);QTRY_VERIFY_WITH_TIMEOUT(window.readingPaused(),10000);disconnect(connection);QTest::qWait(150);QCOMPARE(catalog.entries().front().status,QString("pending"));
         window.setReadingPaused(false);QTRY_COMPARE_WITH_TIMEOUT(catalog.entries().front().status,QString("ready"),20000);
     }
+    void bulkFavoritesCoalesceDetails_data() {
+        QTest::addColumn<int>("count");QTest::newRow("1000")<<1000;QTest::newRow("10000")<<10000;
+    }
+    void bulkFavoritesCoalesceDetails() {
+        QFETCH(int,count);QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());
+        const auto root=tmp.filePath("library");QVERIFY(QDir().mkpath(root));catalog.addRoot(root);
+        Entries entries;for(int i=0;i<count;++i){Entry e;e.path=normalizedPath(root+QString("/%1.hdr").arg(i,5,10,QChar('0')));e.version="fixture";entries<<e;}catalog.upsert(entries);
+        DecodeService decoder(tmp.filePath("cache"));GalleryWindow window(catalog,decoder);window.setReadingPaused(true);
+        auto *view=window.findChild<QListView*>("galleryView");auto *filter=qobject_cast<QSortFilterProxyModel*>(view->model());
+        auto *details=window.findChild<QTextEdit*>("detailsPanel");QVERIFY(filter&&details);
+        view->selectAll();QCOMPARE(view->selectionModel()->selectedIndexes().size(),count);
+        QSignalSpy modelChanges(filter->sourceModel(),&QAbstractItemModel::dataChanged),detailChanges(details,&QTextEdit::textChanged);
+        auto *favorite=window.findChild<QAction*>("favoriteAction"),*unfavorite=window.findChild<QAction*>("unfavoriteAction");QVERIFY(favorite&&unfavorite);
+        for(auto *action:{favorite,unfavorite}) {
+            modelChanges.clear();detailChanges.clear();action->trigger();
+            QTRY_COMPARE(modelChanges.count(),1);QTRY_VERIFY(!detailChanges.isEmpty());
+            QVERIFY2(detailChanges.count()<=2,"Bulk action must not rewrite details once per selected row");
+            QCOMPARE(view->selectionModel()->selectedIndexes().size(),count);
+            for(const auto &e:catalog.entries())QCOMPARE(e.favorite,action==favorite);
+        }
+        // Dynamic favorite filtering must still remove unfavorited rows.
+        favorite->trigger();QTRY_VERIFY(static_cast<GalleryModel*>(filter->sourceModel())->entry(0).favorite);
+        window.findChild<QCheckBox*>("favoriteFilter")->setChecked(true);view->selectAll();unfavorite->trigger();
+        QTRY_COMPARE(view->model()->rowCount(),0);
+    }
+    void selectedRefreshIsDeferredAndCancelable() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());
+        const auto root=tmp.filePath("library");QVERIFY(QDir().mkpath(root));catalog.addRoot(root);
+        const auto cacheRoot=tmp.filePath("HDRShelf-cache-v1");QVERIFY(CacheStore::prepare(cacheRoot));
+        Entries entries;for(int i=0;i<1000;++i){Entry e;e.path=normalizedPath(root+QString("/missing-%1.hdr").arg(i));e.version="fixture";entries<<e;}catalog.upsert(entries);
+        DecodeService decoder(CacheStore::thumbnails(cacheRoot));GalleryWindow window(catalog,decoder);window.setReadingPaused(true);
+        auto *view=window.findChild<QListView*>("galleryView");view->selectAll();auto *retry=window.findChild<QAction*>("refreshSelectedAction");QVERIFY(retry);
+        QSignalSpy changes(&catalog,&Catalog::changed);retry->trigger();
+        QCOMPARE(changes.count(),0);QVERIFY(!window.readsIdle());
+        window.setReadingPaused(true);QTRY_VERIFY(window.readsIdle());QCOMPARE(changes.count(),0);
+        for(const auto &e:catalog.entries())QCOMPARE(e.status,QString("pending"));
+        int heartbeats=0;QTimer heartbeat;heartbeat.setInterval(0);connect(&heartbeat,&QTimer::timeout,&window,[&]{++heartbeats;});heartbeat.start();
+        retry->trigger();QCOMPARE(changes.count(),0);
+        QTRY_COMPARE_WITH_TIMEOUT(changes.count(),1,10000);QTRY_VERIFY(window.readsIdle());
+        QVERIFY(heartbeats>0);QVERIFY(window.readingPaused());
+        for(const auto &e:catalog.entries()){QCOMPARE(e.status,QString("missing"));QCOMPARE(e.version,QString("fixture"));}
+        // A pending refresh must not recreate index rows removed by the user.
+        retry->trigger();catalog.removeRoot(root);QTRY_VERIFY(window.readsIdle());QVERIFY(catalog.entries().isEmpty());
+    }
     void selectedRefreshRunsWhilePaused() {
-        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());const auto cacheRoot=tmp.filePath("HDRShelf-cache-v1");QVERIFY(CacheStore::prepare(cacheRoot));DecodeService decoder(CacheStore::thumbnails(cacheRoot));
         const auto root=tmp.filePath("library");QVERIFY(QDir().mkpath(root));catalog.addRoot(root);
         const auto path=root+"/Refresh.HDR";
         auto write=[&](int width){auto out=OIIO::ImageOutput::create(path.toStdString());if(!out)return false;OIIO::ImageSpec spec(width,2,3,OIIO::TypeDesc::FLOAT);QVector<float> pixels(width*2*3,.5f);return out->open(path.toStdString(),spec)&&out->write_image(OIIO::TypeDesc::FLOAT,pixels.constData())&&out->close();};
