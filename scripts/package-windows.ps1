@@ -37,6 +37,7 @@ Copy-Item docs/UI_FEEDBACK_ACCEPTANCE.md $stage -Force
 Copy-Item docs/UI_STYLE_ACCEPTANCE_0_5_5.md $stage -Force
 Copy-Item docs/UI_SETTINGS_ACCEPTANCE_0_5_6.md $stage -Force
 Copy-Item docs/UI_THEME_ACCEPTANCE_0_5_7.md $stage -Force
+Copy-Item docs/DRAG_FIX_0_5_8.md $stage -Force
 Copy-Item docs/RECOVERY.md $stage -Force
 Copy-Item docs/THIRD_PARTY.md $stage -Force
 $revision = git rev-parse HEAD
@@ -45,7 +46,7 @@ $qtVersion = & "$QtPrefix/bin/qmake.exe" -query QT_VERSION
 if ($LASTEXITCODE -ne 0) { throw 'Cannot identify packaged Qt version' }
 $manifest = Get-Content vcpkg.json -Raw | ConvertFrom-Json
 @"
-HDRShelf Windows x64 0.5.7 UI refactor acceptance build
+HDRShelf Windows x64 0.5.8 UI refactor acceptance build
 Git revision: $revision
 Qt version: $qtVersion
 vcpkg baseline: $($manifest.'builtin-baseline')

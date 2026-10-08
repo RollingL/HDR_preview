@@ -419,7 +419,16 @@ GalleryWindow::GalleryWindow(Catalog &catalog,DecodeService &decoder,QWidget *pa
     s.pages=new QStackedWidget;layout->addWidget(s.pages,1);s.view=new QListView;s.view->setObjectName("galleryView");s.pages->addWidget(s.view);s.emptyState=new QLabel;s.emptyState->setObjectName("galleryEmptyState");s.emptyState->setAlignment(Qt::AlignCenter);s.emptyState->setWordWrap(true);s.pages->addWidget(s.emptyState);
     s.view->setViewMode(QListView::IconMode);s.view->setResizeMode(QListView::Adjust);s.view->setMovement(QListView::Static);s.view->setDragEnabled(true);s.view->setDragDropMode(QAbstractItemView::DragOnly);s.view->setDefaultDropAction(Qt::CopyAction);s.view->setSelectionMode(QAbstractItemView::ExtendedSelection);s.view->setUniformItemSizes(true);s.view->setLayoutMode(QListView::Batched);s.view->setBatchSize(128);s.view->setSpacing(0);s.view->setMouseTracking(true);s.view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);s.view->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);s.view->setItemDelegate(new AssetDelegate(s.view));
     s.filter.setSourceModel(&s.model);s.view->setModel(&s.filter);s.details=new AssetInspector;s.shell->inspector->addWidget(s.details);
-    connect(listMode,&QToolButton::clicked,this,[&s]{s.listMode=true;s.view->setViewMode(QListView::ListMode);s.updateViewSize();});connect(gridMode,&QToolButton::clicked,this,[&s]{s.listMode=false;s.view->setViewMode(QListView::IconMode);s.updateViewSize();});
+    auto changeViewMode=[&s](bool list){
+        s.listMode=list;s.view->setViewMode(list?QListView::ListMode:QListView::IconMode);
+        // Qt resets dragEnabled/acceptDrops when changing QListView mode, even
+        // when Static movement was explicitly set for fixed asset positions.
+        s.view->setDragDropMode(QAbstractItemView::DragOnly);s.view->setDefaultDropAction(Qt::CopyAction);
+        s.view->setAcceptDrops(false);s.view->viewport()->setAcceptDrops(false);s.view->setDragEnabled(!s.fileBusy);
+        s.updateViewSize();
+    };
+    connect(listMode,&QToolButton::clicked,this,[changeViewMode]{changeViewMode(true);});
+    connect(gridMode,&QToolButton::clicked,this,[changeViewMode]{changeViewMode(false);});
     s.tasks=new QLabel("就绪");statusBar()->addWidget(s.tasks,1);s.cancel=new QPushButton("取消文件操作");s.cancel->setObjectName("cancelFileOperationButton");statusBar()->addPermanentWidget(s.cancel);s.cancel->hide();
     s.detailsRefresh.setSingleShot(true);s.detailsRefresh.setInterval(0);
     connect(&s.model,&QAbstractItemModel::dataChanged,this,[&s]{if(!s.reloading)s.detailsRefresh.start();});

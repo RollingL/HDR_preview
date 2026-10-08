@@ -11,6 +11,7 @@
 #include <QtTest>
 #include <QApplication>
 #include <QClipboard>
+#include <QMimeData>
 #include <QAbstractButton>
 #include <QToolButton>
 #include <QWheelEvent>
@@ -96,6 +97,26 @@ private slots:
             window.findChild<QLineEdit*>("searchEdit")->setText("no-match");QTest::qWait(200);window.grab().save(capture+"/empty.png");
         }
         QVERIFY(QFile::exists(first.path));
+    }
+    void switchingViewsKeepsCopyDragAndBusyProtection() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));
+        auto entry=add(catalog,decoder,tmp.filePath("Mixed Case 素材.hdr"),2048);entry.displayPath=displayPathForFile(tmp.filePath("Mixed Case 素材.hdr"));catalog.upsert({entry});
+        auto second=add(catalog,decoder,tmp.filePath("Second 素材.exr"),4096);second.displayPath=displayPathForFile(tmp.filePath("Second 素材.exr"));catalog.upsert({second});
+        GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.show();
+        auto *view=window.findChild<QListView*>("galleryView");QVERIFY(view);
+        for(bool busy:{false,true,false}) {
+            window.setFileOperationsBusy(busy);
+            for(const auto *name:{"listModeButton","gridModeButton","listModeButton","gridModeButton"}) {
+                window.findChild<QToolButton*>(name)->click();
+                QCOMPARE(view->dragEnabled(),!busy);QCOMPARE(view->dragDropMode(),busy?QAbstractItemView::NoDragDrop:QAbstractItemView::DragOnly);
+                QCOMPARE(view->defaultDropAction(),Qt::CopyAction);QCOMPARE(view->model()->supportedDragActions(),Qt::DropActions(Qt::CopyAction));
+                QVERIFY(!view->acceptDrops());QVERIFY(!view->viewport()->acceptDrops());QCOMPARE(view->movement(),QListView::Static);
+                view->selectAll();
+                std::unique_ptr<QMimeData> mime(view->model()->mimeData(view->selectionModel()->selectedIndexes()));
+                QCOMPARE(mime->urls().size(),2);QVERIFY(mime->urls().contains(QUrl::fromLocalFile(entry.displayPath)));QVERIFY(mime->urls().contains(QUrl::fromLocalFile(second.displayPath)));
+                QVERIFY(QFile::exists(entry.path));QVERIFY(QFile::exists(second.path));
+            }
+        }
     }
     void refinedToolbarSelectionAndLongPath() {
         QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());
