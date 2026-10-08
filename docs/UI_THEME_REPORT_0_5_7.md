@@ -17,8 +17,17 @@ src/theme.{h,cpp}、ui_tokens.h、combo_popup.{h,cpp}（新增）、cache_settin
 - 第一轮 Cocoa 真实截图：build/ui-057/pass1；下拉框只剩单层边框，四角外背景透明；设置页三种选择可用，无文字溢出。
 - 原生主题 8/8、弹层 4/4 通过。覆盖默认值、保存恢复、系统与手动优先级、禁用项跳过、Enter/Escape、长列表滚动和尺寸变化。
 - 第二轮真实截图：`build/ui-057/final`（主程序 18 帧、浅深弹层、三种设置状态）。150%/200% 模拟缩放弹层各 4/4 通过；设置主题界面定向 3/3。
-- Windows 构建及便携包证据在交付时补齐。
+- Windows 22/22 CTest（86.26 秒），新增主题 8/8、弹层 4/4、图库 33/33 结果通过；原有 9 项平台条件用例跳过，未计作实机验收。
 
 ## 待实机
 
 Windows 11 的原生窗口、100/150/200% DPI、多显示器和屏幕边缘弹层仍须按验收清单复核；本机模拟缩放不能替代目标机器结果。平台阴影已移除，弹层保留清晰单层边线。
+
+## Windows 交付
+
+- [成功 CI 37727963740](https://github.com/RollingL/HDR_preview/actions/runs/37727963740)，源码 `f3144e5785cf1658e2caf62e7c85ec93bb57739c`。
+- 隔离 PATH 便携包启动/解码自检通过。ZIP CRC、版本、提交、验收文件检查通过，无素材、用户数据库或开发源文件。
+- 包：`build-windows-ui-theme-057/package/HDRShelf-0.5.7-windows-x64.zip`，111 条文件、32,511,781 字节。
+- SHA-256：`18f2f5d6d9a89a72f5b61c35b157d633b9ab3f86ae9ccada1502f3681a358b63`。
+
+实现、自动化与便携包交付完成；Windows 11 原生弹层与 DPI 实机验收待用户执行。
