@@ -21,6 +21,13 @@
 
 接手了解完毕后，向用户简要说明基线和当前状态，等待新指令。无需把全部历史文档重新读一遍。
 
+## 最新待验收补丁 0.5.9
+
+- 用户新增缺失素材删除修复；只完成该范围，其余开发继续暂停。
+- [CI / 下载](https://github.com/RollingL/HDR_preview/actions/runs/37743871002)，程序提交 `58f4d3c5bc8a421f13176d4b836d88be13b6a447`，Mac/Windows 各 22/22，0.5.9 实机待用户确认。
+- 本地包 `build-windows-missing-059/package/HDRShelf-0.5.9-windows-x64.zip`。校验与验证边界见 PROJECT_STATUS。
+- 0.5.8 验收包与草稿未覆盖。
+
 ## 已验收包
 
 - 版本 0.5.8，程序提交 `cab82e71c76e0efba33af1ba1eafcff508304fc2`。
