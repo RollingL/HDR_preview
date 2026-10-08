@@ -118,7 +118,7 @@ void GalleryModel::setEntries(Entries next) {
             }
         }
         if(first>=0)emit dataChanged(index(first),index(last));
-    } else { beginResetModel(); entries_=std::move(next); endResetModel(); }
+    } else { beginResetModel(); images_.clear(); entries_=std::move(next); endResetModel(); }
 }
 void GalleryModel::thumbnailReady(const QString &path) {
     for(int i=0;i<entries_.size();++i) if(entries_[i].path==path) {images_.remove(cacheKey(entries_[i].path,entries_[i].version));emit dataChanged(index(i),index(i),{Qt::DecorationRole});break;}
@@ -463,21 +463,33 @@ GalleryWindow::GalleryWindow(Catalog &catalog,DecodeService &decoder,QWidget *pa
     connect(trash,&QAction::triggered,this,[this,&s]{
         const auto entries=s.selected();if(entries.isEmpty()||s.fileBusy)return;
         setFileOperationsBusy(true);
-        QDialog confirm(this);confirm.setWindowTitle("移入回收站");confirm.setObjectName("trashConfirmation");confirm.resize(660,440);
-        QVBoxLayout confirmLayout(&confirm);QLabel question(QString("将以下 %1 个文件移入回收站？").arg(entries.size()),&confirm);confirmLayout.addWidget(&question);
+        QDialog confirm(this);confirm.setWindowTitle("删除文件");confirm.setObjectName("trashConfirmation");confirm.resize(660,440);
+        QVBoxLayout confirmLayout(&confirm);QLabel question(QString("删除以下 %1 项？现存文件移入回收站；确认丢失的文件清理图库记录和缩略图。位置不可用的项目保留。").arg(entries.size()),&confirm);question.setWordWrap(true);confirmLayout.addWidget(&question);
         QTextEdit paths(&confirm);paths.setObjectName("trashConfirmationPaths");paths.setReadOnly(true);paths.setPlainText(filePathsText(entries));confirmLayout.addWidget(&paths);
-        QDialogButtonBox buttons(QDialogButtonBox::Yes|QDialogButtonBox::No,&confirm);buttons.button(QDialogButtonBox::Yes)->setText("移入回收站");buttons.button(QDialogButtonBox::Yes)->setDefault(false);buttons.button(QDialogButtonBox::Yes)->setAutoDefault(false);buttons.button(QDialogButtonBox::No)->setText("取消");buttons.button(QDialogButtonBox::No)->setDefault(true);buttons.button(QDialogButtonBox::No)->setFocus();confirmLayout.addWidget(&buttons);
+        QDialogButtonBox buttons(QDialogButtonBox::Yes|QDialogButtonBox::No,&confirm);buttons.button(QDialogButtonBox::Yes)->setText("删除文件");buttons.button(QDialogButtonBox::Yes)->setDefault(false);buttons.button(QDialogButtonBox::Yes)->setAutoDefault(false);buttons.button(QDialogButtonBox::No)->setText("取消");buttons.button(QDialogButtonBox::No)->setDefault(true);buttons.button(QDialogButtonBox::No)->setFocus();confirmLayout.addWidget(&buttons);
         connect(buttons.button(QDialogButtonBox::Yes),&QPushButton::clicked,&confirm,&QDialog::accept);connect(buttons.button(QDialogButtonBox::No),&QPushButton::clicked,&confirm,&QDialog::reject);
         if(confirm.exec()!=QDialog::Accepted){setFileOperationsBusy(false);return;}
         s.trashCancel=std::make_shared<std::atomic_bool>(false);s.cancel->show();s.cancel->setEnabled(true);s.updateProgress();
         auto *watcher=new QFutureWatcher<FileOperationResults>(this);
         connect(watcher,&QFutureWatcher<FileOperationResults>::finished,this,[this,&s,watcher]{
-            const auto results=watcher->result();int success=0;QStringList lines,removed;
-            for(const auto &r:results){if(r.success){++success;removed<<r.path;}lines<<QString("%1 · %2%3").arg(r.success?"成功":"失败",r.displayPath,r.success?QString():"\n"+r.error);}
+            const auto results=watcher->result();int success=0,missing=0;QStringList lines,removed;
+            for(const auto &r:results){if(r.success){++success;if(r.code=="missing")++missing;removed<<r.path;}lines<<QString("%1 · %2%3").arg(r.success?(r.code=="missing"?"已清理丢失记录":"已移入回收站"):"失败",r.displayPath,r.success?QString():"\n"+r.error);}
             const bool indexUpdated=s.catalog.removeFiles(removed);watcher->deleteLater();setFileOperationsBusy(false);
-            QMessageBox report(QMessageBox::Information,"文件操作结果",QString("已移入回收站 %1 项，失败 %2 项。").arg(success).arg(results.size()-success),QMessageBox::Ok,this);if(!indexUpdated)report.setInformativeText("图库记录清理失败，请刷新图库后重试。已成功移入回收站的文件可从系统回收站恢复。");report.setDetailedText(lines.join("\n"));report.exec();
+            QMessageBox report(QMessageBox::Information,"文件操作结果",QString("已移入回收站 %1 项，已清理丢失记录 %2 项，失败 %3 项。").arg(success-missing).arg(missing).arg(results.size()-success),QMessageBox::Ok,this);if(!indexUpdated)report.setInformativeText("图库记录清理失败，请刷新图库后重试。已成功移入回收站的文件可从系统回收站恢复。");report.setDetailedText(lines.join("\n"));report.exec();
         });
-        watcher->setFuture(QtConcurrent::run([entries,cancel=s.trashCancel]{return trashFiles(entries,cancel);}));
+        watcher->setFuture(QtConcurrent::run([entries,cancel=s.trashCancel,cache=s.decoder.cacheDirectory()]{
+            auto results=trashFiles(entries,cancel);
+            const auto root=QDir::cleanPath(QDir(cache).absoluteFilePath(".."));
+            QHash<QString,QString> keys;
+            for(const auto &entry:entries)keys.insert(entry.path,cacheKey(entry.path,entry.version));
+            for(auto &result:results)if(result.success) {
+                QString error;
+                if(!CacheStore::removeThumbnail(root,keys.value(result.path),&error)) {
+                    result.success=false;result.error="源文件已丢失或已移入回收站，但缩略图清理失败，保留记录供重试："+error;result.code="cache_failed";
+                }
+            }
+            return results;
+        }));
     });
     s.view->setContextMenuPolicy(Qt::CustomContextMenu);connect(s.view,&QWidget::customContextMenuRequested,this,[&s,fileMenu](const QPoint &point){
         if(s.fileBusy)return;const auto clicked=s.view->indexAt(point);if(!clicked.isValid())return;

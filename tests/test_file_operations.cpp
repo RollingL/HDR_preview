@@ -1,6 +1,7 @@
 #include "file_operations.h"
 #include "gallery.h"
 #include "scan.h"
+#include "cache_store.h"
 #include <QtTest>
 #include <QTemporaryDir>
 #include <QFile>
@@ -20,9 +21,64 @@ class FileOperationTests:public QObject {
     static Entry makeFile(const QString &path) {QFile file(path);if(!file.open(QIODevice::WriteOnly))return {};file.write("temporary fixture");file.close();Entry e;e.path=normalizedPath(path);e.displayPath=displayPathForFile(path);e.version=fileVersion(e.path);return e;}
 private slots:
     void changedMissingAndEmptyVersionsNeverReachTrash() {
-        QTemporaryDir dir;auto changed=makeFile(dir.filePath("Changed.HDR"));auto missing=changed;missing.path=dir.filePath("Missing.EXR");auto empty=changed;empty.path=dir.filePath("Empty.HDR");empty.version.clear();
+        QTemporaryDir dir;auto changed=makeFile(dir.filePath("Changed.HDR"));auto missing=changed;missing.path=dir.filePath("Missing.EXR");auto empty=makeFile(dir.filePath("Empty.HDR"));empty.version.clear();
         QFile file(changed.path);QVERIFY(file.open(QIODevice::Append));file.write("changed");file.close();int calls=0;
-        auto results=trashFiles({changed,missing,empty},{},[&](const QString &,QString *){++calls;return true;});QCOMPARE(calls,0);QCOMPARE(results.size(),3);for(const auto &r:results){QVERIFY(!r.success);QCOMPARE(r.code,QString("changed"));}QVERIFY(QFile::exists(changed.path));
+        auto results=trashFiles({changed,missing,empty},{},[&](const QString &,QString *){++calls;return true;});QCOMPARE(calls,0);QCOMPARE(results.size(),3);QVERIFY(!results[0].success);QCOMPARE(results[0].code,QString("changed"));QVERIFY(results[1].success);QCOMPARE(results[1].code,QString("missing"));QVERIFY(!results[2].success);QVERIFY(QFile::exists(changed.path));
+    }
+    void confirmedMissingDeletionClearsIndexAndThumbnail_data() {
+        QTest::addColumn<bool>("unsafeCache");
+        QTest::newRow("clears-missing")<<false;
+        QTest::newRow("cache-failure-keeps-record")<<true;
+    }
+    void confirmedMissingDeletionClearsIndexAndThumbnail() {
+        QFETCH(bool,unsafeCache);
+        QTemporaryDir dir;auto gone=makeFile(dir.filePath("Gone.HDR")),keep=makeFile(dir.filePath("Keep.HDR"));
+        Catalog catalog(dir.filePath("data"));QVERIFY(catalog.open());catalog.upsert({gone,keep});
+        const auto root=dir.filePath("HDRShelf-cache-v1");QVERIFY(CacheStore::prepare(root));
+        DecodeService decoder(CacheStore::thumbnails(root));
+        QImage image(16,16,QImage::Format_RGB32);image.fill(Qt::red);QVERIFY(image.save(decoder.thumbnailPath(gone)));QVERIFY(image.save(decoder.thumbnailPath(keep)));
+        QVERIFY(QFile::remove(gone.path));
+        GalleryWindow window(catalog,decoder);window.setReadingPaused(true);
+        auto *view=window.findChild<QListView*>("galleryView");
+        for(int row=0;row<view->model()->rowCount();++row)if(view->model()->index(row,0).data().toString().contains("Gone"))view->selectionModel()->select(view->model()->index(row,0),QItemSelectionModel::ClearAndSelect);
+        QCOMPARE(view->selectionModel()->selectedIndexes().size(),1);
+        view->selectionModel()->selectedIndexes().front().data(Qt::DecorationRole);
+        if(unsafeCache)QVERIFY(QFile::remove(root+"/.hdrshelf-cache"));
+        QTimer dismiss;connect(&dismiss,&QTimer::timeout,&window,[&]{
+            if(auto *confirm=window.findChild<QDialog*>("trashConfirmation"))confirm->accept();
+            for(auto *box:window.findChildren<QMessageBox*>())box->accept();
+        });dismiss.start(10);
+        window.findChild<QAction*>("trashFilesAction")->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(!window.fileOperationsBusy(),5000);
+        if(unsafeCache) {
+            QCOMPARE(catalog.entries().size(),2);QVERIFY(QFile::exists(decoder.thumbnailPath(gone)));
+            QVERIFY(QFile::exists(keep.path));return;
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(catalog.entries().size(),1,5000);
+        QTRY_COMPARE(view->model()->rowCount(),1);
+        QVERIFY(!QFile::exists(decoder.thumbnailPath(gone)));QVERIFY(QFile::exists(decoder.thumbnailPath(keep)));
+        QVERIFY(QFile::exists(keep.path));QVERIFY(window.readingPaused());QVERIFY(!window.fileOperationsBusy());
+        // Reintroduce the same snapshot without its disk cache: stale pixels must not reappear.
+        catalog.upsert({gone});QTRY_COMPARE(view->model()->rowCount(),2);
+        for(int row=0;row<view->model()->rowCount();++row)if(view->model()->index(row,0).data().toString().contains("Gone"))QVERIFY(view->model()->index(row,0).data(Qt::DecorationRole).value<QPixmap>().isNull());
+    }
+    void unavailableParentAndCancellationKeepMissingRecords() {
+        QTemporaryDir dir;Entry entry;entry.path=dir.filePath("offline/Gone.HDR");entry.version="old";
+        int calls=0;auto callback=[&](const QString &,QString *){++calls;return true;};
+        QVERIFY(!trashFiles({entry},{},callback).front().success);
+        entry.path=dir.filePath("Gone.HDR");auto cancel=std::make_shared<std::atomic_bool>(true);
+        QCOMPARE(trashFiles({entry},cancel,callback).front().code,QString("canceled"));QCOMPARE(calls,0);
+        entry.version.clear();QVERIFY(trashFiles({entry},{},callback).front().success);QCOMPARE(calls,0);
+    }
+    void danglingLinkIsNotConfirmedMissing() {
+#ifndef Q_OS_WIN
+        QTemporaryDir dir;const auto target=dir.filePath("Absent.HDR"),link=dir.filePath("Link.HDR");
+        QVERIFY(QFile::link(target,link));Entry entry;entry.path=link;entry.version="old";
+        int calls=0;auto result=trashFiles({entry},{},[&](const QString &,QString *){++calls;return true;});
+        QVERIFY(!result.front().success);QCOMPARE(calls,0);QVERIFY(QFileInfo(link).isSymLink());
+#else
+        QSKIP("Unix symbolic-link fixture; Windows link creation requires privileges");
+#endif
     }
     void perItemFailuresKeepSourcesAndDoNotRetry() {
         QTemporaryDir dir;auto first=makeFile(dir.filePath("One.HDR")),second=makeFile(dir.filePath("Two.EXR"));int calls=0;

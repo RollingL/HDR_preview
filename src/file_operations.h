@@ -10,6 +10,8 @@ struct FileOperationResult {
 using FileOperationResults=QVector<FileOperationResult>;
 using TrashFunction=std::function<bool(const QString &,QString *)>;
 // Run on a worker thread. Never falls back to permanent deletion.
+// A confirmed missing file with an accessible parent returns success/code "missing"
+// without invoking trash; the caller may then remove its application records.
 FileOperationResults trashFiles(const Entries &entries,const Cancel &cancel={},const TrashFunction &trash={});
 QList<QUrl> fileUrls(const Entries &entries);
 QString filePathsText(const Entries &entries);
