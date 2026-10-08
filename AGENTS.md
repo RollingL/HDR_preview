@@ -1,14 +1,12 @@
 # 项目开发约定
 
-> 当前补丁：用户新增授权：显式删除清理不可访问素材，主动刷新清理不可访问目录记录。仅恢复此范围，0.5.10 验证状态见 [PROJECT_STATUS](docs/PROJECT_STATUS.md)；0.5.8 仍是上一实机验收基线。
-
 ## 当前状态
 
-0.5.8 已由用户于 2026-10-08 确认实机验收通过、需求满足，开发暂停。接手后先建立上下文，等待用户新需求；不要自动推进旧计划、归档中的 TODO 或 Phase 6。
+0.5.10 已由用户于 2026-10-08 确认实机验收通过，开发暂停。GitHub main 是接手来源；新 Mac 先读 docs/NEW_MAC_SETUP.md。接手后等待新需求，不自动执行旧计划。
 
 ## 开始工作
 
-1. 先读 `PROJECT_CONTEXT.md`、`docs/PROJECT_PLAN.md`、`docs/PROJECT_STATUS.md`、`docs/HANDOFF.md`。
+1. 先读 `PROJECT_CONTEXT.md`、`docs/PROJECT_PLAN.md`、`docs/PROJECT_STATUS.md`、`docs/HANDOFF.md`；新环境再读 `docs/NEW_MAC_SETUP.md`。
 2. 检查 Git 状态和当前 phase，保留现有工作。
 3. 用户后续明确指令优先于本文件。无需对已授权的常规开发反复请求许可。
 

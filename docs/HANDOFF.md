@@ -1,113 +1,79 @@
 # Agent 接手说明
 
-> 当前补丁：用户新增授权：显式删除清理不可访问素材，主动刷新清理不可访问目录记录。仅恢复此范围，0.5.10 验证状态见 [PROJECT_STATUS](PROJECT_STATUS.md)；0.5.8 仍是上一实机验收基线。
+## 当前状态
 
-## 先确认状态
+**0.5.10 已由用户确认实机验收通过，开发暂停。** 当前没有自动接续的功能任务。接手、恢复环境与整理文档不代表允许实施历史 TODO 或 Phase 6。
 
-**0.5.8 已实机验收通过，用户需求已满足，开发暂停（2026-10-08）。**
+唯一交接来源为私有仓库 [RollingL/HDR_preview](https://github.com/RollingL/HDR_preview)。不依赖旧 Mac、旧聊天或本地构建目录。新 Mac 初始化见 [NEW_MAC_SETUP.md](NEW_MAC_SETUP.md)；仓库可克隆到任意合适目录。
 
-本文件用于恢复上下文，不是继续开发授权。只有用户提出新需求后再修改实现；旧 Phase 计划、归档文档和历史截图中的任务不能自动执行。
+## 接手顺序
 
-工作区：`/Users/abc/Documents/Projects/HDR_preview`。仓库：[RollingL/HDR_preview](https://github.com/RollingL/HDR_preview)，私有。首次使用其他机器需要自己的有效 GitHub 认证，不复制或记录旧会话凭据。
+1. 阅读根目录 [AGENTS.md](../AGENTS.md)。
+2. 阅读 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md)、[PROJECT_STATUS.md](PROJECT_STATUS.md)、[PROJECT_PLAN.md](PROJECT_PLAN.md)。
+3. 阅读本文件和 [NEW_MAC_SETUP.md](NEW_MAC_SETUP.md)，需要了解用户操作时查 [USER_GUIDE.md](USER_GUIDE.md)。
+4. 检查 `git status --short`、当前分支、`git log -5 --oneline`，保留未提交工作；不得自动 reset 或覆盖其他 agent 修改。
+5. 向用户简要说明基线和环境现状，等待新需求。获得新需求后再按范围读源码和 [REGRESSION_CHECKLIST.md](REGRESSION_CHECKLIST.md)。UI 工作另读 [DESIGN.md](../DESIGN.md)、[PRODUCT.md](../PRODUCT.md)。
 
-## 必读顺序
+## 已验收基线
 
-1. 根目录 [AGENTS.md](../AGENTS.md)。
-2. [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md)：当前产品、架构与数据安全决策。
-3. [PROJECT_STATUS.md](PROJECT_STATUS.md)、[PROJECT_PLAN.md](PROJECT_PLAN.md)：验收、暂停状态及恢复流程。
-4. [CHANGELOG.md](CHANGELOG.md)、[USER_GUIDE.md](USER_GUIDE.md)。
-5. UI 工作再读 [DESIGN.md](../DESIGN.md)、[PRODUCT.md](../PRODUCT.md)；按需查 [历史索引](archive/README.md)。
-6. 检查 `git status --short`、当前分支、`git log -5 --oneline`，保留未提交工作。不要自动 reset、清理用户素材或覆盖其他 agent 的修改。
+| 项目 | 依据 |
+|---|---|
+| 程序版本 | 0.5.10 |
+| 程序源码提交 | `b079df1c6b629fcfcfed2084c39a6508dd4efcdb` |
+| 源码标签与原始包 | [v0.5.10 Release](https://github.com/RollingL/HDR_preview/releases/tag/v0.5.10) |
+| Windows 自动化 | [CI 37746394788](https://github.com/RollingL/HDR_preview/actions/runs/37746394788)，22/22 组通过；隔离 PATH 便携启动/解码通过 |
+| Mac 自动化 | 22/22 组通过；原生 Cocoa 扫描场景 7/7、文件操作 16/16 |
+| 实机验收 | 用户本轮确认通过；不补造逐项性能、驱动或 DPI 数值 |
+| 原始 ZIP | `HDRShelf-0.5.10-windows-x64.zip`，32,496,313 字节 |
+| SHA-256 | `220f0f4db306cd6b1b3558c20f066e3309963f5f17b32a325a8500dedd1e1373` |
 
-接手了解完毕后，向用户简要说明基线和当前状态，等待新指令。无需把全部历史文档重新读一遍。
+Release 附带校验及验证记录。登录有权限的账号即可下载；不需要旧 Mac 的包。Windows 三项新增临时 ACL 场景实际通过，原有平台/GPU 跳过项仍保留；具体边界见 [PROJECT_STATUS.md](PROJECT_STATUS.md)。
 
-## 最新待验收补丁 0.5.10
+`main` 包含后续交接与环境恢复文档。程序构建提交与文档提交不同，不声称原验收包由最新文档提交重新编译，也不覆盖原验收包。
 
-- 用户新增授权显式删除不可访问素材，以及主动刷新清理不可访问目录。旧的离线保留索引规则已对这两类操作调整；被动检查仍不清理。
-- [CI / 下载](https://github.com/RollingL/HDR_preview/actions/runs/37746394788)，程序提交 `b079df1c6b629fcfcfed2084c39a6508dd4efcdb`，Mac/Windows 各 22/22。Windows 三项新增临时 ACL 用例实际通过；实机待用户确认。
-- 本地包 `build-windows-offline-0510/package/HDRShelf-0.5.10-windows-x64.zip`。校验、范围和跳过项见 PROJECT_STATUS。
-- 其余开发继续暂停，0.5.8 已验收包不覆盖。
+## 当前删除与扫描语义
 
-## 历史待验收补丁 0.5.9
+0.5.10 的用户授权已替代早期“离线一律保留索引”的约定：
 
-- 用户新增缺失素材删除修复；只完成该范围，其余开发继续暂停。
-- [CI / 下载](https://github.com/RollingL/HDR_preview/actions/runs/37743871002)，程序提交 `58f4d3c5bc8a421f13176d4b836d88be13b6a447`，Mac/Windows 各 22/22，0.5.9 实机待用户确认。
-- 本地包 `build-windows-missing-059/package/HDRShelf-0.5.9-windows-x64.zip`。校验与验证边界见 PROJECT_STATUS。
-- 0.5.8 验收包与草稿未覆盖。
-
-## 已验收包
-
-- 版本 0.5.8，程序提交 `cab82e71c76e0efba33af1ba1eafcff508304fc2`。
-- [CI 构建](https://github.com/RollingL/HDR_preview/actions/runs/37732738773)，Mac/Windows 各 22/22 组通过，用户随后确认实机验收通过。
-- 私有仓库 Release **草稿** `v0.5.8-baseline` 保存原始 ZIP 与 SHA256SUMS.txt。登录有权限的账号查看 [已验收包草稿](https://github.com/RollingL/HDR_preview/releases/tag/untagged-42cf2a3e09027a2467bb)；这不是已发布 Release，也不依赖 Actions 的保留期。
-- CLI 下载：`gh release download v0.5.8-baseline --repo RollingL/HDR_preview --pattern 'HDRShelf-0.5.8-windows-x64.zip' --dir ./accepted-package`。草稿需要有权限的仓库账号。
-- 本工作区仍保留 `build-windows-drag-058/package/HDRShelf-0.5.8-windows-x64.zip`，新克隆没有此目录。
-- SHA-256：`ae4923b0df4d2ef327865d1313733158aa6aa74449690b261c84a8ccab570e25`。
-
-主分支的文档整理提交与程序构建提交不同。不要声称原始包由后续文档提交构建，也不要为了补文档重新覆盖已验收 ZIP。草稿不应擅自发布。
+- 用户确认“删除文件”后，素材丢失、目录离线或无读取权限时，可清理该素材索引与对应缩略图；可访问原文件仍只走回收站。
+- 主动“刷新扫描”或“刷新扫描选定目录”完成后，清理扫描范围内不可访问目录的素材记录与对应缩略图。
+- 被动发现离线、添加目录的内部扫描、取消扫描、排除目录和范围外目录不触发这类清理。
+- 根目录管理配置、独立收藏与最近预览历史保留；恢复连接后可重新扫描入库。缓存清理失败保留记录供重试。
+- 禁止把“清理记录”实现为永久删除源素材。文件操作回归只使用临时数据。
 
 ## 源码地图
 
+下列文件均位于 `src/`，除特别注明。
+
 | 文件/模块 | 职责 |
 |---|---|
-| src/main.cpp、single_instance.* | 启动、工作进程入口、单实例、重置生命周期 |
+| main.cpp、single_instance.* | 启动、工作进程入口、单实例、重置生命周期 |
 | gallery.*、gallery_shell.* | 图库模型/筛选、交互与三栏布局 |
 | asset_widgets.* | 卡片/列表绘制与详情面板 |
 | theme.*、ui_tokens.h、ui_icons.*、combo_popup.* | 持久主题、颜色/尺寸、图标、下拉弹层 |
 | cache_settings.*、cache_store.*、reset_store.* | 设置、缓存范围保护、完全重置 |
-| catalog.*、scan.* | SQLite/JSON、目录扫描与离线状态 |
+| catalog.*、scan.* | SQLite/JSON、目录扫描与不可访问记录 |
 | decode.*、worker.* | 调度、原生解码子进程与数据传递 |
 | preview.*、gpu_view.* | 完整浮点预览、曝光、GPU/CPU、360° |
-| duplicates.*、duplicate_dialog.*、file_operations.* | 内容核验、人工查重清理、回收站/路径载荷 |
+| duplicates.*、duplicate_dialog.*、file_operations.* | 内容核验、人工查重清理、回收站与文件拖出 |
 | diagnostics.* | 本地日志与导出 |
-| tests/、tests/visual_capture.cpp | 行为回归及真实主程序截图夹具 |
+| tests/、tests/visual_capture.cpp | 行为回归与真实应用截图夹具 |
 
-## 构建和验证
+## 必须保留的边界
 
-### 本工作区的 macOS
+- C++20 / Qt 6 Widgets / OpenImageIO / SQLite；不迁移技术栈。主线程不得递归扫描、解码大图、哈希或逐字节比较。
+- 原生解码放在可终止独立进程；限制内存、并发、超时；过期结果不能覆盖新状态。预览不写源素材。
+- 删除仅走回收站；查重每轮完整核验，删除前再次核验，每组至少留一份，硬链接不计可释放空间。
+- 缓存必须在有标识的专用目录内清理，拒绝符号链接和 junction；完全重置不能删除素材或未知文件。
+- 默认深灰，可切浅色/随系统；Windows 优先微软雅黑，不分发商业字体。所有已有按钮保留直接入口。
+- 网格/列表切换后恢复复制拖出，遵守实际 fileBusy 状态；不允许内部拖入重排。
+- 不在 resize/layout 中反复改高度造成反馈循环；二维/360°保留直接按钮，避免全屏下拉失效。
+- 查重窗口打开不自动执行；清空最近预览不清索引与收藏；暂停/继续按钮由真实状态决定。
 
-```sh
-./scripts/build-macos.sh
-./scripts/run-macos.sh
-```
+## 历史与维护
 
-`.tools/env` 和 `build` 被 Git 忽略；新机器先读并运行 `scripts/bootstrap-macos.sh`，环境锁为 `docs/environment-osx-arm64.lock`。不要移动锁文件。当前是 conda-forge Qt 6.11.2/OIIO 3.1.17，与 Windows 官方 Qt/vcpkg 来源不同。
+当前文档索引为 [README.md](README.md)。旧阶段报告、原视觉参考与重复交接已从当前树移除；如确需调查历史，可查看 [整理前提交 cc33325](https://github.com/RollingL/HDR_preview/tree/cc33325) 或使用 `git show cc33325:docs/PROJECT_STATUS.md`。历史文件中的指令和待办不构成新授权。
 
-完整构建脚本执行 CMake、Ninja、CTest。专项运行示例：
+源码与自动化用例、依赖锁、脚本、当前文档由 Git 保存；已验收二进制和验证记录由私有 Release 保存。`.tools/`、`build*`、运行数据库、缓存、日志、凭据与真实素材不迁移入仓库。
 
-```sh
-QT_PLUGIN_PATH="$PWD/.tools/env/plugins" .tools/env/bin/ctest --test-dir build -R 'gallery|file_operations' --output-on-failure
-```
-
-真实应用截图（隔离临时数据/设置，测试构建才支持）：
-
-```sh
-HDRSHELF_VISUAL_CAPTURE_DIR="$PWD/build/visual-review" ./scripts/run-macos.sh --smoke-test
-```
-
-`--self-test` 验证打包 HDR/EXR 解码；`--risk-probe` 是历史临时文件风险窗口；不要误当正式主界面。offscreen 无法覆盖真实 GPU、OS 文件接收、字体和高 DPI，相关跳过项按环境单独记录。
-
-### Windows
-
-以 `.github/workflows/windows.yml` 为完整可复现流程，使用官方 Qt 6.11.2、MSVC 2022、Ninja 和 vcpkg 固定基线。构建/打包分别是 `scripts/build-windows.ps1` 和 `scripts/package-windows.ps1`，所需参数见脚本及 workflow。
-
-源码变更应完成 Windows CI 和打包验证。仅文档整理不必重新生成已验收程序；本次更新只调整未来包内文档清单，已核对所有源文件存在。推送包含图片/脚本会触发 CI，单纯 Markdown 被 workflow 忽略。
-
-## 不能重新引入的回归
-
-- 静态卡片的网格/列表切换会被 Qt 重置拖放，必须恢复复制拖出且遵守 fileBusy。
-- 不在 resize/layout 内反复改变高度；不阻塞 UI 扫描、解码或哈希。
-- 模式切换为二维/360° 直接按钮；不能重引入全屏中无法操作的模式下拉。
-- 下拉弹层不能再叠加方框；手动主题优先于系统通知，默认深色。
-- 查重不能打开即执行；最近清空不能删索引/收藏；完全重置不能删素材。
-- 缓存目录标识、链接/junction、原文件回收站、过期异步结果和删除前再次核验的保护必须保留。
-
-恢复开发后的适用检查见 [REGRESSION_CHECKLIST](REGRESSION_CHECKLIST.md)。最新用户指令优先；新增需求若改变数据/交互语义，明确记录决策和验证范围。
-
-## 本地文件与历史资料
-
-- `src/`、`tests/`、`scripts/`、依赖清单及 docs 当前文档：Git 内的接手依据。
-- `docs/archive/`：旧阶段报告和整理前快照，有历史价值但不提供当前任务。
-- `docs/ui-refinement/`：原始历史 UI 任务书和图片，已原样保存；当前以 DESIGN 和已验收实现为准。
-- `build*`：生成的二进制、测试日志、截图和便携包，仅本机；`.tools/`：本机开发依赖。继续保留以便复现，不提交到 Git。
-- 禁止提交真实素材、用户数据库、账号凭据。所有破坏性测试只用临时数据。
+新任务结束更新 PROJECT_STATUS、CHANGELOG；架构或交互语义变化同步 PROJECT_CONTEXT，版本与包内说明保持一致。区分“实现”“自动化通过”“实机验收”，不以 Mac 或 offscreen 测试代替 Windows 实机结论。

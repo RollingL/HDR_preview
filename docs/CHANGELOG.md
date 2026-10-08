@@ -1,10 +1,10 @@
 # 更新日志
 
-## 0.5.10 — 不可访问目录清理
+## 0.5.10 — 2026-10-08，已实机验收
 
 - 显式“删除文件”允许清理离线或无权限素材的图库记录和对应缩略图，源文件不改动。
 - 主动刷新扫描完成后清理扫描范围内不可访问目录的素材记录和缩略图；取消、排除项和范围外目录保留。目录管理配置保留，可在重新连接后刷新入库。
-- Mac/Windows 各 22/22 自动化通过，Windows 临时 ACL 场景执行通过，便携包启动/解码通过；实机待验收。
+- Mac/Windows 各 22/22 自动化通过，Windows 临时 ACL 场景执行通过，便携包启动/解码通过；用户确认实机验收通过。
 
 ## 0.5.9 — 丢失素材清理
 
@@ -49,4 +49,4 @@
 - 图库、完整浮点图预览、曝光、四路缩略图、复制拖放/回收站、完整重复核验、缓存/诊断、360° 环视及性能改进。
 - 0.5.1 于 2026-09-30 完成用户实机验收，是历史功能里程碑。
 
-详细的逐阶段证据保留在 [历史归档](https://github.com/RollingL/HDR_preview/blob/main/docs/archive/README.md)。当前状态仅以 [PROJECT_STATUS](https://github.com/RollingL/HDR_preview/blob/main/docs/PROJECT_STATUS.md) 为准。
+当前状态见 [PROJECT_STATUS](https://github.com/RollingL/HDR_preview/blob/main/docs/PROJECT_STATUS.md)。旧阶段报告和原始视觉资料保留于 [Git 历史 cc33325](https://github.com/RollingL/HDR_preview/tree/cc33325/docs)，不属于当前待办。

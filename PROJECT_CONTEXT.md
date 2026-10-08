@@ -1,10 +1,8 @@
-# 项目上下文：0.5.8 已验收基线
-
-> 当前补丁：用户新增授权：显式删除清理不可访问素材，主动刷新清理不可访问目录记录。仅恢复此范围，0.5.10 验证状态见 [PROJECT_STATUS](docs/PROJECT_STATUS.md)；0.5.8 仍是上一实机验收基线。
+# 项目上下文：0.5.10 已验收基线
 
 ## 当前约定
 
-用户于 2026-10-08 确认当前版本实机验收通过、软件满足需求，要求暂停开发并完成交接。当前基线是 **0.5.8**；0.5.1 是历史功能里程碑，不再作为当前版本入口。接手顺序与源码地图见 [HANDOFF](docs/HANDOFF.md)，唯一当前状态记录见 [PROJECT_STATUS](docs/PROJECT_STATUS.md)。
+用户于 2026-10-08 确认 0.5.10 实机验收通过，开发暂停，后续在新 Mac 上以 GitHub 文件接手。已验收程序、验证记录和 SHA-256 存于私有 Release v0.5.10。阅读顺序见 [HANDOFF](docs/HANDOFF.md)，环境安装见 [NEW_MAC_SETUP](docs/NEW_MAC_SETUP.md)，当前证据见 [PROJECT_STATUS](docs/PROJECT_STATUS.md)。
 
 ## 产品与平台
 
@@ -43,6 +41,6 @@ QComboBox 保留原生事件，外容器透明/无框/圆角裁切，列表只�
 
 ## 环境和历史
 
-本地开发机 Mac mini M1 / 16 GB / macOS 27；`.tools/env` 为 conda-forge 环境，Qt 6.11.2、OIIO 3.1.17。Windows 为官方 Qt + vcpkg，与 Mac 依赖来源不同，必须保留跨平台验证。
+历史验证机为 Apple Silicon Mac mini M1 / 16 GB；锁定依赖 Qt 6.11.2、OIIO 3.1.17。Windows 为官方 Qt + vcpkg，与 Mac 依赖来源不同，必须保留跨平台验证。新 Mac 支持范围、安装和检查见 NEW_MAC_SETUP；不依赖旧电脑的目录、工具环境或用户数据。
 
-历史决策与阶段记录放在 [docs/archive](docs/archive/README.md)。其中旧命令和“下一步”仅是历史材料，不是继续开发授权。
+旧阶段报告、参考图与快照从当前树移除，仍可通过 Git 历史提交 `cc33325` 查看。旧命令和“下一步”不是当前任务，不重新执行。
