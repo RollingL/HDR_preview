@@ -37,4 +37,10 @@ Windows 的原下拉故障未在 Mac 直接复现；新控件消除了模式切�
 
 ## Windows 与便携包
 
-待本轮 CI 和 ZIP 核验回填。
+- [CI 37719311796](https://github.com/RollingL/HDR_preview/actions/runs/37719311796) 成功，源码 `247655488e6a12ca7604aa25f5c9c49ec12bb79b`，Qt 6.11.2。Windows CTest 19/19（76.74 秒）；图库 30、主题 6 项通过；新增全屏检查的 CPU 路径通过。
+- 用例层面仍跳过 ACL 2 项、Unix symlink 1 项、原生 GPU 4 项。Mac 原生 Preview 15/15 不代替 Windows GPU 全屏实机验证。
+- Windows offscreen 生成 18 帧及几何记录，但字体后端未找到字体，文字为缺字框；不作为 Windows 原生字体视觉验收证据。
+- 便携包隔离开发环境 PATH 后启动/独立解码自检通过，ZIP CRC 通过，版本/源码/Qt 插件/许可/新清单已核对。109 条文件、32,496,053 字节；不含素材、用户数据库或字体文件。
+- 本地包：`build-windows-ui-style-055/package/HDRShelf-0.5.5-windows-x64.zip`。
+- SHA-256：`e235287544ac925217d736e7205b157e24e1d62ae211c7b24e6164734b45deee`。
+- 早先运行 37719175033 因用户随后要求品牌偏左而主动取消，不是交付版本。
