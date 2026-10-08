@@ -2,7 +2,7 @@
 
 面向 Windows 11 x64 的中文离线 HDR/EXR 素材预览与管理工具，使用 C++20、Qt 6 Widgets、OpenImageIO 和 SQLite。
 
-**0.5.9 修复丢失素材的删除与缩略图清理，验证进度见当前状态。0.5.8 为上一已实机验收基线；仅恢复本次补丁范围，不自动继续历史计划。**
+**0.5.10 修复不可访问素材和目录的记录清理，验证进度见当前状态。0.5.8 为上一已实机验收基线；仅恢复本次补丁范围，不自动继续历史计划。**
 
 ## 从这里开始
 
@@ -11,7 +11,7 @@
 - 了解约束：[AGENTS.md](AGENTS.md)、[技术决策](PROJECT_CONTEXT.md)、[产品](PRODUCT.md)、[界面规范](DESIGN.md)。
 - 查版本变化：[更新日志](docs/CHANGELOG.md)。更多资料见 [文档索引](docs/README.md)。
 
-## 最新补丁 0.5.9
+## 上一补丁 0.5.9
 
 [Windows 构建与便携包](https://github.com/RollingL/HDR_preview/actions/runs/37743871002)：丢失素材确认删除后清理记录和缩略图。Mac/Windows 22/22 自动化通过，实机待验收。下载 `HDRShelf-windows-x64` 并解开内外两层 ZIP。
 

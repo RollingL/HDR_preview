@@ -15,6 +15,8 @@ signals:
     void batch(const hdr::Entries &entries);
     void unavailable(const QString &path, const QString &status, const QString &error);
     void unavailableBatch(const QStringList &paths, const QString &status, const QString &error);
+    // Emitted only for a completed scan; paths are inside its non-excluded scope.
+    void unavailableDirectories(const QStringList &directories);
     void progress(int files, int errors);
     void finished(bool canceled);
 private:

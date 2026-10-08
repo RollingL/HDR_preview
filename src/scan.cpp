@@ -58,12 +58,30 @@ void ScanService::start(const QStringList &roots,const QStringList &excluded,con
             if(ec) inaccessible(path);
         }
         if(!batchEntries.isEmpty()) emit batch(batchEntries);
+        // An absent child directory is never visited by enumeration. Probe parents of
+        // known entries separately, without changing the existing missing/offline
+        // status reports. A missing file alone must not retire its readable folder.
+        QStringList unavailableDirectories = unavailableRoots;
+        QSet<QString> checkedParents;
+        auto managedPath=[&](const QString &p){ for(const auto &r:normalizedRoots) if(inside(p,r)) return true; return false; };
         QStringList offline, missing;
         if(!*stop) for(const auto &e:known) {
             if(*stop) break;
-            if(seen.contains(e.path) || excludedPath(e.path)) continue;
-            bool managed=false; for(const auto &r:normalizedRoots) if(inside(e.path,r)) managed=true;
-            if(!managed) continue;
+            if(excludedPath(e.path) || !managedPath(e.path)) continue;
+            const auto parent=normalizedPath(QFileInfo(e.path).absolutePath());
+            if(managedPath(parent) && !excludedPath(parent) && !checkedParents.contains(parent)) {
+                checkedParents.insert(parent);
+                bool alreadyUnavailable=false;
+                for(const auto &p:unavailableDirectories) if(inside(parent,p)) { alreadyUnavailable=true; break; }
+                if(!alreadyUnavailable && !visited.contains(parent)) {
+                    const QFileInfo info(parent);
+                    std::error_code parentError;
+                    const bool readable=info.isDir() && info.isReadable();
+                    if(readable) { std::filesystem::directory_iterator probe(nativePath(parent),parentError); }
+                    if(!readable || parentError) unavailableDirectories << parent;
+                }
+            }
+            if(seen.contains(e.path)) continue;
             bool unavailable=false; for(const auto &p:unavailableRoots) if(inside(e.path,p)) unavailable=true;
             if(unavailable) { offline << e.path; continue; }
             std::error_code ec;
@@ -79,6 +97,7 @@ void ScanService::start(const QStringList &roots,const QStringList &excluded,con
         if(!*stop) {
             report(offline,"offline","位置不可用或目录无读取权限；已保留索引与收藏");
             report(missing,"missing","文件已移走或删除");
+            if(!*stop && !unavailableDirectories.isEmpty()) emit this->unavailableDirectories(unavailableDirectories);
         }
         emit progress(count,errors);
     }));

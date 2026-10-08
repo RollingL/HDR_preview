@@ -196,6 +196,7 @@ struct GalleryWindow::State {
     struct Slot { DecodeService *service; quint64 running=0; QString path; };
     std::vector<std::unique_ptr<DecodeService>> owned; std::vector<Slot> workers;
     QFutureWatcher<RefreshResult> refreshWorker;QTimer refreshWait;Cancel refreshCancel;Entries refreshPending;quint64 refreshSerial=0;bool refreshInFlight=false;
+    bool scanActive=false,pruneUnavailable=false;QStringList scanScope,scanExcluded,unavailableDirectories;
     Cancel trashCancel;bool fileBusy=false,wasPaused=false,suppressScanResults=false;QPushButton *duplicates=nullptr;
     bool editing=false,readingPaused=false; int backgroundCursor=0;QSet<QString> attempted;int processed=0; QStringList displayedDirectories; Entries manualQueue;
     State(GalleryWindow *w,Catalog &c,DecodeService &d):window(w),catalog(c),decoder(d),scanner(w),model(d,w),filter(w) {}
@@ -274,7 +275,42 @@ struct GalleryWindow::State {
         }
         view->selectionModel()->select(selection,QItemSelectionModel::ClearAndSelect);applyFilters();reloading=false;showDetails();
     }
-    void scan(const QStringList &scope={}) {if(editing||fileBusy||scanner.busy())return;suppressScanResults=false;duplicates->setEnabled(false);attempted.clear();refresh->setEnabled(false);add->setEnabled(false);remove->setEnabled(false);exclude->setEnabled(false);tasks->setText("正在扫描…");scanner.start(scope.isEmpty()?catalog.roots():scope,catalog.exclusions(),catalog.entries());}
+    void scan(const QStringList &scope={},bool prune=false) {if(editing||fileBusy||scanActive||scanner.busy())return;scanActive=true;pruneUnavailable=prune;unavailableDirectories.clear();scanScope=scope.isEmpty()?catalog.roots():scope;scanExcluded=catalog.exclusions();suppressScanResults=false;duplicates->setEnabled(false);attempted.clear();refresh->setEnabled(false);add->setEnabled(false);remove->setEnabled(false);exclude->setEnabled(false);tasks->setText("正在扫描…");scanner.start(scanScope,scanExcluded,catalog.entries());}
+    void cleanUnavailableDirectories() {
+        Entries entries;
+        for(const auto &entry:catalog.entries()) {
+            bool scoped=false,unavailable=false,excluded=false;
+            for(const auto &root:scanScope)if(inside(entry.path,root))scoped=true;
+            for(const auto &root:unavailableDirectories)if(inside(entry.path,root))unavailable=true;
+            for(const auto &root:scanExcluded)if(inside(entry.path,root))excluded=true;
+            if(scoped&&unavailable&&!excluded)entries<<entry;
+        }
+        unavailableDirectories.clear();pruneUnavailable=false;
+        if(entries.isEmpty())return;
+        window->setFileOperationsBusy(true);
+        tasks->setText("正在清理不可访问目录的图库记录和缩略图…");
+        auto *watcher=new QFutureWatcher<FileOperationResults>(window);
+        QObject::connect(watcher,&QFutureWatcher<FileOperationResults>::finished,window,[this,watcher]{
+            const auto results=watcher->result();QStringList removed,errors;
+            for(const auto &result:results)if(result.success)removed<<result.path;else errors<<result.displayPath+"："+result.error;
+            const bool updated=catalog.removeFiles(removed);
+            reload.stop();reloadCatalog();
+            watcher->deleteLater();window->setFileOperationsBusy(false);
+            window->statusBar()->showMessage(QString("扫描完成：清理不可访问素材 %1 项，失败 %2 项。原文件未改动。")
+                .arg(updated?removed.size():0).arg(errors.size()+(updated?0:removed.size())),15000);
+            if(!errors.isEmpty())QMessageBox::warning(window,"部分缩略图未清理", "未清理的项目保留记录，可再次刷新重试。\n"+errors.mid(0,5).join("\n"));
+        });
+        const auto root=QDir::cleanPath(QDir(decoder.cacheDirectory()).absoluteFilePath(".."));
+        watcher->setFuture(QtConcurrent::run([entries,root]{
+            FileOperationResults results;
+            for(const auto &entry:entries) {
+                FileOperationResult result{entry.path,entryDisplayPath(entry),"unavailable",{},false};
+                result.success=CacheStore::removeThumbnail(root,cacheKey(entry.path,entry.version),&result.error);
+                results<<result;
+            }
+            return results;
+        }));
+    }
     bool decodersIdle() const {return std::all_of(workers.begin(),workers.end(),[](const Slot &slot){return slot.service->isIdle();});}
     void cancelRefresh() {
         ++refreshSerial;if(refreshCancel)refreshCancel->store(true);
@@ -464,7 +500,7 @@ GalleryWindow::GalleryWindow(Catalog &catalog,DecodeService &decoder,QWidget *pa
         const auto entries=s.selected();if(entries.isEmpty()||s.fileBusy)return;
         setFileOperationsBusy(true);
         QDialog confirm(this);confirm.setWindowTitle("删除文件");confirm.setObjectName("trashConfirmation");confirm.resize(660,440);
-        QVBoxLayout confirmLayout(&confirm);QLabel question(QString("删除以下 %1 项？现存文件移入回收站；确认丢失的文件清理图库记录和缩略图。位置不可用的项目保留。").arg(entries.size()),&confirm);question.setWordWrap(true);confirmLayout.addWidget(&question);
+        QVBoxLayout confirmLayout(&confirm);QLabel question(QString("删除以下 %1 项？现存文件移入回收站；丢失、离线或无权限访问的文件仅清理图库记录和缩略图，不改动源文件。").arg(entries.size()),&confirm);question.setWordWrap(true);confirmLayout.addWidget(&question);
         QTextEdit paths(&confirm);paths.setObjectName("trashConfirmationPaths");paths.setReadOnly(true);paths.setPlainText(filePathsText(entries));confirmLayout.addWidget(&paths);
         QDialogButtonBox buttons(QDialogButtonBox::Yes|QDialogButtonBox::No,&confirm);buttons.button(QDialogButtonBox::Yes)->setText("删除文件");buttons.button(QDialogButtonBox::Yes)->setDefault(false);buttons.button(QDialogButtonBox::Yes)->setAutoDefault(false);buttons.button(QDialogButtonBox::No)->setText("取消");buttons.button(QDialogButtonBox::No)->setDefault(true);buttons.button(QDialogButtonBox::No)->setFocus();confirmLayout.addWidget(&buttons);
         connect(buttons.button(QDialogButtonBox::Yes),&QPushButton::clicked,&confirm,&QDialog::accept);connect(buttons.button(QDialogButtonBox::No),&QPushButton::clicked,&confirm,&QDialog::reject);
@@ -473,9 +509,9 @@ GalleryWindow::GalleryWindow(Catalog &catalog,DecodeService &decoder,QWidget *pa
         auto *watcher=new QFutureWatcher<FileOperationResults>(this);
         connect(watcher,&QFutureWatcher<FileOperationResults>::finished,this,[this,&s,watcher]{
             const auto results=watcher->result();int success=0,missing=0;QStringList lines,removed;
-            for(const auto &r:results){if(r.success){++success;if(r.code=="missing")++missing;removed<<r.path;}lines<<QString("%1 · %2%3").arg(r.success?(r.code=="missing"?"已清理丢失记录":"已移入回收站"):"失败",r.displayPath,r.success?QString():"\n"+r.error);}
-            const bool indexUpdated=s.catalog.removeFiles(removed);watcher->deleteLater();setFileOperationsBusy(false);
-            QMessageBox report(QMessageBox::Information,"文件操作结果",QString("已移入回收站 %1 项，已清理丢失记录 %2 项，失败 %3 项。").arg(success-missing).arg(missing).arg(results.size()-success),QMessageBox::Ok,this);if(!indexUpdated)report.setInformativeText("图库记录清理失败，请刷新图库后重试。已成功移入回收站的文件可从系统回收站恢复。");report.setDetailedText(lines.join("\n"));report.exec();
+            for(const auto &r:results){if(r.success){++success;if(r.code=="unavailable")++missing;removed<<r.path;}lines<<QString("%1 · %2%3").arg(r.success?(r.code=="unavailable"?"已清理不可访问记录":"已移入回收站"):"失败",r.displayPath,r.success?QString():"\n"+r.error);}
+            const bool indexUpdated=s.catalog.removeFiles(removed);s.reload.stop();s.reloadCatalog();watcher->deleteLater();setFileOperationsBusy(false);
+            QMessageBox report(QMessageBox::Information,"文件操作结果",QString("已移入回收站 %1 项，已清理不可访问记录 %2 项，失败 %3 项。").arg(success-missing).arg(missing).arg(results.size()-success),QMessageBox::Ok,this);if(!indexUpdated)report.setInformativeText("图库记录清理失败，请刷新图库后重试。已成功移入回收站的文件可从系统回收站恢复。");report.setDetailedText(lines.join("\n"));report.exec();
         });
         watcher->setFuture(QtConcurrent::run([entries,cancel=s.trashCancel,cache=s.decoder.cacheDirectory()]{
             auto results=trashFiles(entries,cancel);
@@ -485,7 +521,7 @@ GalleryWindow::GalleryWindow(Catalog &catalog,DecodeService &decoder,QWidget *pa
             for(auto &result:results)if(result.success) {
                 QString error;
                 if(!CacheStore::removeThumbnail(root,keys.value(result.path),&error)) {
-                    result.success=false;result.error="源文件已丢失或已移入回收站，但缩略图清理失败，保留记录供重试："+error;result.code="cache_failed";
+                    result.success=false;result.error="源文件不可访问或已移入回收站，但缩略图清理失败，保留记录供重试："+error;result.code="cache_failed";
                 }
             }
             return results;
@@ -500,7 +536,7 @@ GalleryWindow::GalleryWindow(Catalog &catalog,DecodeService &decoder,QWidget *pa
     connect(s.details,&AssetInspector::requestFavorite,this,[&s,favorite,unfavorite]{auto rows=s.selected();if(!rows.isEmpty())(rows.front().favorite?unfavorite:favorite)->trigger();});
     connect(s.details,&AssetInspector::requestCopy,copyPaths,&QAction::trigger);
     connect(s.details,&AssetInspector::requestMenu,this,[fileMenu]{fileMenu->exec(QCursor::pos());});
-    connect(s.refresh,&QPushButton::clicked,this,[&s]{s.scan();});connect(s.cancel,&QPushButton::clicked,this,[&s]{if(s.trashCancel){s.trashCancel->store(true);s.cancel->setEnabled(false);s.tasks->setText("正在完成当前项目；其余操作将取消…");}});
+    connect(s.refresh,&QPushButton::clicked,this,[&s]{s.scan({},true);});connect(s.cancel,&QPushButton::clicked,this,[&s]{if(s.trashCancel){s.trashCancel->store(true);s.cancel->setEnabled(false);s.tasks->setText("正在完成当前项目；其余操作将取消…");}});
     connect(s.add,&QPushButton::clicked,this,[this,&s]{QScopedValueRollback guard(s.editing,true);const auto p=QFileDialog::getExistingDirectory(this,"添加素材文件夹");if(p.isEmpty())return;auto excluded=s.catalog.exclusions();if(excluded.removeAll(normalizedPath(p)))s.catalog.setExclusions(excluded);s.catalog.addRoot(p);QTimer::singleShot(0,this,[&s]{s.scan();});});
     auto removeDirectory=[this,&s](const QString &p){
         if(p.isEmpty()||s.fileBusy||s.scanner.busy())return;
@@ -519,12 +555,13 @@ GalleryWindow::GalleryWindow(Catalog &catalog,DecodeService &decoder,QWidget *pa
         s.directoryTree->setCurrentItem(item);QMenu menu(s.directoryTree);menu.setObjectName("directoryContextMenu");
         auto *action=menu.addAction(s.catalog.roots().contains(path)?"移除目录":"移除子目录（加入排除）");action->setObjectName("removeDirectoryAction");action->setEnabled(!s.scanner.busy()&&!s.fileBusy);
         auto *refresh=menu.addAction("刷新扫描选定目录");refresh->setObjectName("refreshDirectoryAction");refresh->setEnabled(!s.scanner.busy()&&!s.fileBusy);
-        const auto chosen=menu.exec(s.directoryTree->viewport()->mapToGlobal(position));if(chosen==action)removeDirectory(path);else if(chosen==refresh)s.scan({path});
+        const auto chosen=menu.exec(s.directoryTree->viewport()->mapToGlobal(position));if(chosen==action)removeDirectory(path);else if(chosen==refresh)s.scan({path},true);
     });
     connect(s.exclude,&QPushButton::clicked,this,[this,&s]{QScopedValueRollback guard(s.editing,true);QDialog dialog(this);dialog.setWindowTitle("排除子目录");dialog.resize(620,340);QVBoxLayout box(&dialog);QLabel hint("排除目录及所有子目录；不会删除磁盘文件。",&dialog);box.addWidget(&hint);QListWidget paths(&dialog);for(const auto &p:s.catalog.exclusions()){auto *item=new QListWidgetItem(s.catalog.displayPath(p),&paths);item->setData(Qt::UserRole,p);}box.addWidget(&paths);QHBoxLayout row;QPushButton add("添加排除目录",&dialog),remove("移除所选排除项",&dialog);row.addWidget(&add);row.addWidget(&remove);box.addLayout(&row);QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);box.addWidget(&buttons);connect(&add,&QPushButton::clicked,&dialog,[&]{auto p=QFileDialog::getExistingDirectory(&dialog,"选择排除目录");if(p.isEmpty())return;const auto key=normalizedPath(p);for(int i=0;i<paths.count();++i)if(paths.item(i)->data(Qt::UserRole).toString()==key)return;auto *item=new QListWidgetItem(p,&paths);item->setData(Qt::UserRole,key);});connect(&remove,&QPushButton::clicked,&dialog,[&]{delete paths.takeItem(paths.currentRow());});connect(&buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);if(dialog.exec()==QDialog::Accepted){QStringList values;for(int i=0;i<paths.count();++i)values<<paths.item(i)->data(Qt::UserRole).toString();s.catalog.setExclusions(values);QTimer::singleShot(0,this,[&s]{s.scan();});}});
     connect(&s.scanner,&ScanService::batch,this,[&s](const Entries &entries){if(!s.fileBusy&&!s.suppressScanResults)s.catalog.upsert(entries);});connect(&s.scanner,&ScanService::unavailableBatch,this,[&s](const QStringList &paths,const QString &status,const QString &error){if(!s.fileBusy&&!s.suppressScanResults)s.catalog.setStatuses(paths,status,error);});
+    connect(&s.scanner,&ScanService::unavailableDirectories,this,[&s](const QStringList &paths){if(s.scanActive&&s.pruneUnavailable&&!s.fileBusy&&!s.suppressScanResults)s.unavailableDirectories=paths;});
     connect(&s.scanner,&ScanService::progress,this,[&s](int files,int errors){if(s.fileBusy||s.suppressScanResults)return;s.tasks->setText(QString("扫描：%1 个素材 · %2 个目录错误").arg(files).arg(errors));});
-    connect(&s.scanner,&ScanService::finished,this,[&s](bool canceled){s.suppressScanResults=false;if(s.fileBusy)return;s.refresh->setEnabled(true);s.cancel->setEnabled(false);s.add->setEnabled(true);s.remove->setEnabled(true);s.exclude->setEnabled(true);s.pause->setEnabled(true);s.duplicates->setEnabled(true);s.tasks->setText(canceled?"扫描已取消，保留已完成结果":"扫描完成；缩略图和信息继续逐项读取");s.reload.start();});
+    connect(&s.scanner,&ScanService::finished,this,[&s](bool canceled){const bool clean=s.scanActive&&s.pruneUnavailable&&!canceled&&!s.suppressScanResults&&!s.fileBusy;s.scanActive=false;s.suppressScanResults=false;if(!clean){s.unavailableDirectories.clear();s.pruneUnavailable=false;}if(s.fileBusy)return;s.refresh->setEnabled(true);s.cancel->setEnabled(false);s.add->setEnabled(true);s.remove->setEnabled(true);s.exclude->setEnabled(true);s.pause->setEnabled(true);s.duplicates->setEnabled(true);s.tasks->setText(canceled?"扫描已取消，保留已完成结果":"扫描完成；缩略图和信息继续逐项读取");s.reload.start();if(clean)s.cleanUnavailableDirectories();});
     s.workers.push_back({&decoder});for(int i=1;i<4;++i){s.owned.push_back(std::make_unique<DecodeService>(QFileInfo(decoder.thumbnailPath(Entry{})).absolutePath()));s.workers.push_back({s.owned.back().get()});}
     for(int i=0;i<4;++i)connect(s.workers[i].service,&DecodeService::ready,this,[&s,i](const DecodeResult &r){auto &slot=s.workers[i];if(r.id!=slot.running)return;slot.running=0;s.catalog.decoded(r);s.model.thumbnailReady(r.path);++s.processed;s.tick.start();});
     connect(s.pause,&QPushButton::toggled,this,[this](bool paused){setReadingPaused(paused);});

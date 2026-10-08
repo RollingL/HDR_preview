@@ -27,6 +27,10 @@
 #include <QDir>
 #include <QFile>
 #include <QElapsedTimer>
+#include <QProcess>
+#include <QRegularExpression>
+#include <filesystem>
+#include <functional>
 #include <algorithm>
 #include <QSettings>
 #include <QMenu>
@@ -340,6 +344,107 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(tree,"customContextMenuRequested",Qt::DirectConnection,Q_ARG(QPoint,tree->visualItemRect(item).center())));
         QTRY_COMPARE_WITH_TIMEOUT(catalog.entries().size(),3,10000);QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QPushButton*>("refreshButton")->isEnabled(),10000);
         for(const auto &e:catalog.entries()){QVERIFY(!e.path.endsWith("unscanned.hdr"));QVERIFY(!e.path.endsWith("hidden.hdr"));if(e.path==outside.path)QCOMPARE(e.status,QString("ready"));if(e.path==before.path)QCOMPARE(e.status,QString("missing"));}
+    }
+    void explicitRefreshRetiresUnavailableDirectoriesAndCaches() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());
+        const auto root=tmp.filePath("library"),offline=tmp.filePath("offline"),child=root+"/missing-child";
+        QVERIFY(QDir().mkpath(child));QVERIFY(QDir().mkpath(offline));catalog.addRoot(root);catalog.addRoot(offline);
+        const auto cacheRoot=tmp.filePath("HDRShelf-cache-v1");QVERIFY(CacheStore::prepare(cacheRoot));
+        DecodeService decoder(CacheStore::thumbnails(cacheRoot));
+        const auto good=add(catalog,decoder,root+"/good.hdr",4);
+        const auto missing=add(catalog,decoder,child+"/missing.hdr",4,true);
+        const auto unavailable=add(catalog,decoder,offline+"/offline.hdr",4,true);
+        catalog.recordPreview(missing.path);catalog.recordPreview(unavailable.path);
+        const auto recent=catalog.recentPaths(),roots=catalog.roots();
+        for(const auto &e:{good,missing,unavailable})QVERIFY(QFileInfo::exists(decoder.thumbnailPath(e)));
+        // Moving temporary folders simulates unavailable media without deleting source data.
+        QVERIFY(QDir().rename(child,tmp.filePath("moved-child")));QVERIFY(QDir().rename(offline,offline+"-moved"));
+        GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.show();
+        auto *refresh=window.findChild<QPushButton*>("refreshButton");QVERIFY(refresh);refresh->click();
+        QTRY_COMPARE_WITH_TIMEOUT(catalog.entries().size(),1,10000);QTRY_VERIFY(refresh->isEnabled());
+        QCOMPARE(catalog.entries().front().path,good.path);QCOMPARE(catalog.roots(),roots);QCOMPARE(catalog.recentPaths(),recent);
+        QVERIFY(QFileInfo::exists(decoder.thumbnailPath(good)));
+        QVERIFY(!QFileInfo::exists(decoder.thumbnailPath(missing)));QVERIFY(!QFileInfo::exists(decoder.thumbnailPath(unavailable)));
+        QVERIFY(QFileInfo::exists(tmp.filePath("moved-child/missing.hdr")));QVERIFY(QFileInfo::exists(offline+"-moved/offline.hdr"));
+        QTRY_COMPARE(window.findChild<QListView*>("galleryView")->model()->rowCount(),1);
+        // Independent favorites survive index retirement and apply when media returns.
+        catalog.upsert({missing,unavailable});const auto restored=catalog.entries();
+        for(const auto &e:restored)if(e.path==missing.path||e.path==unavailable.path)QVERIFY(e.favorite);
+    }
+    void chosenDirectoryRefreshRetiresOnlyItsNonExcludedSubtree() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());
+        const auto root=tmp.filePath("library"),child=root+"/child",excluded=child+"/excluded",other=tmp.filePath("other");
+        QVERIFY(QDir().mkpath(excluded));QVERIFY(QDir().mkpath(other));catalog.addRoot(root);catalog.addRoot(other);
+        catalog.setExclusions({excluded});const auto exclusions=catalog.exclusions();
+        const auto cacheRoot=tmp.filePath("HDRShelf-cache-v1");QVERIFY(CacheStore::prepare(cacheRoot));
+        DecodeService decoder(CacheStore::thumbnails(cacheRoot));
+        const auto selected=add(catalog,decoder,child+"/selected.hdr",4),outside=add(catalog,decoder,other+"/outside.hdr",4);
+        // A historical row and cache under an exclusion must not be swept with its parent.
+        const auto protectedEntry=add(catalog,decoder,excluded+"/protected.hdr",4);
+        GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.show();
+        auto *tree=window.findChild<QTreeWidget*>("directoryTree");QVERIFY(tree);QTreeWidgetItem *item=nullptr;
+        QTreeWidgetItemIterator it(tree);while(*it){if((*it)->data(0,Qt::UserRole).toString()==normalizedPath(child))item=*it;++it;}QVERIFY(item);tree->scrollToItem(item);
+        QVERIFY(QDir().rename(child,child+"-moved"));QVERIFY(QDir().rename(other,other+"-moved"));
+        QTimer pump;connect(&pump,&QTimer::timeout,&window,[&]{auto *menu=window.findChild<QMenu*>("directoryContextMenu");if(menu&&menu->isVisible()){auto *action=menu->findChild<QAction*>("refreshDirectoryAction");if(action){pump.stop();QTest::mouseClick(menu,Qt::LeftButton,Qt::NoModifier,menu->actionGeometry(action).center());}}});pump.start(10);
+        QVERIFY(QMetaObject::invokeMethod(tree,"customContextMenuRequested",Qt::DirectConnection,Q_ARG(QPoint,tree->visualItemRect(item).center())));
+        QTRY_COMPARE_WITH_TIMEOUT(catalog.entries().size(),2,10000);QTRY_VERIFY(window.findChild<QPushButton*>("refreshButton")->isEnabled());
+        const auto retained=catalog.entries();for(const auto &e:retained){QVERIFY(e.path!=selected.path);QCOMPARE(e.status,QString("ready"));}
+        QVERIFY(!QFileInfo::exists(decoder.thumbnailPath(selected)));QVERIFY(QFileInfo::exists(decoder.thumbnailPath(outside)));QVERIFY(QFileInfo::exists(decoder.thumbnailPath(protectedEntry)));
+        QCOMPARE(catalog.roots().size(),2);QCOMPARE(catalog.exclusions(),exclusions);
+        QVERIFY(QFileInfo::exists(child+"-moved/selected.hdr"));QVERIFY(QFileInfo::exists(child+"-moved/excluded/protected.hdr"));QVERIFY(QFileInfo::exists(other+"-moved/outside.hdr"));
+    }
+    void explicitRefreshRetiresReadDeniedDirectory() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());
+        const auto root=tmp.filePath("library"),denied=root+"/denied";QVERIFY(QDir().mkpath(denied));catalog.addRoot(root);
+        const auto cacheRoot=tmp.filePath("HDRShelf-cache-v1");QVERIFY(CacheStore::prepare(cacheRoot));DecodeService decoder(CacheStore::thumbnails(cacheRoot));
+        const auto blocked=add(catalog,decoder,denied+"/blocked.hdr",4),good=add(catalog,decoder,root+"/good.hdr",4);
+        struct RestoreAccess {
+            std::function<bool()> undo;
+            bool restore(){if(!undo)return true;if(!undo())return false;undo={};return true;}
+            ~RestoreAccess(){if(!restore())qWarning("Unable to restore temporary scan fixture permissions");}
+        } restore;
+#ifdef Q_OS_WIN
+        auto run=[](const QString &tool,const QStringList &args,QByteArray *output=nullptr){QProcess process;process.start(tool,args);if(!process.waitForStarted(5000))return false;if(!process.waitForFinished(10000)){process.kill();process.waitForFinished(5000);return false;}if(output)*output=process.readAllStandardOutput();return process.exitStatus()==QProcess::NormalExit&&process.exitCode()==0;};
+        QByteArray identity;QVERIFY2(run("whoami",{"/user","/fo","csv","/nh"},&identity),"Cannot query SID for temporary ACL fixture");
+        const auto sid=QRegularExpression("S-[0-9]+(?:-[0-9]+)+").match(QString::fromLocal8Bit(identity)).captured();QVERIFY(!sid.isEmpty());
+        restore.undo=[=]{return run("icacls",{QDir::toNativeSeparators(denied),"/remove:d","*"+sid,"/T","/C","/Q"});};
+        QVERIFY2(run("icacls",{QDir::toNativeSeparators(denied),"/deny","*"+sid+":(OI)(CI)(RD)","/Q"}),"Cannot apply temporary ACL read denial");
+        const auto native=std::filesystem::path(denied.toStdWString());
+#else
+        const auto permissions=QFileInfo(denied).permissions();restore.undo=[=]{return QFile::setPermissions(denied,permissions);};
+        QVERIFY(QFile::setPermissions(denied,QFileDevice::Permissions{}));
+        const auto native=std::filesystem::path(QFile::encodeName(denied).constData());
+#endif
+        std::error_code error;std::filesystem::directory_iterator probe(native,error);
+        if(!error){QVERIFY(restore.restore());QSKIP("Current process bypasses temporary directory read denial");}
+        GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.show();
+        auto *refresh=window.findChild<QPushButton*>("refreshButton");QVERIFY(refresh);refresh->click();
+        QTRY_COMPARE_WITH_TIMEOUT(catalog.entries().size(),1,10000);QTRY_VERIFY(refresh->isEnabled());
+        QCOMPARE(catalog.entries().front().path,good.path);QVERIFY(!QFileInfo::exists(decoder.thumbnailPath(blocked)));QVERIFY(QFileInfo::exists(decoder.thumbnailPath(good)));
+        QVERIFY(restore.restore());QFile source(blocked.path);QVERIFY(source.open(QIODevice::ReadOnly));QCOMPARE(source.readAll(),QByteArray("cached gallery fixture"));
+    }
+    void canceledExplicitRefreshPreservesUnavailableIndexAndCache() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());
+        const auto root=tmp.filePath("library");QVERIFY(QDir().mkpath(root));catalog.addRoot(root);
+        const auto cacheRoot=tmp.filePath("HDRShelf-cache-v1");QVERIFY(CacheStore::prepare(cacheRoot));DecodeService decoder(CacheStore::thumbnails(cacheRoot));
+        const auto entry=add(catalog,decoder,root+"/a.hdr",4,true);QVERIFY(QDir().rename(root,root+"-moved"));
+        GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.show();
+        auto *scanner=window.findChild<ScanService*>();QVERIFY(scanner);QSignalSpy finished(scanner,&ScanService::finished);
+        // Cancel before queued scan results are delivered, even if its worker has already finished.
+        auto *refresh=window.findChild<QPushButton*>("refreshButton");QVERIFY(refresh);refresh->click();scanner->cancel();
+        QTRY_COMPARE(finished.count(),1);QVERIFY(finished.front().front().toBool());QTRY_VERIFY(refresh->isEnabled());
+        QCOMPARE(catalog.entries().size(),1);QCOMPARE(catalog.entries().front().path,entry.path);QVERIFY(catalog.entries().front().favorite);
+        QVERIFY(QFileInfo::exists(decoder.thumbnailPath(entry)));QVERIFY(QFileInfo::exists(root+"-moved/a.hdr"));
+    }
+    void passiveScanDoesNotRetireUnavailableIndex() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());
+        const auto root=tmp.filePath("library");QVERIFY(QDir().mkpath(root));catalog.addRoot(root);
+        const auto cacheRoot=tmp.filePath("HDRShelf-cache-v1");QVERIFY(CacheStore::prepare(cacheRoot));DecodeService decoder(CacheStore::thumbnails(cacheRoot));
+        const auto entry=add(catalog,decoder,root+"/a.hdr",4,true);QVERIFY(QDir().rename(root,root+"-moved"));
+        GalleryWindow window(catalog,decoder);window.setReadingPaused(true);
+        auto *scanner=window.findChild<ScanService*>();QVERIFY(scanner);QSignalSpy finished(scanner,&ScanService::finished);
+        scanner->start(catalog.roots(),catalog.exclusions(),catalog.entries());QTRY_COMPARE(finished.count(),1);
+        QCOMPARE(catalog.entries().size(),1);QVERIFY(catalog.entries().front().favorite);QVERIFY(QFileInfo::exists(decoder.thumbnailPath(entry)));
     }
     void existingLibraryDoesNotScanAutomatically() {
         QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());const auto root=tmp.filePath("library");QVERIFY(QDir().mkpath(root));catalog.addRoot(root);QFile source(root+"/new.hdr");QVERIFY(source.open(QIODevice::WriteOnly));source.write("fixture");source.close();DecodeService decoder(tmp.filePath("cache"));GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.show();QTest::qWait(750);QVERIFY(catalog.entries().isEmpty());window.findChild<QPushButton*>("refreshButton")->click();QTRY_COMPARE(catalog.entries().size(),1);

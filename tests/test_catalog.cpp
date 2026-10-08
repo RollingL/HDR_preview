@@ -200,8 +200,11 @@ private slots:
         connect(&scan,&ScanService::batch,&scan,[&](const Entries &batch){ found+=batch; });
         connect(&scan,&ScanService::batch,&scan,[&](const Entries &){scan.cancel();},Qt::DirectConnection);
         QSignalSpy done(&scan,&ScanService::finished), unavailable(&scan,&ScanService::unavailableBatch);
-        scan.start({tmp.path()},{},{missing}); QTRY_COMPARE(done.size(),1);
-        QCOMPARE(done.first().first().toBool(),true); QCOMPARE(found.size(),64); QVERIFY(unavailable.isEmpty());
+        QSignalSpy directories(&scan,&ScanService::unavailableDirectories);
+        // The queue visits this unavailable root before the readable one. Canceling
+        // after the first batch must suppress even already-detected directory loss.
+        scan.start({tmp.path(),tmp.filePath("offline")},{},{missing}); QTRY_COMPARE(done.size(),1);
+        QCOMPARE(done.first().first().toBool(),true); QCOMPARE(found.size(),64); QVERIFY(unavailable.isEmpty()); QVERIFY(directories.isEmpty());
     }
     void overlapExclusionAndUnmanagedKnown() {
         QTemporaryDir tmp; QVERIFY(QDir().mkpath(tmp.filePath("sub/skip")));
@@ -213,6 +216,32 @@ private slots:
         scan.start({tmp.path(),tmp.filePath("sub")},{tmp.filePath("sub/skip")},{unrelated}); QTRY_COMPARE(done.size(),1);
         QCOMPARE(found.size(),2); QSet<QString> paths; for(const auto &e:found) paths.insert(e.path);
         QVERIFY(paths.contains(a.path)); QVERIFY(paths.contains(b.path)); QVERIFY(unavailable.isEmpty());
+    }
+    void unavailableDirectoriesRespectSelectedScopeAndExclusions() {
+        QTemporaryDir tmp;
+        const auto selected=normalizedPath(tmp.path())+"/selected",excluded=selected+"/excluded",other=normalizedPath(tmp.path())+"/other";
+        QVERIFY(QDir().mkpath(excluded)); QVERIFY(QDir().mkpath(other));
+        const auto selectedEntry=file(selected+"/one.hdr"),excludedEntry=file(excluded+"/two.hdr"),otherEntry=file(other+"/three.hdr");
+        QVERIFY(QDir().rename(selected,selected+"-offline")); QVERIFY(QDir().rename(other,other+"-offline"));
+        ScanService scan; QSignalSpy done(&scan,&ScanService::finished),directories(&scan,&ScanService::unavailableDirectories);
+        scan.start({selected},{excluded},{selectedEntry,excludedEntry,otherEntry}); QTRY_COMPARE(done.size(),1);
+        QCOMPARE(directories.size(),1); QCOMPARE(directories.first().first().toStringList(),QStringList({normalizedPath(selected)}));
+        directories.clear();
+        scan.start({excluded},{excluded},{excludedEntry}); QTRY_COMPARE(done.size(),2); QVERIFY(directories.isEmpty());
+    }
+    void deletedSubdirectoriesReportedWithoutRetiringReadableParents() {
+        QTemporaryDir tmp; const auto root=normalizedPath(tmp.path())+"/library",lost=root+"/lost/nested",excluded=root+"/excluded";
+        QVERIFY(QDir().mkpath(lost)); QVERIFY(QDir().mkpath(excluded));
+        const auto child=file(lost+"/child.hdr"),missing=file(root+"/missing.hdr"),ignored=file(excluded+"/ignored.hdr"),live=file(root+"/live.hdr");
+        QVERIFY(QDir().rename(root+"/lost",tmp.filePath("detached"))); QVERIFY(QFile::remove(missing.path));
+        QVERIFY(QDir().rename(excluded,tmp.filePath("ignored")));
+        ScanService scan; QSignalSpy done(&scan,&ScanService::finished),directories(&scan,&ScanService::unavailableDirectories),states(&scan,&ScanService::unavailableBatch);
+        scan.start({root},{excluded},{child,missing,ignored,live}); QTRY_COMPARE(done.size(),1);
+        QCOMPARE(directories.size(),1); QCOMPARE(directories.first().first().toStringList(),QStringList({normalizedPath(lost)}));
+        QCOMPARE(states.size(),1); QCOMPARE(states.first().at(1).toString(),QString("missing"));
+        const auto missingPaths=states.first().first().toStringList(); QVERIFY(missingPaths.contains(child.path)); QVERIFY(missingPaths.contains(missing.path)); QVERIFY(!missingPaths.contains(ignored.path));
+        directories.clear();
+        scan.start({root},{excluded},{missing,live}); QTRY_COMPARE(done.size(),2); QVERIFY(directories.isEmpty());
     }
     void directoryLinksAreNotTraversed() {
         QTemporaryDir tmp;
@@ -240,10 +269,12 @@ private slots:
         QTemporaryDir tmp; const auto root=tmp.filePath("restricted"); QVERIFY(QDir().mkpath(root));
         auto e=file(root+"/a.hdr"); QVERIFY(QFile::setPermissions(root,QFileDevice::WriteOwner));
         ScanService scan; QSignalSpy done(&scan,&ScanService::finished), unavailable(&scan,&ScanService::unavailableBatch);
+        QSignalSpy directories(&scan,&ScanService::unavailableDirectories);
         scan.start({tmp.path()},{},{e}); QTRY_COMPARE(done.size(),1);
         // Restore access before assertions so fixture cleanup always succeeds.
         QVERIFY(QFile::setPermissions(root,QFileDevice::ReadOwner|QFileDevice::WriteOwner|QFileDevice::ExeOwner));
         QCOMPARE(unavailable.size(),1); QCOMPARE(unavailable.first().at(1).toString(),"offline");
+        QCOMPARE(directories.size(),1); QCOMPARE(directories.first().first().toStringList(),QStringList({normalizedPath(root)}));
 #else
         QSKIP("Windows ACL permission regression requires a dedicated restricted directory fixture");
 #endif

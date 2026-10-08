@@ -15,7 +15,23 @@
 #include <QPushButton>
 #include <QDialogButtonBox>
 #include <QTextEdit>
+#include <QProcess>
+#include <QRegularExpression>
+#ifndef Q_OS_WIN
+#include <unistd.h>
+#endif
 using namespace hdr;
+#ifdef Q_OS_WIN
+namespace {
+bool runAclTool(const QString &program,const QStringList &arguments,QByteArray *output=nullptr) {
+    QProcess process;process.start(program,arguments);
+    if(!process.waitForStarted(5000))return false;
+    if(!process.waitForFinished(10000)){process.kill();process.waitForFinished(5000);return false;}
+    if(output)*output=process.readAllStandardOutput();
+    return process.exitStatus()==QProcess::NormalExit&&process.exitCode()==0;
+}
+}
+#endif
 class FileOperationTests:public QObject {
     Q_OBJECT
     static Entry makeFile(const QString &path) {QFile file(path);if(!file.open(QIODevice::WriteOnly))return {};file.write("temporary fixture");file.close();Entry e;e.path=normalizedPath(path);e.displayPath=displayPathForFile(path);e.version=fileVersion(e.path);return e;}
@@ -23,21 +39,75 @@ private slots:
     void changedMissingAndEmptyVersionsNeverReachTrash() {
         QTemporaryDir dir;auto changed=makeFile(dir.filePath("Changed.HDR"));auto missing=changed;missing.path=dir.filePath("Missing.EXR");auto empty=makeFile(dir.filePath("Empty.HDR"));empty.version.clear();
         QFile file(changed.path);QVERIFY(file.open(QIODevice::Append));file.write("changed");file.close();int calls=0;
-        auto results=trashFiles({changed,missing,empty},{},[&](const QString &,QString *){++calls;return true;});QCOMPARE(calls,0);QCOMPARE(results.size(),3);QVERIFY(!results[0].success);QCOMPARE(results[0].code,QString("changed"));QVERIFY(results[1].success);QCOMPARE(results[1].code,QString("missing"));QVERIFY(!results[2].success);QVERIFY(QFile::exists(changed.path));
+        auto results=trashFiles({changed,missing,empty},{},[&](const QString &,QString *){++calls;return true;});QCOMPARE(calls,0);QCOMPARE(results.size(),3);QVERIFY(!results[0].success);QCOMPARE(results[0].code,QString("changed"));QVERIFY(results[1].success);QCOMPARE(results[1].code,QString("unavailable"));QVERIFY(!results[2].success);QVERIFY(QFile::exists(changed.path));
     }
     void confirmedMissingDeletionClearsIndexAndThumbnail_data() {
         QTest::addColumn<bool>("unsafeCache");
-        QTest::newRow("clears-missing")<<false;
-        QTest::newRow("cache-failure-keeps-record")<<true;
+        QTest::addColumn<QString>("unavailableKind");
+        QTest::newRow("clears-missing")<<false<<QString("missing");
+        QTest::newRow("clears-offline-parent")<<false<<QString("offline");
+        QTest::newRow("clears-unreadable-file")<<false<<QString("unreadable-file");
+        QTest::newRow("clears-unreadable-parent")<<false<<QString("unreadable-parent");
+        QTest::newRow("cache-failure-keeps-record")<<true<<QString("missing");
     }
     void confirmedMissingDeletionClearsIndexAndThumbnail() {
-        QFETCH(bool,unsafeCache);
-        QTemporaryDir dir;auto gone=makeFile(dir.filePath("Gone.HDR")),keep=makeFile(dir.filePath("Keep.HDR"));
+        QFETCH(bool,unsafeCache);QFETCH(QString,unavailableKind);
+        if(unavailableKind.startsWith("unreadable")) {
+#ifndef Q_OS_WIN
+            if(geteuid()==0)QSKIP("Root bypasses Unix permissions");
+#endif
+        }
+        QTemporaryDir dir;const auto sourceDir=dir.filePath("source");QVERIFY(QDir().mkpath(sourceDir));
+        auto gone=makeFile(sourceDir+"/Gone.HDR"),keep=makeFile(dir.filePath("Keep.HDR"));
         Catalog catalog(dir.filePath("data"));QVERIFY(catalog.open());catalog.upsert({gone,keep});
         const auto root=dir.filePath("HDRShelf-cache-v1");QVERIFY(CacheStore::prepare(root));
         DecodeService decoder(CacheStore::thumbnails(root));
         QImage image(16,16,QImage::Format_RGB32);image.fill(Qt::red);QVERIFY(image.save(decoder.thumbnailPath(gone)));QVERIFY(image.save(decoder.thumbnailPath(keep)));
-        QVERIFY(QFile::remove(gone.path));
+        struct RestorePermissions {
+            QString path;QFileDevice::Permissions permissions{};
+#ifdef Q_OS_WIN
+            QString sid;
+#endif
+            bool restore() {
+                if(path.isEmpty())return true;
+#ifdef Q_OS_WIN
+                const bool ok=runAclTool("icacls",{QDir::toNativeSeparators(path),"/remove:d","*"+sid,"/T","/C","/Q"});
+#else
+                const bool ok=QFile::setPermissions(path,permissions);
+#endif
+                if(ok)path.clear();
+                return ok;
+            }
+            ~RestorePermissions(){if(!restore())qWarning("Failed to restore permissions on temporary test fixture");}
+        } restore;
+        if(unavailableKind=="missing")QVERIFY(QFile::remove(gone.path));
+        else if(unavailableKind=="offline")QVERIFY(QDir().rename(sourceDir,dir.filePath("offline")));
+        else {
+            restore.path=unavailableKind=="unreadable-file"?gone.path:sourceDir;
+#ifdef Q_OS_WIN
+            QByteArray identity;
+            if(!runAclTool("whoami",{"/user","/fo","csv","/nh"},&identity)) {
+                restore.path.clear();QSKIP("whoami is unavailable for the temporary Windows ACL fixture");
+            }
+            restore.sid=QRegularExpression("S-[0-9]+(?:-[0-9]+)+").match(QString::fromLocal8Bit(identity)).captured();
+            if(restore.sid.isEmpty()){restore.path.clear();QSKIP("Unable to determine current Windows user SID");}
+            // Only deny data reads. Keep ACL modification rights so teardown is
+            // always possible, and inherit the denial for a temporary directory.
+            const auto permission=unavailableKind=="unreadable-parent"?QString("(OI)(CI)(RD)"):QString("(RD)");
+            if(!runAclTool("icacls",{QDir::toNativeSeparators(restore.path),"/deny","*"+restore.sid+":"+permission,"/Q"})) {
+                QVERIFY2(restore.restore(),"Unable to remove ACL denial from temporary fixture");
+                QSKIP("Filesystem does not support the temporary Windows ACL denial fixture");
+            }
+#else
+            restore.permissions=QFileInfo(restore.path).permissions();
+            QVERIFY(QFile::setPermissions(restore.path,QFileDevice::Permissions{}));
+#endif
+            QFile probe(gone.path);
+            if(probe.open(QIODevice::ReadOnly)) {
+                probe.close();QVERIFY(restore.restore());
+                QSKIP("Current process bypasses the temporary fixture's read denial");
+            }
+        }
         GalleryWindow window(catalog,decoder);window.setReadingPaused(true);
         auto *view=window.findChild<QListView*>("galleryView");
         for(int row=0;row<view->model()->rowCount();++row)if(view->model()->index(row,0).data().toString().contains("Gone"))view->selectionModel()->select(view->model()->index(row,0),QItemSelectionModel::ClearAndSelect);
@@ -58,14 +128,19 @@ private slots:
         QTRY_COMPARE(view->model()->rowCount(),1);
         QVERIFY(!QFile::exists(decoder.thumbnailPath(gone)));QVERIFY(QFile::exists(decoder.thumbnailPath(keep)));
         QVERIFY(QFile::exists(keep.path));QVERIFY(window.readingPaused());QVERIFY(!window.fileOperationsBusy());
+        if(!restore.path.isEmpty()) {
+            QVERIFY(restore.restore());
+            QVERIFY(QFile::exists(gone.path));
+        }
+        if(unavailableKind=="offline")QVERIFY(QFile::exists(dir.filePath("offline/Gone.HDR")));
         // Reintroduce the same snapshot without its disk cache: stale pixels must not reappear.
         catalog.upsert({gone});QTRY_COMPARE(view->model()->rowCount(),2);
         for(int row=0;row<view->model()->rowCount();++row)if(view->model()->index(row,0).data().toString().contains("Gone"))QVERIFY(view->model()->index(row,0).data(Qt::DecorationRole).value<QPixmap>().isNull());
     }
-    void unavailableParentAndCancellationKeepMissingRecords() {
+    void unavailableParentAllowsCleanupButCancellationKeepsRecords() {
         QTemporaryDir dir;Entry entry;entry.path=dir.filePath("offline/Gone.HDR");entry.version="old";
         int calls=0;auto callback=[&](const QString &,QString *){++calls;return true;};
-        QVERIFY(!trashFiles({entry},{},callback).front().success);
+        auto offline=trashFiles({entry,entry},{},callback);QCOMPARE(offline.size(),1);QVERIFY(offline.front().success);QCOMPARE(offline.front().code,QString("unavailable"));
         entry.path=dir.filePath("Gone.HDR");auto cancel=std::make_shared<std::atomic_bool>(true);
         QCOMPARE(trashFiles({entry},cancel,callback).front().code,QString("canceled"));QCOMPARE(calls,0);
         entry.version.clear();QVERIFY(trashFiles({entry},{},callback).front().success);QCOMPARE(calls,0);
