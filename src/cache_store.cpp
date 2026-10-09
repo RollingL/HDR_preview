@@ -55,8 +55,8 @@ bool removeAbandonedJobs(const QString &root,QString *error) {
     const QRegularExpression job(QStringLiteral("\\Ajob-[A-Za-z0-9]{6}\\z"));
     const auto jobs=QDir(CacheStore::work(root)).entryInfoList(QDir::Dirs|QDir::NoDotAndDotDot|QDir::NoSymLinks);
     for(const auto &directory:jobs) {
-        if(!job.match(directory.fileName()).hasMatch())continue;
-        if(isCacheLink(directory))return fail(error,QStringLiteral("临时目录包含链接，未遍历：%1").arg(directory.filePath()));
+        // NoSymLinks does not exclude Windows junctions; maintenance must skip both without entering them.
+        if(!job.match(directory.fileName()).hasMatch()||isCacheLink(directory))continue;
         const auto path=directory.filePath();const QFileInfo request(path+"/request.json");
         if(isCacheLink(request)||!request.isFile()||request.size()>1024*1024)continue;
         QFile file(request.filePath());if(!file.open(QIODevice::ReadOnly))continue;

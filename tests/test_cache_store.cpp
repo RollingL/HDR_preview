@@ -185,7 +185,10 @@ private slots:
                 QVERIFY(!CacheStore::trim(root,0,&error));QVERIFY(!error.isEmpty());
                 QVERIFY(!CacheStore::migrateLegacy(tmp.path(),root,&error));QVERIFY(!error.isEmpty());
             } else {
+                const auto disposable=CacheStore::thumbnails(root)+"/"+QString(64,'c')+".png";
+                QVERIFY(write(disposable,"owned thumbnail"));
                 QVERIFY(CacheStore::trim(root,0));
+                QVERIFY(!QFileInfo::exists(disposable));QVERIFY(QFileInfo(alias).isJunction());
                 if(location=="thumbnail-file") {
                     QVERIFY(!CacheStore::removeThumbnail(root,QString(64,'b'),&error));QVERIFY(!error.isEmpty());
                 }
