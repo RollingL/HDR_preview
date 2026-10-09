@@ -6,6 +6,8 @@
 #include <QColorTransform>
 #include <QRgbaFloat>
 #include <OpenImageIO/imageio.h>
+#include <cmath>
+#include <limits>
 using namespace hdr;
 class FullDecodeTests:public QObject {
     Q_OBJECT
@@ -27,6 +29,28 @@ private slots:
         QCOMPARE(qvariant_cast<DecodeResult>(spy[1][0]).code,QString("corrupt"));QTRY_VERIFY_WITH_TIMEOUT(service.isIdle(),5000);
         QVERIFY(QDir(dir.filePath("new/work")).exists());
         QCOMPARE(QDir(dir.filePath("new/work")).entryList(QDir::Dirs|QDir::NoDotAndDotDot).size(),0);
+    }
+    void rgbPixelsMatchGeneralAlphaPath_data(){
+        QTest::addColumn<bool>("tiled");QTest::addColumn<int>("width");QTest::addColumn<int>("height");
+        QTest::newRow("scanline-tail")<<false<<259<<515;
+        QTest::newRow("partial-tiles")<<true<<259<<515;
+        QTest::newRow("partial-width-tile-groups")<<true<<32769<<37;
+    }
+    void rgbPixelsMatchGeneralAlphaPath() {
+        QFETCH(bool,tiled);QFETCH(int,width);QFETCH(int,height);QTemporaryDir dir;
+        QVector<float> rgb(width*height*3),expected(width*height*4);
+        for(int y=0;y<height;++y)for(int x=0;x<width;++x){const int i=y*width+x;rgb[i*3]=float(x%17-8);rgb[i*3+1]=float(y%31)*.25f;rgb[i*3+2]=float((x+y)%11)*10;}
+        rgb[0]=std::numeric_limits<float>::quiet_NaN();rgb[((height-4)*width+width-1)*3+1]=std::numeric_limits<float>::infinity();rgb[(height*width-1)*3+2]=-std::numeric_limits<float>::infinity();
+        for(int i=0;i<width*height;++i){for(int c=0;c<3;++c)expected[i*4+c]=std::isfinite(rgb[i*3+c])?rgb[i*3+c]:0.f;expected[i*4+3]=1.f;}
+        DecodeService service(dir.filePath("cache"));QSignalSpy ready(&service,&DecodeService::ready);
+        for(int channels:{3,4}) {
+            const auto path=dir.filePath(QString("original-%1.exr").arg(channels));OIIO::ImageSpec spec(width,height,channels,OIIO::TypeDesc::FLOAT);spec.x=-13;spec.y=21;spec.full_x=-13;spec.full_y=21;
+            if(tiled){spec.tile_width=64;spec.tile_height=256;}
+            QVector<float> source(width*height*channels);for(int i=0;i<width*height;++i){for(int c=0;c<3;++c)source[i*channels+c]=rgb[i*3+c];if(channels==4)source[i*4+3]=1.f;}
+            auto output=OIIO::ImageOutput::create(path.toStdString());QVERIFY(output);QVERIFY(output->open(path.toStdString(),spec));QVERIFY(output->write_image(OIIO::TypeDesc::FLOAT,source.constData()));QVERIFY(output->close());
+            Entry entry;entry.path=path;entry.version=fileVersion(path);ready.clear();service.requestFull(entry);QTRY_COMPARE_WITH_TIMEOUT(ready.size(),1,15000);
+            const auto result=qvariant_cast<DecodeResult>(ready[0][0]);QVERIFY2(result.error.isEmpty(),qPrintable(result.error));QVERIFY(result.image);QCOMPARE(result.image->region,QRect(0,0,width,height));QCOMPARE(result.image->pixels,expected);QCOMPARE(fileVersion(path),entry.version);
+        }
     }
     void originalPixels_data() {
         QTest::addColumn<bool>("tiled");

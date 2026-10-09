@@ -23,6 +23,7 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QTimeZone>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -135,10 +136,19 @@ void GalleryModel::thumbnailReady(const QString &path) {
 }
 GalleryFilter::GalleryFilter(QObject *p):QSortFilterProxyModel(p) { setDynamicSortFilter(true); }
 void GalleryFilter::setFilters(const QString &text,const QString &format,const QString &root,int resolution,bool favorite,int status) {
-    beginFilterChange(); text_=text.trimmed();format_=format;root_=root;resolution_=resolution;favorite_=favorite;status_=status;endFilterChange();
+    const auto trimmed=text.trimmed();
+    if(text_==trimmed&&format_==format&&root_==root&&resolution_==resolution&&favorite_==favorite&&status_==status)return;
+    beginFilterChange(); text_=trimmed;format_=format;root_=root;resolution_=resolution;favorite_=favorite;status_=status;endFilterChange();
 }
-void GalleryFilter::setSort(Sort s,Qt::SortOrder order) {sort_=s;invalidate();sort(0,order);}
-void GalleryFilter::setRecent(const QStringList &paths,bool enabled) {beginFilterChange();recent_=paths;recentOnly_=enabled;endFilterChange();invalidate();sort(0,recentOnly_?Qt::AscendingOrder:sortOrder());}
+void GalleryFilter::setSort(Sort s,Qt::SortOrder order) {
+    normalOrder_=order;const auto effective=recentOnly_?Qt::AscendingOrder:order;
+    if(sort_==s&&sortColumn()==0&&sortOrder()==effective)return;
+    sort_=s;invalidate();sort(0,effective);
+}
+void GalleryFilter::setRecent(const QStringList &paths,bool enabled) {
+    if(recent_==paths&&recentOnly_==enabled)return;
+    beginFilterChange();recent_=paths;recentOnly_=enabled;endFilterChange();invalidate();sort(0,recentOnly_?Qt::AscendingOrder:normalOrder_);
+}
 bool GalleryFilter::filterAcceptsRow(int row,const QModelIndex &) const {
     const auto &e=static_cast<GalleryModel*>(sourceModel())->entry(row);
     if(recentOnly_&&!recent_.contains(e.path)) return false;
@@ -188,7 +198,7 @@ RefreshResult prepareRefresh(const Entries &entries,const QStringList &roots,con
             entry.status=offline?"offline":"missing";entry.error="刷新失败：文件丢失或位置不可用。";
         } else {
             entry.version=version;entry.displayPath=displayPathForFile(entry.path);
-            entry.size=info.size();entry.modified=info.lastModified().toMSecsSinceEpoch();entry.format=info.suffix().toLower();
+            entry.size=info.size();entry.modified=info.lastModified(QTimeZone::UTC).toMSecsSinceEpoch();entry.format=info.suffix().toLower();
             if(cancel->load())return {};
             if(entry.version!=original.version&&!CacheStore::removeThumbnail(cacheRoot,cacheKey(entry.path,entry.version),&result.error))return result;
             entry.status="pending";entry.error.clear();

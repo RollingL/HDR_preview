@@ -49,6 +49,7 @@ private:
     int resolution_=0,status_=0;
     bool favorite_=false;
     Sort sort_=Name;
+    Qt::SortOrder normalOrder_=Qt::AscendingOrder;
     QStringList recent_; bool recentOnly_=false;
 };
 class GalleryWindow : public QMainWindow {

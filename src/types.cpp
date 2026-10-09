@@ -3,6 +3,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
+#include <QTimeZone>
 #include <QFile>
 #include <cmath>
 #include <algorithm>
@@ -68,7 +69,7 @@ QString physicalIdentity(const QString &path) {
 QString fileVersion(const QString &path) {
     QFileInfo f(path);
     if (!f.exists() || !f.isFile()) return {};
-    QString stamp = QString::number(f.size()) + ':' + QString::number(f.lastModified().toMSecsSinceEpoch());
+    QString stamp = QString::number(f.size()) + ':' + QString::number(f.lastModified(QTimeZone::UTC).toMSecsSinceEpoch());
 #ifdef Q_OS_WIN
     WIN32_FILE_ATTRIBUTE_DATA data{};
     if(GetFileAttributesExW(reinterpret_cast<LPCWSTR>(path.utf16()),GetFileExInfoStandard,&data)) {

@@ -66,6 +66,37 @@ class GalleryTests final : public QObject {
     }
 private slots:
     void initTestCase() { qRegisterMetaType<Entries>(); qRegisterMetaType<DecodeResult>(); }
+    void unchangedFilterSettingsKeepLayoutAndDynamicUpdates() {
+        QTemporaryDir tmp;DecodeService decoder(tmp.filePath("cache"));GalleryModel model(decoder);GalleryFilter proxy;
+        Entry a,b,c;a.path="/library/alpha.hdr";b.path="/library/beta.hdr";c.path="/library/gamma.hdr";
+        a.size=1;b.size=2;c.size=3;a.status=b.status=c.status="ready";
+        model.setEntries({c,a,b});proxy.setSourceModel(&model);
+        proxy.setSort(GalleryFilter::Name,Qt::AscendingOrder);
+        proxy.setRecent({},false);proxy.setFilters("","","",0,false,1);
+        QCOMPARE(proxy.index(0,0).data().toString(),QString("alpha.hdr"));QCOMPARE(proxy.rowCount(),3);
+        QSignalSpy layouts(&proxy,&QAbstractItemModel::layoutChanged),resets(&proxy,&QAbstractItemModel::modelReset);
+        for(int i=0;i<3;++i){proxy.setSort(GalleryFilter::Name,Qt::AscendingOrder);proxy.setRecent({},false);proxy.setFilters("  ","","",0,false,1);}
+        QCOMPARE(layouts.size(),0);QCOMPARE(resets.size(),0);
+        b.status="offline";model.setEntries({c,a,b});QCOMPARE(proxy.rowCount(),2);
+        proxy.setFilters("alpha.hdr","","",0,false,1);QCOMPARE(proxy.rowCount(),1);QCOMPARE(proxy.index(0,0).data().toString(),QString("alpha.hdr"));
+        proxy.setFilters("","","",0,false,0);proxy.setSort(GalleryFilter::Size,Qt::DescendingOrder);
+        QCOMPARE(proxy.rowCount(),3);QCOMPARE(proxy.index(0,0).data().toString(),QString("gamma.hdr"));
+        a.size=4;model.setEntries({c,a,b});QCOMPARE(proxy.index(0,0).data().toString(),QString("alpha.hdr"));
+    }
+    void repeatedRecentSettingsKeepRecencyAndRestoreNormalOrder() {
+        QTemporaryDir tmp;DecodeService decoder(tmp.filePath("cache"));GalleryModel model(decoder);GalleryFilter proxy;
+        Entry a,b,c;a.path="/library/alpha.hdr";b.path="/library/beta.hdr";c.path="/library/gamma.hdr";
+        model.setEntries({a,b,c});proxy.setSourceModel(&model);proxy.setSort(GalleryFilter::Name,Qt::DescendingOrder);
+        QCOMPARE(proxy.index(0,0).data().toString(),QString("gamma.hdr"));
+        const QStringList recent{b.path,a.path,c.path};proxy.setRecent(recent,true);
+        QCOMPARE(proxy.index(0,0).data().toString(),QString("beta.hdr"));
+        QSignalSpy layouts(&proxy,&QAbstractItemModel::layoutChanged);
+        for(int i=0;i<3;++i){proxy.setSort(GalleryFilter::Name,Qt::DescendingOrder);proxy.setRecent(recent,true);proxy.setFilters("","","",0,false,0);}
+        QCOMPARE(layouts.size(),0);QCOMPARE(proxy.index(0,0).data().toString(),QString("beta.hdr"));
+        proxy.setRecent({a.path,c.path},true);QCOMPARE(proxy.rowCount(),2);QCOMPARE(proxy.index(0,0).data().toString(),QString("alpha.hdr"));
+        proxy.setSort(GalleryFilter::Name,Qt::DescendingOrder);proxy.setRecent({a.path,c.path},false);
+        QCOMPARE(proxy.rowCount(),3);QCOMPARE(proxy.index(0,0).data().toString(),QString("gamma.hdr"));
+    }
     void redesignedNavigationLayoutAndInspector() {
         QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());
         const auto root=tmp.filePath("素材库");QVERIFY(QDir().mkpath(root));catalog.addRoot(root);

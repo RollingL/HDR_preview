@@ -95,7 +95,18 @@ QJsonObject decode(const QJsonObject &req, const QString &output) {
         int y0=std::max(by,region.y()),y1=std::min(by+bh,region.y()+region.height());
         if(full)fullBlock.resizeForOverwrite(qint64(x1-x0)*(y1-y0)*4);
         float *fullPixels=fullBlock.data();
-        for(int y=y0;y<y1;++y) {
+        if(full&&spec.nchannels==3&&r==0&&g==1&&b==2&&a<0&&!convert) {
+            float *dst=fullPixels;
+            for(int y=y0;y<y1;++y) {
+                const float *src=pixels+(qint64(y-by)*bw+x0-bx)*3;
+                for(int x=x0;x<x1;++x,src+=3,dst+=4) {
+                    dst[0]=std::isfinite(src[0])?src[0]:0.f;
+                    dst[1]=std::isfinite(src[1])?src[1]:0.f;
+                    dst[2]=std::isfinite(src[2])?src[2]:0.f;
+                    dst[3]=1.f;
+                }
+            }
+        } else for(int y=y0;y<y1;++y) {
           const auto oy=std::min(h-1,int(qint64(y-region.y())*h/region.height()));
           for(int x=x0;x<x1;++x) {
             auto p=pixels+(qint64(y-by)*bw+x-bx)*spec.nchannels;
@@ -114,8 +125,9 @@ QJsonObject decode(const QJsonObject &req, const QString &output) {
             accum[i*4]+=rr*aa; accum[i*4+1]+=gg*aa; accum[i*4+2]+=bb*aa; accum[i*4+3]+=aa; ++counts[i];
           }
         }
+        convertNs+=stageTimer.nsecsElapsed();
         if(full) {
-            convertNs+=stageTimer.nsecsElapsed();stageTimer.restart();
+            stageTimer.restart();
             // Write complete strips at once. Partial-width tile groups still
             // retain their exact row positions in the original-size image.
             const qint64 rowBytes=qint64(x1-x0)*16;
@@ -151,7 +163,7 @@ QJsonObject decode(const QJsonObject &req, const QString &output) {
             }
         }
     } else {
-        const int rows=std::max(1,std::min(full?512:32,int(readBudget/(qint64(spec.width)*spec.nchannels*4))));
+        const int rows=std::max(1,std::min(full?512:128,int(readBudget/(qint64(spec.width)*spec.nchannels*4))));
         for(int y=region.y();y<region.y()+region.height();y+=rows) {
             int n=std::min(rows,region.y()+region.height()-y);
             pixels.resizeForOverwrite(qint64(spec.width)*n*spec.nchannels);
@@ -171,17 +183,22 @@ QJsonObject decode(const QJsonObject &req, const QString &output) {
         const QJsonObject timing{{"totalMs",totalTimer.elapsed()},{"readMs",readNs/1000000.},{"convertMs",convertNs/1000000.},{"writeMs",writeNs/1000000.}};
         return {{"metadata",meta},{"timing",timing},{"width",w},{"height",h},{"region",QJsonArray{0,0,w,h}}};
     }
+    QElapsedTimer stageTimer;stageTimer.start();
     QVector<float> result(qint64(w)*h*4);
     for(qint64 i=0;i<qint64(w)*h;++i) {
         double alpha=accum[i*4+3];
         for(int c=0;c<3;++c) result[i*4+c]=alpha>0?float(accum[i*4+c]/alpha):0.f;
         result[i*4+3]=counts[i]?float(alpha/counts[i]):0.f;
     }
+    convertNs+=stageTimer.nsecsElapsed();
     if(fileVersion(path)!=req["version"].toString()) fail("changed","解码期间文件发生变化");
+    stageTimer.restart();
     QSaveFile out(output+".float");
     qint64 bytes=qint64(result.size())*qint64(sizeof(float));
     if(!out.open(QIODevice::WriteOnly) || out.write(reinterpret_cast<const char *>(result.constData()),bytes)!=bytes || !out.commit()) fail("io","无法写入临时预览数据");
-    return {{"metadata",meta},{"width",w},{"height",h},{"region",QJsonArray{region.x(),region.y(),region.width(),region.height()}}};
+    writeNs+=stageTimer.nsecsElapsed();
+    const QJsonObject timing{{"totalMs",totalTimer.elapsed()},{"readMs",readNs/1000000.},{"convertMs",convertNs/1000000.},{"writeMs",writeNs/1000000.}};
+    return {{"metadata",meta},{"timing",timing},{"width",w},{"height",h},{"region",QJsonArray{region.x(),region.y(),region.width(),region.height()}}};
 }
 }
 namespace {

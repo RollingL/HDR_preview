@@ -9,6 +9,7 @@
 #include <QJsonArray>
 #include <QProcess>
 #include <OpenImageIO/imageio.h>
+#include <cmath>
 #include <limits>
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -68,6 +69,18 @@ private slots:
     void offsetAndRegion(){auto path=sample("offset.exr",true,-16,24,OIIO::TypeDesc::FLOAT,true);QVERIFY(!path.isEmpty());auto r=run(path,{5,3,20,10});QVERIFY2(r["error"].toString().isEmpty(),qPrintable(r["error"].toString()));QCOMPARE(r["width"].toInt(),20);QCOMPARE(r["height"].toInt(),10);QCOMPARE(r["metadata"].toObject()["x"].toInt(),-16);
         QFile floats(temp.filePath("response.json.float"));QVERIFY(floats.open(QIODevice::ReadOnly));float rgba[4]{};QCOMPARE(floats.read(reinterpret_cast<char *>(rgba),sizeof(rgba)),qint64(sizeof(rgba)));
         QVERIFY(std::abs(rgba[0]-5.f/64)<.0001f);QVERIFY(std::abs(rgba[1]-3.f/32)<.0001f);
+    }
+    void thumbnailScanlineBatchesPreservePixels() {
+        constexpr int width=17,height=259;QVector<float> source(width*height*3);
+        const float nonfinite[]={std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::infinity(),-std::numeric_limits<float>::infinity()};
+        for(int y=0;y<height;++y)for(int x=0;x<width;++x){const int i=(y*width+x)*3;source[i]=nonfinite[y%3];source[i+1]=-3.f;source[i+2]=float(y);}
+        for(bool tiled:{false,true}) {
+            const auto path=temp.filePath(tiled?"batches-tiled.exr":"batches-scanline.exr");OIIO::ImageSpec spec(width,height,3,OIIO::TypeDesc::FLOAT);spec.x=-5;spec.y=11;spec.full_x=-5;spec.full_y=11;if(tiled){spec.tile_width=16;spec.tile_height=16;}
+            auto output=OIIO::ImageOutput::create(path.toStdString());QVERIFY(output);QVERIFY(output->open(path.toStdString(),spec));QVERIFY(output->write_image(OIIO::TypeDesc::FLOAT,source.constData()));QVERIFY(output->close());
+            const auto result=run(path);QVERIFY2(result["error"].toString().isEmpty(),qPrintable(result["error"].toString()));QCOMPARE(result["width"].toInt(),5);QCOMPARE(result["height"].toInt(),64);
+            QFile file(temp.filePath("response.json.float"));QVERIFY(file.open(QIODevice::ReadOnly));QVector<float> pixels(5*64*4);QCOMPARE(file.read(reinterpret_cast<char *>(pixels.data()),pixels.size()*sizeof(float)),qint64(pixels.size()*sizeof(float)));
+            for(int y=0;y<64;++y)for(int x=0;x<5;++x){const int i=(y*5+x)*4;const int first=(y*height+63)/64,last=((y+1)*height+63)/64-1;QCOMPARE(pixels[i],0.f);QCOMPARE(pixels[i+1],-3.f);QCOMPARE(pixels[i+2],float(first+last)/2);QCOMPARE(pixels[i+3],1.f);}
+        }
     }
     void corruptDoesNotStopNext(){auto path=temp.filePath("bad.exr");QFile f(path);QVERIFY(f.open(QIODevice::WriteOnly));f.write("bad data");f.close();QCOMPARE(run(path)["code"].toString(),QString("corrupt"));auto good=sample("after.exr");QVERIFY(run(good)["error"].toString().isEmpty());}
     void large16K(){
@@ -198,6 +211,14 @@ private slots:
         for(const auto &p:QStringList{root+"/one.HDR",root+"/nested/two.exr",root+"/excluded/skip.exr"}){QFile f(p);QVERIFY(f.open(QIODevice::WriteOnly));f.write("x");}
         ScanService scan;QSignalSpy done(&scan,&ScanService::finished);Entries all;connect(&scan,&ScanService::batch,this,[&](const Entries &e){all+=e;});
         scan.start({root,root+"/nested"},{root+"/excluded"},{});QVERIFY(done.wait(5000));QCOMPARE(all.size(),2);
+        for(const auto &entry:all) {
+            const QFileInfo info(entry.path);
+            const auto previousTimestamp=info.lastModified().toMSecsSinceEpoch();
+            QCOMPARE(entry.modified,previousTimestamp);
+            QCOMPARE(entry.version,fileVersion(entry.path));
+            QVERIFY(entry.version.startsWith(QString::number(info.size())+':'+QString::number(previousTimestamp)+':'));
+            QVERIFY(entry.version.endsWith(':'+physicalIdentity(entry.path)));
+        }
     }
 };
 int main(int argc,char **argv){QCoreApplication app(argc,argv);if(argc==4&&app.arguments()[1]=="--decode"){
