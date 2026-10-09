@@ -262,6 +262,33 @@ private slots:
         QCOMPARE(proxy.index(0,0).data().toString(),"b.hdr");QVERIFY(!model.index(1,0).data(Qt::DecorationRole).isValid());
         proxy.setRecent({a.path},true);QCOMPARE(proxy.rowCount(),1);
     }
+    void favoritesToRecentClearsFavoriteFilter() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());
+        DecodeService decoder(tmp.filePath("cache"));
+        const auto favorite=add(catalog,decoder,tmp.filePath("favorite.hdr"),2048,true);
+        const auto recentEntry=add(catalog,decoder,tmp.filePath("recent.exr"),4096);
+        catalog.recordPreview(recentEntry.path);
+        GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.show();
+        auto *favorites=window.findChild<QPushButton*>("favoritesNavButton");
+        auto *recent=window.findChild<QPushButton*>("recentButton");
+        auto *onlyFavorites=window.findChild<QCheckBox*>("favoriteFilter");
+        auto *view=window.findChild<QListView*>("galleryView");
+        QVERIFY(favorites&&recent&&onlyFavorites&&view);
+        for(int round=0;round<2;++round) {
+            favorites->click();QVERIFY(onlyFavorites->isChecked());
+            QCOMPARE(view->model()->rowCount(),1);
+            QCOMPARE(view->model()->index(0,0).data().toString(),QString("favorite.hdr"));
+            recent->click();QCOMPARE(view->model()->rowCount(),1);
+            QCOMPARE(view->model()->index(0,0).data().toString(),QString("recent.exr"));
+            QVERIFY(!onlyFavorites->isChecked());QVERIFY(!favorites->isChecked());QVERIFY(recent->isChecked());
+        }
+        onlyFavorites->setChecked(true);QCOMPARE(view->model()->rowCount(),0);
+        onlyFavorites->setChecked(false);QCOMPARE(view->model()->rowCount(),1);
+        QCOMPARE(catalog.recentPaths(),QStringList{recentEntry.path});
+        const auto entries=catalog.entries();
+        QVERIFY(std::any_of(entries.begin(),entries.end(),[&](const Entry &entry){return entry.path==favorite.path&&entry.favorite;}));
+        QVERIFY(QFileInfo::exists(favorite.path));QVERIFY(QFileInfo::exists(recentEntry.path));
+    }
     void clearRecentOnlyWhenSelectedAndPersists() {
         QTemporaryDir tmp;QVERIFY(tmp.isValid());const auto data=tmp.filePath("data");
         Catalog catalog(data);QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));
