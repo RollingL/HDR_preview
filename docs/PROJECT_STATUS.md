@@ -2,6 +2,14 @@
 
 更新日期：2026-10-09
 
+## 收藏切换最近预览修复（未发布）
+
+- **复现与根因：**先进入“收藏”会启用“仅收藏”，切换最近页未清除它；最近记录没有收藏时显示为空。新增 `favoritesToRecentClearsFavoriteFilter` 在修复前复现 0 行（应为 1 行）。
+- **实现：**`61ca26c` 进入最近页时取消“仅收藏”；进入后仍可手动开启。仅调整导航状态，不修改素材、收藏或历史数据，仍在 `fix/audit-regressions`。
+- **自动化：**Mac Release 构建和 CTest 22/22（57.57 秒）；原生 Cocoa 最近页导航与清空历史专项 5/5，无跳过。[Windows CI 37910542425](https://github.com/RollingL/HDR_preview/actions/runs/37910542425) 23/23（93.21 秒），图库 46 项包含新增复现回归全部通过。Mac/Windows 内部平台、权限及 GPU 跳过范围与前轮相同；本次 Cocoa 专项无跳过。便携包隔离启动/解码、ZIP CRC、版本 0.5.10 与源码 `61ca26c` 核对通过。
+- **验证包：**32,500,914 字节、97 条文件；SHA-256 `a9c8ba471bd99b32d4baff19d5d7e0561f1b487104a34c64ab92133f0ea2d89c`。仅为修复分支 CI 产物，未替换 Release。
+- **实机验收：**尚无新增用户确认；0.5.10 原验收包与 main 保留。
+
 ## 本轮审计修复（未发布）
 
 用户于 2026-10-09 授权按 ponytail full 修复审计问题。工作位于 `fix/audit-regressions`，原 main 和 v0.5.10 验收包保留，未推进历史计划。详细复现与边界见 [AUDIT_FIXES_2026-10-09](AUDIT_FIXES_2026-10-09.md)。
