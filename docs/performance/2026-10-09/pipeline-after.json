@@ -1,0 +1,830 @@
+{
+    "decode_images": [
+        {
+            "bytes": 30992978,
+            "full": [
+                {
+                    "round": 0,
+                    "wall_ms": 81.386417,
+                    "warmup": true
+                },
+                {
+                    "round": 1,
+                    "wall_ms": 81.160958,
+                    "warmup": false
+                },
+                {
+                    "round": 2,
+                    "wall_ms": 79.521875,
+                    "warmup": false
+                },
+                {
+                    "round": 3,
+                    "wall_ms": 82.433625,
+                    "warmup": false
+                },
+                {
+                    "round": 4,
+                    "wall_ms": 81.182292,
+                    "warmup": false
+                },
+                {
+                    "round": 5,
+                    "wall_ms": 80.081583,
+                    "warmup": false
+                }
+            ],
+            "height": 2048,
+            "path": "/Users/aris/Documents/Codex_projects/HDR_Preview/build-performance/pipeline-fixtures-v1/deterministic-4k.exr",
+            "thumbnail": [
+                {
+                    "round": 0,
+                    "wall_ms": 113.81775,
+                    "warmup": true
+                },
+                {
+                    "round": 1,
+                    "wall_ms": 112.192,
+                    "warmup": false
+                },
+                {
+                    "round": 2,
+                    "wall_ms": 111.102458,
+                    "warmup": false
+                },
+                {
+                    "round": 3,
+                    "wall_ms": 111.926709,
+                    "warmup": false
+                },
+                {
+                    "round": 4,
+                    "wall_ms": 112.367334,
+                    "warmup": false
+                },
+                {
+                    "round": 5,
+                    "wall_ms": 111.384958,
+                    "warmup": false
+                }
+            ],
+            "width": 4096,
+            "worker_full": [
+                {
+                    "round": 0,
+                    "timing": {
+                        "convertMs": 3.917583,
+                        "readMs": 9.929459,
+                        "totalMs": 25,
+                        "writeMs": 10.664375
+                    },
+                    "wall_ms": 71.601417,
+                    "warmup": true
+                },
+                {
+                    "round": 1,
+                    "timing": {
+                        "convertMs": 3.88875,
+                        "readMs": 9.916373,
+                        "totalMs": 25,
+                        "writeMs": 10.935667
+                    },
+                    "wall_ms": 71.659458,
+                    "warmup": false
+                },
+                {
+                    "round": 2,
+                    "timing": {
+                        "convertMs": 4.073832,
+                        "readMs": 10.049917,
+                        "totalMs": 25,
+                        "writeMs": 10.994709
+                    },
+                    "wall_ms": 72.965458,
+                    "warmup": false
+                },
+                {
+                    "round": 3,
+                    "timing": {
+                        "convertMs": 4.455749,
+                        "readMs": 10.074292,
+                        "totalMs": 25,
+                        "writeMs": 10.694083
+                    },
+                    "wall_ms": 72.888708,
+                    "warmup": false
+                },
+                {
+                    "round": 4,
+                    "timing": {
+                        "convertMs": 4.042376,
+                        "readMs": 10.391417,
+                        "totalMs": 25,
+                        "writeMs": 10.860541
+                    },
+                    "wall_ms": 72.408209,
+                    "warmup": false
+                },
+                {
+                    "round": 5,
+                    "timing": {
+                        "convertMs": 3.951874,
+                        "readMs": 9.911584,
+                        "totalMs": 25,
+                        "writeMs": 10.789668
+                    },
+                    "wall_ms": 71.060042,
+                    "warmup": false
+                }
+            ],
+            "worker_thumbnail": [
+                {
+                    "round": 0,
+                    "timing": {
+                        "convertMs": 30.473749,
+                        "readMs": 23.39329,
+                        "totalMs": 55,
+                        "writeMs": 0.495125
+                    },
+                    "wall_ms": 101.052083,
+                    "warmup": true
+                },
+                {
+                    "round": 1,
+                    "timing": {
+                        "convertMs": 30.51629,
+                        "readMs": 24.060626,
+                        "totalMs": 55,
+                        "writeMs": 0.495375
+                    },
+                    "wall_ms": 100.949041,
+                    "warmup": false
+                },
+                {
+                    "round": 2,
+                    "timing": {
+                        "convertMs": 31.171122,
+                        "readMs": 23.681792,
+                        "totalMs": 56,
+                        "writeMs": 0.503833
+                    },
+                    "wall_ms": 101.530958,
+                    "warmup": false
+                },
+                {
+                    "round": 3,
+                    "timing": {
+                        "convertMs": 30.832542,
+                        "readMs": 24.099749,
+                        "totalMs": 56,
+                        "writeMs": 0.528333
+                    },
+                    "wall_ms": 102.469958,
+                    "warmup": false
+                },
+                {
+                    "round": 4,
+                    "timing": {
+                        "convertMs": 30.797208,
+                        "readMs": 23.094126,
+                        "totalMs": 55,
+                        "writeMs": 0.499709
+                    },
+                    "wall_ms": 100.886125,
+                    "warmup": false
+                },
+                {
+                    "round": 5,
+                    "timing": {
+                        "convertMs": 30.997084,
+                        "readMs": 24.036376,
+                        "totalMs": 56,
+                        "writeMs": 0.48925
+                    },
+                    "wall_ms": 101.432583,
+                    "warmup": false
+                }
+            ]
+        },
+        {
+            "bytes": 31021018,
+            "full": [
+                {
+                    "round": 0,
+                    "wall_ms": 131.626292,
+                    "warmup": true
+                },
+                {
+                    "round": 1,
+                    "wall_ms": 128.960875,
+                    "warmup": false
+                },
+                {
+                    "round": 2,
+                    "wall_ms": 131.745708,
+                    "warmup": false
+                },
+                {
+                    "round": 3,
+                    "wall_ms": 130.404834,
+                    "warmup": false
+                },
+                {
+                    "round": 4,
+                    "wall_ms": 128.896958,
+                    "warmup": false
+                },
+                {
+                    "round": 5,
+                    "wall_ms": 132.785042,
+                    "warmup": false
+                }
+            ],
+            "height": 2048,
+            "path": "/Users/aris/Documents/Codex_projects/HDR_Preview/build-performance/pipeline-fixtures-v1/deterministic-4k.hdr",
+            "thumbnail": [
+                {
+                    "round": 0,
+                    "wall_ms": 147.737209,
+                    "warmup": true
+                },
+                {
+                    "round": 1,
+                    "wall_ms": 145.343667,
+                    "warmup": false
+                },
+                {
+                    "round": 2,
+                    "wall_ms": 147.606375,
+                    "warmup": false
+                },
+                {
+                    "round": 3,
+                    "wall_ms": 146.3985,
+                    "warmup": false
+                },
+                {
+                    "round": 4,
+                    "wall_ms": 145.336458,
+                    "warmup": false
+                },
+                {
+                    "round": 5,
+                    "wall_ms": 148.766125,
+                    "warmup": false
+                }
+            ],
+            "width": 4096,
+            "worker_full": [
+                {
+                    "round": 0,
+                    "timing": {
+                        "convertMs": 4.177958,
+                        "readMs": 55.267416,
+                        "totalMs": 76,
+                        "writeMs": 10.814207
+                    },
+                    "wall_ms": 121.951,
+                    "warmup": true
+                },
+                {
+                    "round": 1,
+                    "timing": {
+                        "convertMs": 4.441125,
+                        "readMs": 53.983125,
+                        "totalMs": 75,
+                        "writeMs": 10.93746
+                    },
+                    "wall_ms": 121.006416,
+                    "warmup": false
+                },
+                {
+                    "round": 2,
+                    "timing": {
+                        "convertMs": 4.508834,
+                        "readMs": 56.617749,
+                        "totalMs": 78,
+                        "writeMs": 10.873084
+                    },
+                    "wall_ms": 124.246833,
+                    "warmup": false
+                },
+                {
+                    "round": 3,
+                    "timing": {
+                        "convertMs": 4.499999,
+                        "readMs": 56.528582,
+                        "totalMs": 78,
+                        "writeMs": 10.828791
+                    },
+                    "wall_ms": 123.841625,
+                    "warmup": false
+                },
+                {
+                    "round": 4,
+                    "timing": {
+                        "convertMs": 4.287,
+                        "readMs": 54.654292,
+                        "totalMs": 75,
+                        "writeMs": 10.799167
+                    },
+                    "wall_ms": 121.6715,
+                    "warmup": false
+                },
+                {
+                    "round": 5,
+                    "timing": {
+                        "convertMs": 4.380501,
+                        "readMs": 56.025667,
+                        "totalMs": 77,
+                        "writeMs": 10.970459
+                    },
+                    "wall_ms": 124.534208,
+                    "warmup": false
+                }
+            ],
+            "worker_thumbnail": [
+                {
+                    "round": 0,
+                    "timing": {
+                        "convertMs": 30.709961,
+                        "readMs": 55.91304,
+                        "totalMs": 93,
+                        "writeMs": 0.464416
+                    },
+                    "wall_ms": 138.253792,
+                    "warmup": true
+                },
+                {
+                    "round": 1,
+                    "timing": {
+                        "convertMs": 30.753957,
+                        "readMs": 53.180624,
+                        "totalMs": 90,
+                        "writeMs": 0.488334
+                    },
+                    "wall_ms": 136.0265,
+                    "warmup": false
+                },
+                {
+                    "round": 2,
+                    "timing": {
+                        "convertMs": 30.671832,
+                        "readMs": 55.156669,
+                        "totalMs": 92,
+                        "writeMs": 0.504291
+                    },
+                    "wall_ms": 137.7,
+                    "warmup": false
+                },
+                {
+                    "round": 3,
+                    "timing": {
+                        "convertMs": 31.198751,
+                        "readMs": 55.741457,
+                        "totalMs": 93,
+                        "writeMs": 0.521083
+                    },
+                    "wall_ms": 138.712416,
+                    "warmup": false
+                },
+                {
+                    "round": 4,
+                    "timing": {
+                        "convertMs": 31.183002,
+                        "readMs": 54.568375,
+                        "totalMs": 92,
+                        "writeMs": 0.688209
+                    },
+                    "wall_ms": 137.933833,
+                    "warmup": false
+                },
+                {
+                    "round": 5,
+                    "timing": {
+                        "convertMs": 30.781459,
+                        "readMs": 54.655043,
+                        "totalMs": 92,
+                        "writeMs": 0.703291
+                    },
+                    "wall_ms": 138.510041,
+                    "warmup": false
+                }
+            ]
+        },
+        {
+            "bytes": 124647811,
+            "full": [
+                {
+                    "round": 0,
+                    "wall_ms": 158.634333,
+                    "warmup": true
+                },
+                {
+                    "round": 1,
+                    "wall_ms": 163.146,
+                    "warmup": false
+                },
+                {
+                    "round": 2,
+                    "wall_ms": 158.23725,
+                    "warmup": false
+                },
+                {
+                    "round": 3,
+                    "wall_ms": 159.047167,
+                    "warmup": false
+                },
+                {
+                    "round": 4,
+                    "wall_ms": 156.842875,
+                    "warmup": false
+                },
+                {
+                    "round": 5,
+                    "wall_ms": 184.669625,
+                    "warmup": false
+                }
+            ],
+            "height": 4096,
+            "path": "/Users/aris/Documents/Codex_projects/HDR_Preview/build-performance/pipeline-fixtures-v1/deterministic-8k.exr",
+            "thumbnail": [
+                {
+                    "round": 0,
+                    "wall_ms": 227.191125,
+                    "warmup": true
+                },
+                {
+                    "round": 1,
+                    "wall_ms": 227.22425,
+                    "warmup": false
+                },
+                {
+                    "round": 2,
+                    "wall_ms": 225.638042,
+                    "warmup": false
+                },
+                {
+                    "round": 3,
+                    "wall_ms": 226.780291,
+                    "warmup": false
+                },
+                {
+                    "round": 4,
+                    "wall_ms": 227.546292,
+                    "warmup": false
+                },
+                {
+                    "round": 5,
+                    "wall_ms": 226.653666,
+                    "warmup": false
+                }
+            ],
+            "width": 8192,
+            "worker_full": [
+                {
+                    "round": 0,
+                    "timing": {
+                        "convertMs": 14.598085,
+                        "readMs": 25.005875,
+                        "totalMs": 81,
+                        "writeMs": 41.253748
+                    },
+                    "wall_ms": 129.96175,
+                    "warmup": true
+                },
+                {
+                    "round": 1,
+                    "timing": {
+                        "convertMs": 14.525167,
+                        "readMs": 26.037293,
+                        "totalMs": 82,
+                        "writeMs": 41.130583
+                    },
+                    "wall_ms": 129.308625,
+                    "warmup": false
+                },
+                {
+                    "round": 2,
+                    "timing": {
+                        "convertMs": 14.340166,
+                        "readMs": 24.773668,
+                        "totalMs": 117,
+                        "writeMs": 78.014292
+                    },
+                    "wall_ms": 166.032292,
+                    "warmup": false
+                },
+                {
+                    "round": 3,
+                    "timing": {
+                        "convertMs": 14.23575,
+                        "readMs": 25.546623,
+                        "totalMs": 142,
+                        "writeMs": 101.9445
+                    },
+                    "wall_ms": 190.321583,
+                    "warmup": false
+                },
+                {
+                    "round": 4,
+                    "timing": {
+                        "convertMs": 14.909709,
+                        "readMs": 25.147166,
+                        "totalMs": 185,
+                        "writeMs": 145.19425
+                    },
+                    "wall_ms": 233.519292,
+                    "warmup": false
+                },
+                {
+                    "round": 5,
+                    "timing": {
+                        "convertMs": 14.70729,
+                        "readMs": 24.980917,
+                        "totalMs": 158,
+                        "writeMs": 118.385084
+                    },
+                    "wall_ms": 206.668084,
+                    "warmup": false
+                }
+            ],
+            "worker_thumbnail": [
+                {
+                    "round": 0,
+                    "timing": {
+                        "convertMs": 123.083039,
+                        "readMs": 51.836127,
+                        "totalMs": 176,
+                        "writeMs": 0.680125
+                    },
+                    "wall_ms": 229.259958,
+                    "warmup": true
+                },
+                {
+                    "round": 1,
+                    "timing": {
+                        "convertMs": 124.683291,
+                        "readMs": 52.741164,
+                        "totalMs": 178,
+                        "writeMs": 0.500208
+                    },
+                    "wall_ms": 265.837584,
+                    "warmup": false
+                },
+                {
+                    "round": 2,
+                    "timing": {
+                        "convertMs": 121.869832,
+                        "readMs": 52.497583,
+                        "totalMs": 175,
+                        "writeMs": 0.473833
+                    },
+                    "wall_ms": 231.582125,
+                    "warmup": false
+                },
+                {
+                    "round": 3,
+                    "timing": {
+                        "convertMs": 122.712626,
+                        "readMs": 52.554205,
+                        "totalMs": 176,
+                        "writeMs": 0.531167
+                    },
+                    "wall_ms": 230.633,
+                    "warmup": false
+                },
+                {
+                    "round": 4,
+                    "timing": {
+                        "convertMs": 122.658041,
+                        "readMs": 52.625916,
+                        "totalMs": 176,
+                        "writeMs": 0.521625
+                    },
+                    "wall_ms": 231.106875,
+                    "warmup": false
+                },
+                {
+                    "round": 5,
+                    "timing": {
+                        "convertMs": 123.688622,
+                        "readMs": 51.710465,
+                        "totalMs": 176,
+                        "writeMs": 0.595042
+                    },
+                    "wall_ms": 230.382292,
+                    "warmup": false
+                }
+            ]
+        }
+    ],
+    "filesystem_cache": "OS cache is not flushed",
+    "fixture_bytes": {
+        "exr": 30992978,
+        "exr_8k": 124647811,
+        "hdr": 31021018,
+        "scan_total": 490000
+    },
+    "fixture_root": "/Users/aris/Documents/Codex_projects/HDR_Preview/build-performance/pipeline-fixtures-v1",
+    "fixture_version": 1,
+    "height": 2048,
+    "measured_runs": 5,
+    "metadata_separate_passes": [
+        {
+            "characters": 2717611,
+            "display_path_ms": 119.049833,
+            "file_version_ms": 51.690709,
+            "normalized_path_ms": 121.414708,
+            "physical_identity_ms": 15.893084,
+            "posix_stat_with_encoding_ms": 14.858542,
+            "probe_checksum": "35830774443660210",
+            "qt_exists_is_file_ms": 22.502791,
+            "qt_last_modified_local_ms": 962.305833,
+            "qt_last_modified_utc_ms": 17.843708,
+            "qt_size_ms": 16.027667,
+            "round": 0,
+            "warmup": true
+        },
+        {
+            "characters": 2717611,
+            "display_path_ms": 119.736208,
+            "file_version_ms": 52.147334,
+            "normalized_path_ms": 119.063333,
+            "physical_identity_ms": 15.050958,
+            "posix_stat_with_encoding_ms": 14.495042,
+            "probe_checksum": "35830774443660210",
+            "qt_exists_is_file_ms": 21.407042,
+            "qt_last_modified_local_ms": 972.990292,
+            "qt_last_modified_utc_ms": 17.270708,
+            "qt_size_ms": 16.007458,
+            "round": 1,
+            "warmup": false
+        },
+        {
+            "characters": 2717611,
+            "display_path_ms": 118.818125,
+            "file_version_ms": 51.448833,
+            "normalized_path_ms": 128.368042,
+            "physical_identity_ms": 15.501,
+            "posix_stat_with_encoding_ms": 14.339208,
+            "probe_checksum": "35830774443660210",
+            "qt_exists_is_file_ms": 19.569,
+            "qt_last_modified_local_ms": 970.649958,
+            "qt_last_modified_utc_ms": 16.958291,
+            "qt_size_ms": 15.17625,
+            "round": 2,
+            "warmup": false
+        },
+        {
+            "characters": 2717611,
+            "display_path_ms": 119.428917,
+            "file_version_ms": 51.765833,
+            "normalized_path_ms": 120.866,
+            "physical_identity_ms": 15.054166,
+            "posix_stat_with_encoding_ms": 14.432917,
+            "probe_checksum": "35830774443660210",
+            "qt_exists_is_file_ms": 19.68875,
+            "qt_last_modified_local_ms": 969.945667,
+            "qt_last_modified_utc_ms": 17.453666,
+            "qt_size_ms": 14.524375,
+            "round": 3,
+            "warmup": false
+        },
+        {
+            "characters": 2717611,
+            "display_path_ms": 119.041708,
+            "file_version_ms": 52.7005,
+            "normalized_path_ms": 119.700417,
+            "physical_identity_ms": 15.1935,
+            "posix_stat_with_encoding_ms": 13.969083,
+            "probe_checksum": "35830774443660210",
+            "qt_exists_is_file_ms": 20.423583,
+            "qt_last_modified_local_ms": 973.853542,
+            "qt_last_modified_utc_ms": 16.92975,
+            "qt_size_ms": 14.859042,
+            "round": 4,
+            "warmup": false
+        },
+        {
+            "characters": 2717611,
+            "display_path_ms": 117.5445,
+            "file_version_ms": 50.961584,
+            "normalized_path_ms": 117.044416,
+            "physical_identity_ms": 15.313709,
+            "posix_stat_with_encoding_ms": 14.07175,
+            "probe_checksum": "35830774443660210",
+            "qt_exists_is_file_ms": 19.181458,
+            "qt_last_modified_local_ms": 976.583792,
+            "qt_last_modified_utc_ms": 17.117917,
+            "qt_size_ms": 14.527459,
+            "round": 5,
+            "warmup": false
+        }
+    ],
+    "qt": "6.11.2",
+    "scan_catalog": [
+        {
+            "batches": 157,
+            "files": 10000,
+            "round": 0,
+            "upsert_ms": 95.583753,
+            "wall_ms": 352.628916,
+            "warmup": true
+        },
+        {
+            "batches": 157,
+            "files": 10000,
+            "round": 1,
+            "upsert_ms": 98.12937,
+            "wall_ms": 354.958875,
+            "warmup": false
+        },
+        {
+            "batches": 157,
+            "files": 10000,
+            "round": 2,
+            "upsert_ms": 96.209661,
+            "wall_ms": 352.206542,
+            "warmup": false
+        },
+        {
+            "batches": 157,
+            "files": 10000,
+            "round": 3,
+            "upsert_ms": 94.807373,
+            "wall_ms": 348.323125,
+            "warmup": false
+        },
+        {
+            "batches": 157,
+            "files": 10000,
+            "round": 4,
+            "upsert_ms": 94.066335,
+            "wall_ms": 349.828292,
+            "warmup": false
+        },
+        {
+            "batches": 157,
+            "files": 10000,
+            "round": 5,
+            "upsert_ms": 95.906672,
+            "wall_ms": 350.653083,
+            "warmup": false
+        }
+    ],
+    "scan_files": 10000,
+    "scan_only": [
+        {
+            "batches": 157,
+            "files": 10000,
+            "round": 0,
+            "upsert_ms": 0,
+            "wall_ms": 344.161833,
+            "warmup": true
+        },
+        {
+            "batches": 157,
+            "files": 10000,
+            "round": 1,
+            "upsert_ms": 0,
+            "wall_ms": 343.848041,
+            "warmup": false
+        },
+        {
+            "batches": 157,
+            "files": 10000,
+            "round": 2,
+            "upsert_ms": 0,
+            "wall_ms": 345.06075,
+            "warmup": false
+        },
+        {
+            "batches": 157,
+            "files": 10000,
+            "round": 3,
+            "upsert_ms": 0,
+            "wall_ms": 340.52375,
+            "warmup": false
+        },
+        {
+            "batches": 157,
+            "files": 10000,
+            "round": 4,
+            "upsert_ms": 0,
+            "wall_ms": 341.38675,
+            "warmup": false
+        },
+        {
+            "batches": 157,
+            "files": 10000,
+            "round": 5,
+            "upsert_ms": 0,
+            "wall_ms": 343.946875,
+            "warmup": false
+        }
+    ],
+    "system": "macOS Golden Gate (27.0.1)",
+    "warmup_runs": 1,
+    "width": 4096
+}

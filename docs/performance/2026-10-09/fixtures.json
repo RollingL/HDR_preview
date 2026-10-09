@@ -1,0 +1,14 @@
+{
+  "deterministic-8k.exr": {
+    "bytes": 124647811,
+    "sha256": "c1d30225cfd346f3ac28f4806854445adf12e61165fc9305c79629a7779d263d"
+  },
+  "deterministic-4k.hdr": {
+    "bytes": 31021018,
+    "sha256": "764242be9ef4c3e04e63d5ecd99534d1f71312e458022faee19f1aed3fc7239e"
+  },
+  "deterministic-4k.exr": {
+    "bytes": 30992978,
+    "sha256": "2cf651471b9409c0d9b550b258a5080c25dd1000d6f21e92129d2ebbaa9d62e4"
+  }
+}
