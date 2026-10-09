@@ -6,6 +6,7 @@
 #include <QTemporaryDir>
 #include <QQueue>
 #include <QFutureWatcher>
+#include <QLockFile>
 #include <atomic>
 namespace hdr {
 class DecodeService : public QObject {
@@ -33,6 +34,7 @@ private:
     void startNext();
     void complete(int code,QProcess::ExitStatus status);
     void deliver(DecodeResult result);
+    void releaseJob();
     QFutureWatcher<DecodeResult> reader_;
     QFutureWatcher<void> maintenance_;
     bool maintenanceBusy_=false;
@@ -47,6 +49,7 @@ private:
     Job active_;
     quint64 serial_=0;
     bool canceled_=false,timedOut_=false;
+    std::unique_ptr<QLockFile> jobOwner_;
     std::unique_ptr<QTemporaryDir> temp_;
 };
 }

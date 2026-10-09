@@ -5,6 +5,7 @@
 #include <QElapsedTimer>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QSaveFile>
@@ -20,20 +21,31 @@ DecodeService::DecodeService(const QString &cache,QObject *p):QObject(p),cache_(
         if(pendingTrimLimit_<0)return;
         const auto limit=pendingTrimLimit_;pendingTrimLimit_=-1;trimCache(limit);
     });
-    QDir().mkpath(cache_); trimCache(); timeout_.setSingleShot(true); timeout_.setInterval(90000);
+    QDir().mkpath(cache_); timeout_.setSingleShot(true); timeout_.setInterval(90000);
     connect(&process_,&QProcess::started,this,[this]{emit started(active_.id);});
     connect(&process_,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),this,&DecodeService::complete);
     connect(&process_,&QProcess::errorOccurred,this,[this](QProcess::ProcessError e){ if(e==QProcess::FailedToStart) complete(-1,QProcess::CrashExit); });
     connect(&timeout_,&QTimer::timeout,this,[this]{timedOut_=true;process_.kill();});
 }
-DecodeService::~DecodeService() { disconnect(&reader_,nullptr,this,nullptr); disconnect(&maintenance_,nullptr,this,nullptr); disconnect(&process_,nullptr,this,nullptr); cancelAll(); process_.waitForFinished(3000); reader_.waitForFinished(); maintenance_.waitForFinished(); }
+DecodeService::~DecodeService() { disconnect(&reader_,nullptr,this,nullptr); disconnect(&maintenance_,nullptr,this,nullptr); disconnect(&process_,nullptr,this,nullptr); cancelAll(); process_.waitForFinished(3000); reader_.waitForFinished(); maintenance_.waitForFinished(); releaseJob(); }
+void DecodeService::releaseJob() {
+    if(temp_&&temp_->isValid()) {
+        const QFileInfo file(temp_->path()+".worker.lock");QLockFile lock(file.filePath());lock.setStaleLockTime(0);
+        // A killed worker cannot unlink its lock. Reclaim it only after the process has exited.
+        const bool idle=process_.state()==QProcess::NotRunning&&!file.isSymLink()&&!file.isJunction()&&
+            (!file.exists()||(file.isFile()&&lock.tryLock(0)));
+        if(!idle)temp_->setAutoRemove(false);
+        temp_.reset();
+    }
+    temp_.reset();jobOwner_.reset();
+}
 void DecodeService::setWorkerTimeout(int milliseconds) { if(milliseconds>0 && !active_.id) timeout_.setInterval(milliseconds); }
 void DecodeService::setCacheDirectory(const QString &directory) {
     cancelAll();
     // Existing maintenance captures its original root. A pending clear of that
     // root must never become a clear of the newly selected destination.
     if(cache_!=directory)pendingTrimLimit_=-1;
-    cache_=directory;QDir().mkpath(cache_);trimCache();
+    cache_=directory;QDir().mkpath(cache_);
 }
 QString DecodeService::thumbnailPath(const Entry &e) const { return cache_+'/'+cacheKey(e.path,e.version)+".png"; }
 quint64 DecodeService::request(const Entry &e,bool preview,const QRect &region) {
@@ -66,7 +78,11 @@ void DecodeService::startNext() {
     if(!QDir().mkpath(cache_)||!QDir().mkpath(work)){cacheError(work);return;}
     temp_=std::make_unique<QTemporaryDir>(work+"/job-XXXXXX");
     if(!temp_->isValid()){cacheError(temp_->errorString());return;}
-    QJsonObject req{{"path",active_.entry.path},{"version",active_.entry.version},{"edge",active_.preview?1536:384}};
+    const auto lockPath=temp_->path()+".owner.lock";const QFileInfo lock(lockPath);
+    if(lock.isSymLink()||lock.isJunction()||(lock.exists()&&!lock.isFile())){cacheError("临时任务锁不安全");return;}
+    jobOwner_=std::make_unique<QLockFile>(lockPath);jobOwner_->setStaleLockTime(0);
+    if(!jobOwner_->tryLock(0)){cacheError("无法锁定临时任务");return;}
+    QJsonObject req{{"managedJob",true},{"path",active_.entry.path},{"version",active_.entry.version},{"edge",active_.preview?1536:384}};
     req["full"]=active_.full;
     if(!active_.region.isEmpty()) req["region"]=QJsonArray{active_.region.x(),active_.region.y(),active_.region.width(),active_.region.height()};
     QFile file(temp_->filePath("request.json"));
@@ -169,7 +185,7 @@ void DecodeService::deliver(DecodeResult r) {
         emit ready(r);
     }
     if(!canceled_ && !active_.preview && r.error.isEmpty() && ++completedThumbnails_%64==0) trimCache();
-    active_={}; temp_.reset(); readCanceled_.reset(); QTimer::singleShot(0,this,&DecodeService::startNext);
+    active_={}; releaseJob(); readCanceled_.reset(); QTimer::singleShot(0,this,&DecodeService::startNext);
 }
 void DecodeService::clearCache() { cancelAll(); trimCache(0); }
 void DecodeService::trimCache(qint64 limit) {

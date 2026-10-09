@@ -14,7 +14,7 @@ public:
     static QString work(const QString &root);
     static bool prepare(const QString &root, QString *error=nullptr);
     static bool migrateLegacy(const QString &dataDirectory, const QString &root, QString *error=nullptr);
-    // Run off the UI thread. Only marked-cache hash PNGs are eligible.
+    // Run off UI: trim hash PNGs and reclaim tracked jobs after both process locks are free.
     static bool trim(const QString &root, qint64 limit, QString *error=nullptr);
     // Remove one 64-hex cache key without creating directories. Run off UI.
     static bool removeThumbnail(const QString &root, const QString &key, QString *error=nullptr);

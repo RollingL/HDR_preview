@@ -33,8 +33,13 @@ bool Catalog::open() {
         favorites_ = doc.object();
     }
     QFile recent(directory_ + "/recent-previews.json");
-    if(recent.open(QIODevice::ReadOnly)) {
-        const auto doc=QJsonDocument::fromJson(recent.readAll());
+    if(recent.exists()) {
+        if(!recent.open(QIODevice::ReadOnly)) {error_="无法读取最近预览，已保留现有数据："+recent.errorString();return false;}
+        const auto contents=recent.readAll();
+        if(recent.error()!=QFileDevice::NoError) {error_="无法读取最近预览，已保留现有数据："+recent.errorString();return false;}
+        QJsonParseError error;
+        const auto doc=QJsonDocument::fromJson(contents,&error);
+        if(error.error!=QJsonParseError::NoError||!doc.isArray()) {error_="最近预览记录损坏，请先保留 recent-previews.json 并检查内容。";return false;}
         for(const auto &value:doc.array()) if(value.isString()&&!value.toString().isEmpty()&&!recent_.contains(value.toString())) {
             recent_<<value.toString();if(recent_.size()>=200)break;
         }
@@ -122,7 +127,14 @@ void Catalog::addRoot(const QString &path) {
     if(savePathLabels(displayPathForFile(path),labels)) pathLabels_.insert(labels);
     emit changed();
 }
-void Catalog::removeRoot(const QString &path) { QSqlQuery q(db_); q.prepare("DELETE FROM roots WHERE path=?"); q.addBindValue(normalizedPath(path)); if (!q.exec()) { emit failure(q.lastError().text()); return; } prune(); emit changed(); }
+void Catalog::removeRoot(const QString &path) {
+    if(!db_.transaction()) {emit failure(db_.lastError().text());return;}
+    QSqlQuery q(db_);q.prepare("DELETE FROM roots WHERE path=?");q.addBindValue(normalizedPath(path));
+    if(!q.exec()) {db_.rollback();emit failure(q.lastError().text());return;}
+    if(!prune()) {db_.rollback();emit failure(error_);return;}
+    if(!db_.commit()) {db_.rollback();emit failure(db_.lastError().text());return;}
+    emit changed();
+}
 void Catalog::setExclusions(const QStringList &paths) {
     if(!db_.transaction()) { emit failure(db_.lastError().text()); return; }
     if(!execute("DELETE FROM exclusions")) { db_.rollback(); return; }
@@ -133,23 +145,23 @@ void Catalog::setExclusions(const QStringList &paths) {
         q.bindValue(0,normalizedPath(p));
         if(!q.exec()) { db_.rollback(); emit failure(q.lastError().text()); return; }
     }
+    if(!prune()) {db_.rollback();emit failure(error_);return;}
     if(!db_.commit()) { db_.rollback(); emit failure(db_.lastError().text()); return; }
     pathLabels_.insert(labels);
-    prune(); emit changed();
+    emit changed();
 }
-void Catalog::prune() {
+bool Catalog::prune() {
     const auto r = roots(), x = exclusions(); const auto all = entries();
-    if(!db_.transaction()) { emit failure(db_.lastError().text()); return; }
     QSqlQuery q(db_); q.prepare("DELETE FROM files WHERE id=?");
     for (const auto &e : all) {
         bool keep = false; for (const auto &p : r) if (inside(e.path,p)) keep = true;
         for (const auto &p : x) if (inside(e.path,p)) keep = false;
         if(!keep) {
             q.bindValue(0,e.id);
-            if(!q.exec()) { db_.rollback(); emit failure(q.lastError().text()); return; }
+            if(!q.exec()) {error_=q.lastError().text();return false;}
         }
     }
-    if(!db_.commit()) { db_.rollback(); emit failure(db_.lastError().text()); }
+    return true;
 }
 Entries Catalog::entries() const {
     QSqlQuery q(db_); q.exec("SELECT id,path,version,size,modified,format,width,height,channels,color,status,error,favorite,display_path FROM files");

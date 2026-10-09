@@ -1,6 +1,7 @@
 #include "duplicate_dialog.h"
 #include "ui_tokens.h"
 #include "catalog.h"
+#include "cache_store.h"
 #include "decode.h"
 #include "duplicates.h"
 #include "ui_icons.h"
@@ -8,6 +9,7 @@
 #include <QCloseEvent>
 #include <QCoreApplication>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QHeaderView>
@@ -57,7 +59,7 @@ struct DuplicateDialog::State {
     QFutureWatcher<DuplicateScanResult> scanJob;QFutureWatcher<CleanupReport> cleanupJob;
     QVector<DuplicateGroup> results;Cancel stop;bool working=false,closing=false,updating=false,cleanupPending=false;quint64 generation=0;
     std::array<std::unique_ptr<DecodeService>,4> decoders;std::array<quint64,4> running{};std::array<QString,4> activePaths;
-    QCache<QString,QPixmap> images{32*1024};QSet<QString> attempted;QTimer thumbnails,drain;QVector<CleanupTask> pending;DuplicateTrash trash;
+    QCache<QString,QPixmap> images{32*1024};QSet<QString> attempted,invalidImages;QTimer thumbnails,drain;QVector<CleanupTask> pending;DuplicateTrash trash;
     State(DuplicateDialog *d,Catalog &c,const QString &cache,DuplicateTrash callback):dialog(d),catalog(c),trash(std::move(callback)){for(auto &decoder:decoders)decoder=std::make_unique<DecodeService>(cache);}
     void appendLog(const QString &text){if(detailRecords.size()>=1000){detailRecords.removeFirst();++omittedDetails;}detailRecords<<text.left(8192);detailsButton->setText(QString("查看详情 (%1)").arg(detailRecords.size()));detailsButton->setVisible(true);}
     void showDetails(){QDialog details(dialog);details.setWindowTitle("查重详情");details.setObjectName("duplicateDetailsDialog");details.resize(800,520);QVBoxLayout layout(&details);QTextEdit text(&details);text.setObjectName("duplicateDetailsText");text.setReadOnly(true);text.setPlainText((omittedDetails?QString("仅保留最近 1000 条记录；更早的 %1 条已省略。\n\n").arg(omittedDetails):QString())+detailRecords.join("\n\n"));layout.addWidget(&text);QDialogButtonBox buttons(QDialogButtonBox::Close,&details);QObject::connect(&buttons,&QDialogButtonBox::rejected,&details,&QDialog::reject);layout.addWidget(&buttons);details.exec();}
@@ -69,7 +71,7 @@ struct DuplicateDialog::State {
         const auto *chosen=menu.exec(tree->viewport()->mapToGlobal(position));if(chosen!=check&&chosen!=uncheck)return;updating=true;for(auto *item:targets)item->setCheckState(0,chosen==check?Qt::Checked:Qt::Unchecked);updating=false;buttons();
     }
     const Entry *entry(const QModelIndex &index)const{const int g=index.data(GroupRole).toInt(),m=index.data(MemberRole).toInt();if(!index.parent().isValid()||g<0||g>=results.size()||m<0||m>=results[g].members.size())return nullptr;return &results[g].members[m].entry;}
-    QPixmap thumbnail(const QModelIndex &index){const auto *e=entry(index);if(!e)return {};const auto key=cacheKey(e->path,e->version);if(auto *image=images.object(key))return *image;QPixmap image(decoders[0]->thumbnailPath(*e));if(!image.isNull()){images.insert(key,new QPixmap(image),std::max(1,int(image.width()*image.height()*4/1024)));dialog->setProperty("thumbnailCacheEntries",images.size());return image;}if(!working&&!closing&&!attempted.contains(key))thumbnails.start();return {};}
+    QPixmap thumbnail(const QModelIndex &index){const auto *e=entry(index);if(!e)return {};const auto key=cacheKey(e->path,e->version);if(auto *image=images.object(key))return *image;QPixmap image(decoders[0]->thumbnailPath(*e));if(!image.isNull()){images.insert(key,new QPixmap(image),std::max(1,int(image.width()*image.height()*4/1024)));dialog->setProperty("thumbnailCacheEntries",images.size());return image;}invalidImages.insert(key);if(!working&&!closing&&!attempted.contains(key))thumbnails.start();return {};}
     QVector<CleanupTask> selection(bool *valid=nullptr)const{
         QVector<CleanupTask> tasks;bool safe=true;
         for(int g=0;g<tree->topLevelItemCount();++g){auto *group=tree->topLevelItem(g);CleanupTask task{results[g],{},g+1};for(int m=0;m<group->childCount();++m)if(group->child(m)->checkState(0)==Qt::Checked)task.selected<<results[g].members[m].entry.path;
@@ -83,11 +85,11 @@ struct DuplicateDialog::State {
     void scheduleThumbnails(){
         if(working||closing)return;QVector<const Entry*> visible;
         const auto area=tree->viewport()->rect();auto *item=tree->itemAt(QPoint(5,1));if(!item&&tree->topLevelItemCount())item=tree->topLevelItem(0);
-        while(item){const auto rect=tree->visualItemRect(item);if(rect.top()>area.bottom())break;if(item->parent()&&rect.intersects(area)){const int g=item->data(1,GroupRole).toInt(),m=item->data(1,MemberRole).toInt();const auto &e=results[g].members[m].entry;const auto key=cacheKey(e.path,e.version);if(!attempted.contains(key)&&!QFileInfo::exists(decoders[0]->thumbnailPath(e)))visible<<&e;}item=tree->itemBelow(item);}
+        while(item){const auto rect=tree->visualItemRect(item);if(rect.top()>area.bottom())break;if(item->parent()&&rect.intersects(area)){const int g=item->data(1,GroupRole).toInt(),m=item->data(1,MemberRole).toInt();const auto &e=results[g].members[m].entry;const auto key=cacheKey(e.path,e.version);if(!attempted.contains(key)&&(invalidImages.contains(key)||!QFileInfo::exists(decoders[0]->thumbnailPath(e))))visible<<&e;}item=tree->itemBelow(item);}
         for(int i=0;i<4;++i){if(running[i])continue;while(!visible.isEmpty()){const auto *e=visible.takeFirst();const auto key=cacheKey(e->path,e->version);if(attempted.contains(key))continue;attempted.insert(key);activePaths[i]=e->path;running[i]=decoders[i]->request(*e);break;}}
     }
     void startScan(){
-        if(working||closing)return;scan->setText("重新查重");stopThumbnails();results.clear();tree->clear();attempted.clear();images.clear();detailRecords.clear();omittedDetails=0;detailsButton->setVisible(false);progress->setRange(0,0);status->setText("正在核验完整文件内容…");stop=std::make_shared<std::atomic_bool>(false);setBusy(true);
+        if(working||closing)return;scan->setText("重新查重");stopThumbnails();results.clear();tree->clear();attempted.clear();invalidImages.clear();images.clear();detailRecords.clear();omittedDetails=0;detailsButton->setVisible(false);progress->setRange(0,0);status->setText("正在核验完整文件内容…");stop=std::make_shared<std::atomic_bool>(false);setBusy(true);
         const auto snapshot=catalog.entries();const auto token=stop;const auto epoch=++generation;QPointer<DuplicateDialog> guarded(dialog);
         scanJob.setFuture(QtConcurrent::run([snapshot,token,guarded,epoch]{return findDuplicates(snapshot,token,[guarded,epoch](qint64 done,qint64 total,const QString &path){QMetaObject::invokeMethod(QCoreApplication::instance(),[guarded,epoch,done,total,path]{if(!guarded)return;auto &s=*guarded->s_;if(!s.working||s.closing||s.generation!=epoch)return;s.progress->setRange(0,1000);s.progress->setValue(total>0?int(double(done)/double(total)*1000):0);s.status->setText(QString("正在核验 %1 / %2 · %3").arg(done).arg(total).arg(s.catalog.displayPath(path)));},Qt::QueuedConnection);});}));
     }
@@ -108,7 +110,15 @@ struct DuplicateDialog::State {
     void drained(){
         if(!thumbnailsIdle()){drain.start();return;}
         if(cleanupPending){cleanupPending=false;if(closing||stop->load()){pending.clear();setBusy(false);status->setText("清理已取消，未删除文件。");if(closing)dialog->QDialog::reject();else {attempted.clear();thumbnails.start();}return;}
-            const auto tasks=std::move(pending);const auto token=stop;const auto trashCallback=trash;status->setText("正在逐组核验并移入回收站…");cleanupJob.setFuture(QtConcurrent::run([tasks,token,trashCallback]{CleanupReport report;for(const auto &task:tasks){if(token->load()){report.cancelled=true;break;}QString retained;for(const auto &member:task.group.members)if(!task.selected.contains(member.entry.path)&&QFileInfo(member.entry.path).isReadable()&&fileVersion(member.entry.path)==member.entry.version){retained=member.entry.path;break;}DuplicateCleanupResult result;if(retained.isEmpty())result.error="没有已确认可访问的保留文件，该组未清理。";else result=verifyAndTrashDuplicateGroup(task.group,retained,task.selected,token,trashCallback);report.numbers<<task.number;report.groups<<result;if(result.cancelled){report.cancelled=true;break;}}return report;}));
+            const auto tasks=std::move(pending);const auto token=stop;const auto trashCallback=trash;const auto cacheRoot=QDir::cleanPath(QDir(decoders[0]->cacheDirectory()).absoluteFilePath(".."));status->setText("正在逐组核验并移入回收站…");cleanupJob.setFuture(QtConcurrent::run([tasks,token,trashCallback,cacheRoot]{CleanupReport report;for(const auto &task:tasks){if(token->load()){report.cancelled=true;break;}QString retained;for(const auto &member:task.group.members)if(!task.selected.contains(member.entry.path)&&QFileInfo(member.entry.path).isReadable()&&fileVersion(member.entry.path)==member.entry.version){retained=member.entry.path;break;}DuplicateCleanupResult result;if(retained.isEmpty())result.error="没有已确认可访问的保留文件，该组未清理。";else result=verifyAndTrashDuplicateGroup(task.group,retained,task.selected,token,trashCallback);
+                for(auto &item:result.items)if(item.success){
+                    const auto member=std::find_if(task.group.members.cbegin(),task.group.members.cend(),[&item](const auto &candidate){return candidate.entry.path==item.path;});
+                    QString error;
+                    if(member==task.group.members.cend()||!CacheStore::removeThumbnail(cacheRoot,cacheKey(member->entry.path,member->entry.version),&error)){
+                        item.success=false;item.error="文件已移入回收站，但缓存清理失败；索引已保留，请刷新图库后重试。\n"+error;
+                    }
+                }
+                report.numbers<<task.number;report.groups<<result;if(result.cancelled){report.cancelled=true;break;}}return report;}));
         }else if(closing&&!working)dialog->QDialog::reject();
     }
     void finishCleanup(){const auto report=cleanupJob.result();QStringList removed;int failedGroups=0;for(int g=0;g<report.groups.size();++g){const auto &result=report.groups[g];if(!result.error.isEmpty()||std::any_of(result.items.begin(),result.items.end(),[](const auto &item){return !item.success;}))++failedGroups;appendLog(QString("第 %1 组").arg(report.numbers[g]));if(!result.error.isEmpty())appendLog(result.error);for(const auto &item:result.items){appendLog((item.success?QString("已移入回收站："):QString("未移除："))+catalog.displayPath(item.path)+(item.error.isEmpty()?QString():"\n"+item.error));if(item.success)removed<<item.path;}}

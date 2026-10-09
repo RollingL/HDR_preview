@@ -7,6 +7,9 @@
 #include <QSaveFile>
 #include <QSettings>
 #include <QTemporaryFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLockFile>
 
 namespace hdr {
 namespace {
@@ -46,6 +49,30 @@ bool removeJob(const QString &path,QString *error) {
     const auto children=dir.entryInfoList(QDir::AllEntries|QDir::NoDotAndDotDot|QDir::Hidden|QDir::System);
     for(const auto &child:children)if(!removeJob(child.filePath(),error))return false;
     if(!QDir().rmdir(path))return fail(error,QStringLiteral("无法清理临时目录：%1").arg(path));
+    return true;
+}
+bool removeAbandonedJobs(const QString &root,QString *error) {
+    const QRegularExpression job(QStringLiteral("\\Ajob-[A-Za-z0-9]{6}\\z"));
+    const auto jobs=QDir(CacheStore::work(root)).entryInfoList(QDir::Dirs|QDir::NoDotAndDotDot|QDir::NoSymLinks);
+    for(const auto &directory:jobs) {
+        if(!job.match(directory.fileName()).hasMatch())continue;
+        if(isCacheLink(directory))return fail(error,QStringLiteral("临时目录包含链接，未遍历：%1").arg(directory.filePath()));
+        const auto path=directory.filePath();const QFileInfo request(path+"/request.json");
+        if(isCacheLink(request)||!request.isFile()||request.size()>1024*1024)continue;
+        QFile file(request.filePath());if(!file.open(QIODevice::ReadOnly))continue;
+        const auto managed=QJsonDocument::fromJson(file.read(1024*1024+1)).object().value("managedJob").toBool();file.close();
+        // shortcut: legacy jobs have no ownership protocol; leave them for explicit cache clearing.
+        if(!managed)continue;
+        for(const auto &suffix:{QString(".owner.lock"),QString(".worker.lock")}) {
+            const QFileInfo lock(path+suffix);
+            if(isCacheLink(lock)||(lock.exists()&&!lock.isFile()))return fail(error,QStringLiteral("临时任务锁不安全：%1").arg(lock.filePath()));
+        }
+        // Locks stay outside the directory so Windows can remove it while both owners are excluded.
+        QLockFile owner(path+".owner.lock"),worker(path+".worker.lock");
+        owner.setStaleLockTime(0);worker.setStaleLockTime(0);
+        if(!owner.tryLock(0)||!worker.tryLock(0))continue;
+        if(!removeJob(path,error))return false;
+    }
     return true;
 }
 }
@@ -103,6 +130,7 @@ bool CacheStore::trim(const QString &root,qint64 limit,QString *error) {
     if(limit<0)return fail(error,QStringLiteral("缓存容量不能为负数。"));
     if(!validateRoot(root,error))return false;
     if(!hasMarker(root))return fail(error,QStringLiteral("没有有效的 HDRShelf 缓存标识，拒绝清理：%1").arg(root));
+    if(!removeAbandonedJobs(root,error))return false;
     const QRegularExpression png(QStringLiteral("^[0-9a-fA-F]{64}\\.png$"));
     QList<QFileInfo> owned; qint64 total=0;
     const auto files=QDir(thumbnails(root)).entryInfoList({"*.png"},QDir::Files|QDir::NoSymLinks,QDir::Time|QDir::Reversed);

@@ -1,5 +1,6 @@
 #include "duplicate_dialog.h"
 #include "catalog.h"
+#include "cache_store.h"
 #include "decode.h"
 #include "theme.h"
 #include "worker.h"
@@ -75,24 +76,39 @@ private slots:
     }
     void cleanupAcrossGroupsUpdatesCatalog_data(){QTest::addColumn<bool>("partialFailure");QTest::newRow("both_groups_succeed")<<false;QTest::newRow("one_group_fails")<<true;}
     void cleanupAcrossGroupsUpdatesCatalog(){
-        QFETCH(bool,partialFailure);QTemporaryDir temp;Catalog catalog(temp.filePath("db"));QVERIFY(catalog.open());const auto cache=temp.filePath("cache");
+        QFETCH(bool,partialFailure);QTemporaryDir temp;Catalog catalog(temp.filePath("db"));QVERIFY(catalog.open());const auto root=temp.filePath("HDRShelf-cache-v1");QVERIFY(CacheStore::prepare(root));const auto cache=CacheStore::thumbnails(root);
         QVERIFY(add(catalog,temp.filePath("A.HDR"),"first duplicate",cache));QVERIFY(add(catalog,temp.filePath("B.HDR"),"first duplicate",cache));QVERIFY(add(catalog,temp.filePath("C.HDR"),"second duplicate payload",cache));QVERIFY(add(catalog,temp.filePath("D.HDR"),"second duplicate payload",cache));catalog.setFavorites(catalog.entries(),true);
+        QHash<QString,QString> thumbnails;for(const auto &entry:catalog.entries())thumbnails.insert(entry.path,cache+"/"+cacheKey(entry.path,entry.version)+".png");
         const auto failed=std::make_shared<QString>();DuplicateTrash trash=[failed](const QString &path,QString *error){if(path==*failed){if(error)*error="injected recycle failure";return false;}if(QFile::rename(path,path+".recycled"))return true;if(error)*error="temporary fixture rename failed";return false;};
         DuplicateDialog dialog(catalog,cache,nullptr,trash);dialog.show();dialog.findChild<QPushButton*>("duplicatesScanButton")->click();auto *tree=dialog.findChild<QTreeWidget*>("duplicateGroups");QTRY_COMPARE_WITH_TIMEOUT(tree->topLevelItemCount(),2,10000);
         QStringList selected,retained;for(int g=0;g<2;++g){auto *group=tree->topLevelItem(g);selected<<normalizedPath(group->child(0)->toolTip(1));retained<<normalizedPath(group->child(1)->toolTip(1));group->child(0)->setCheckState(0,Qt::Checked);}if(partialFailure)*failed=selected.last();
         bool accepted=false;QTimer::singleShot(0,&dialog,[&]{auto *confirm=dialog.findChild<QDialog*>("duplicateCleanupConfirmation");if(!confirm)return;auto *buttons=confirm->findChild<QDialogButtonBox*>();if(!buttons)return;accepted=true;buttons->button(QDialogButtonBox::Yes)->click();});dialog.findChild<QPushButton*>("duplicatesCleanButton")->click();QVERIFY(accepted);
         QTRY_VERIFY_WITH_TIMEOUT(!dialog.busy(),10000);QCOMPARE(tree->topLevelItemCount(),0);QCOMPARE(catalog.entries().size(),partialFailure?3:2);
         QStringList indexed;for(const auto &entry:catalog.entries()){indexed<<entry.path;QVERIFY(entry.favorite);QVERIFY(entry.status!="missing");}
-        for(const auto &path:retained){QVERIFY(QFile::exists(path));QVERIFY(indexed.contains(path));}
-        for(const auto &path:selected){if(path==*failed){QVERIFY(QFile::exists(path));QVERIFY(!QFile::exists(path+".recycled"));QVERIFY(indexed.contains(path));}else{QVERIFY(!QFile::exists(path));QVERIFY(QFile::exists(path+".recycled"));QVERIFY(!indexed.contains(path));}}
+        for(const auto &path:retained){QVERIFY(QFile::exists(path));QVERIFY(indexed.contains(path));QVERIFY(QFile::exists(thumbnails.value(path)));}
+        for(const auto &path:selected){if(path==*failed){QVERIFY(QFile::exists(path));QVERIFY(!QFile::exists(path+".recycled"));QVERIFY(indexed.contains(path));QVERIFY(QFile::exists(thumbnails.value(path)));}else{QVERIFY(!QFile::exists(path));QVERIFY(QFile::exists(path+".recycled"));QVERIFY(!indexed.contains(path));QVERIFY(!QFile::exists(thumbnails.value(path)));}}
         QFile backup(catalog.directory()+"/favorites.json");QVERIFY(backup.open(QIODevice::ReadOnly));const auto favorites=QJsonDocument::fromJson(backup.readAll()).object();for(const auto &path:selected)QVERIFY(favorites.value(path).toBool());for(const auto &path:retained)QVERIFY(favorites.value(path).toBool());
         QVERIFY(!dialog.findChild<QTextEdit*>("duplicateLog"));
         auto *details=dialog.findChild<QPushButton*>("duplicateDetailsButton");QVERIFY(details&&details->isVisible());QString detailText;QTimer::singleShot(0,&dialog,[&]{auto *popup=dialog.findChild<QDialog*>("duplicateDetailsDialog");if(!popup)return;auto *text=popup->findChild<QTextEdit*>("duplicateDetailsText");if(text)detailText=text->toPlainText();popup->accept();});details->click();QVERIFY(!detailText.isEmpty());if(partialFailure){QVERIFY(detailText.contains("injected recycle failure"));QVERIFY(dialog.findChild<QLabel*>("duplicateStatus")->text().contains("失败 1 组"));}
         dialog.findChild<QPushButton*>("duplicatesScanButton")->click();QTRY_VERIFY_WITH_TIMEOUT(!dialog.busy(),10000);QVERIFY(!details->isVisible());
     }
+    void cleanupCacheFailureKeepsIndex(){
+        QTemporaryDir temp;Catalog catalog(temp.filePath("db"));QVERIFY(catalog.open());
+        const auto root=temp.filePath("HDRShelf-cache-v1");QVERIFY(CacheStore::prepare(root));const auto cache=CacheStore::thumbnails(root);
+        QVERIFY(add(catalog,temp.filePath("A.HDR"),"same bytes",cache));QVERIFY(add(catalog,temp.filePath("B.HDR"),"same bytes",cache));
+        DuplicateDialog dialog(catalog,cache,nullptr,[](const QString &path,QString *){return QFile::rename(path,path+".recycled");});dialog.show();dialog.findChild<QPushButton*>("duplicatesScanButton")->click();
+        auto *tree=dialog.findChild<QTreeWidget*>("duplicateGroups");QTRY_COMPARE_WITH_TIMEOUT(tree->topLevelItemCount(),1,10000);
+        auto *selected=tree->topLevelItem(0)->child(0);const auto path=normalizedPath(selected->toolTip(1));const auto retained=normalizedPath(tree->topLevelItem(0)->child(1)->toolTip(1));
+        const auto png=cache+"/"+cacheKey(path,fileVersion(path))+".png";QVERIFY(QFile::remove(png));QVERIFY(QDir().mkdir(png));
+        selected->setCheckState(0,Qt::Checked);QTimer::singleShot(0,&dialog,[&]{auto *confirm=dialog.findChild<QDialog*>("duplicateCleanupConfirmation");if(confirm)confirm->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Yes)->click();});dialog.findChild<QPushButton*>("duplicatesCleanButton")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog.busy(),10000);QVERIFY(QFile::exists(path+".recycled"));QVERIFY(!QFile::exists(path));QVERIFY(QFile::exists(retained));QVERIFY(QFileInfo(png).isDir());QCOMPARE(catalog.entries().size(),2);
+        QString log;QTimer::singleShot(0,&dialog,[&]{auto *popup=dialog.findChild<QDialog*>("duplicateDetailsDialog");if(popup){log=popup->findChild<QTextEdit*>("duplicateDetailsText")->toPlainText();popup->accept();}});dialog.findChild<QPushButton*>("duplicateDetailsButton")->click();QVERIFY(log.contains("已移入回收站"));QVERIFY(log.contains("缓存清理失败"));
+    }
+    void missingThumbnailsGeneratedInWorkers_data(){QTest::addColumn<bool>("corrupt");QTest::newRow("missing")<<false;QTest::newRow("corrupt")<<true;}
     void missingThumbnailsGeneratedInWorkers(){
+        QFETCH(bool,corrupt);
         QTemporaryDir temp;Catalog catalog(temp.filePath("db"));QVERIFY(catalog.open());const auto path=temp.filePath("Original.HDR");auto output=OIIO::ImageOutput::create(path.toStdString());QVERIFY(output);OIIO::ImageSpec spec(4,2,3,OIIO::TypeDesc::FLOAT);QVERIFY(output->open(path.toStdString(),spec));QVector<float> pixels(24,.5f);QVERIFY(output->write_image(OIIO::TypeDesc::FLOAT,pixels.constData()));QVERIFY(output->close());QFile source(path);QVERIFY(source.open(QIODevice::ReadOnly));const auto bytes=source.readAll();source.close();QVERIFY(add(catalog,path,bytes));QVERIFY(add(catalog,temp.filePath("Copy.HDR"),bytes));
-        const auto cache=temp.filePath("cache");DuplicateDialog dialog(catalog,cache);dialog.show();dialog.findChild<QPushButton*>("duplicatesScanButton")->click();auto ready=[&]{const auto entries=catalog.entries();return entries.size()==2&&entries[0].status=="ready"&&entries[1].status=="ready";};QTRY_VERIFY_WITH_TIMEOUT(ready(),20000);DecodeService reader(cache);for(const auto &entry:catalog.entries()){QCOMPARE(entry.width,4);QVERIFY(QFile::exists(reader.thumbnailPath(entry)));}QVERIFY(QFile::exists(path));
+        const auto cache=temp.filePath("cache");if(corrupt){QVERIFY(QDir().mkpath(cache));for(const auto &entry:catalog.entries()){QFile png(cache+"/"+cacheKey(entry.path,entry.version)+".png");QVERIFY(png.open(QIODevice::WriteOnly));QCOMPARE(png.write("broken PNG"),qint64(10));}}DuplicateDialog dialog(catalog,cache);dialog.show();dialog.findChild<QPushButton*>("duplicatesScanButton")->click();auto ready=[&]{const auto entries=catalog.entries();return entries.size()==2&&entries[0].status=="ready"&&entries[1].status=="ready";};QTRY_VERIFY_WITH_TIMEOUT(ready(),20000);DecodeService reader(cache);for(const auto &entry:catalog.entries()){QCOMPARE(entry.width,4);QVERIFY(!QImage(reader.thumbnailPath(entry)).isNull());}QVERIFY(QFile::exists(path));
     }
     void closeButtonEmitsFinished(){
         QTemporaryDir temp;Catalog catalog(temp.filePath("db"));QVERIFY(catalog.open());QWidget host;DuplicateDialog dialog(catalog,temp.filePath("cache"),&host);dialog.show();QVERIFY(dialog.isWindow());QCOMPARE(dialog.findChild<QPushButton*>("duplicatesBackButton")->text(),QString("关闭"));QSignalSpy finished(&dialog,&QDialog::finished);dialog.findChild<QPushButton*>("duplicatesScanButton")->click();QTest::qWait(100);QTRY_VERIFY(!dialog.busy());dialog.findChild<QPushButton*>("duplicatesBackButton")->click();QTRY_COMPARE(finished.count(),1);

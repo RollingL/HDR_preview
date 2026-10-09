@@ -38,6 +38,19 @@ class CoreTests:public QObject {
     }
 private slots:
     void initTestCase(){qRegisterMetaType<Entries>();qRegisterMetaType<DecodeResult>();QVERIFY(temp.isValid());}
+    void managedWorkerHonorsCleanupLock() {
+        QTemporaryDir job;const auto source=sample("managed-job.exr");QVERIFY(!source.isEmpty());
+        const auto request=job.filePath("request.json"),response=job.filePath("response.json");
+        QFile file(request);QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QJsonDocument(QJsonObject{{"managedJob",true},{"path",source},{"version",fileVersion(source)},{"edge",64}}).toJson());file.close();
+        QLockFile lock(job.path()+".worker.lock");lock.setStaleLockTime(0);QVERIFY(lock.tryLock(0));
+        QProcess worker;worker.start(QCoreApplication::applicationFilePath(),{"--decode",request,response});
+        QVERIFY(worker.waitForFinished(30000));QCOMPARE(worker.exitStatus(),QProcess::NormalExit);QCOMPARE(worker.exitCode(),2);
+        QVERIFY(!QFileInfo::exists(response));QVERIFY(!QFileInfo::exists(response+".float"));QVERIFY(QFileInfo::exists(source));
+        lock.unlock();worker.start(QCoreApplication::applicationFilePath(),{"--decode",request,response});
+        QVERIFY(worker.waitForFinished(30000));QCOMPARE(worker.exitCode(),0);QVERIFY(QFileInfo::exists(response+".float"));
+        QVERIFY(!QFileInfo::exists(job.path()+".worker.lock"));
+    }
     void displayPathFallback() {
         Entry e; e.path="C:/key/fallback.hdr"; QCOMPARE(entryDisplayPath(e),e.path);
         e.displayPath="C:/Key/FallBack.HDR"; QCOMPARE(entryDisplayPath(e),e.displayPath);
@@ -109,6 +122,18 @@ private slots:
         QTest::qWait(100);QCOMPARE(results.size(),0);
         decoder.request(e);QTRY_COMPARE_WITH_TIMEOUT(results.size(),1,15000);QVERIFY(!qvariant_cast<DecodeResult>(results[0][0]).preview);
     }
+    void killedWorkerLeavesNoJobLocks_data(){QTest::addColumn<QString>("action");for(const auto &name:{"cancel","destroy","timeout"})QTest::newRow(name)<<QString(name);}
+    void killedWorkerLeavesNoJobLocks(){
+        QFETCH(QString,action);QTemporaryDir storage;const auto path=sample("locked-worker-fixture.exr");
+        auto decoder=std::make_unique<DecodeService>(storage.filePath("cache"));if(action=="timeout")decoder->setWorkerTimeout(1500);
+        Entry entry;entry.path=path;entry.version=fileVersion(path);decoder->requestFull(entry);
+        QDir work(storage.filePath("work"));
+        QTRY_COMPARE_WITH_TIMEOUT(work.entryList({"*.worker.lock"},QDir::Files).size(),1,5000);
+        if(action=="destroy")decoder.reset();
+        else {if(action=="cancel")decoder->cancelAll();QTRY_VERIFY_WITH_TIMEOUT(decoder->isIdle(),5000);}
+        QCOMPARE(work.entryList(QDir::AllEntries|QDir::NoDotAndDotDot).size(),0);
+        QVERIFY(QFileInfo::exists(path));
+    }
     void cancelRunningWorker(){
         auto path=sample("cancel-running-fixture.exr"),good=sample("after-cancel.exr");
         DecodeService decoder(temp.filePath("running-cancel-cache"));QSignalSpy started(&decoder,&DecodeService::started),results(&decoder,&DecodeService::ready);
@@ -179,6 +204,10 @@ int main(int argc,char **argv){QCoreApplication app(argc,argv);if(argc==4&&app.a
     QFile req(app.arguments()[2]);if(!req.open(QIODevice::ReadOnly)) return 2;
     auto path=QJsonDocument::fromJson(req.readAll()).object()["path"].toString();req.close();
     // Fault injection is only in the test executable, never the production decoder.
+    if(QFileInfo(path).fileName()=="locked-worker-fixture.exr") {
+        QLockFile lock(QFileInfo(app.arguments()[2]).absolutePath()+".worker.lock");lock.setStaleLockTime(0);
+        if(!lock.tryLock(0))return 2;QThread::msleep(10000);return 0;
+    }
     if(QFileInfo(path).fileName()=="crash-fixture.exr") {
 #ifdef Q_OS_WIN
         TerminateProcess(GetCurrentProcess(),0xC0000005);

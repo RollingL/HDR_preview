@@ -41,6 +41,8 @@
 #include <QScrollArea>
 #include "scan.h"
 #include <QTreeWidgetItemIterator>
+#include <QSemaphore>
+#include <QScopeGuard>
 #include <OpenImageIO/imageio.h>
 using namespace hdr;
 static void setTestScheme(Qt::ColorScheme scheme) {
@@ -449,6 +451,41 @@ private slots:
     void existingLibraryDoesNotScanAutomatically() {
         QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());const auto root=tmp.filePath("library");QVERIFY(QDir().mkpath(root));catalog.addRoot(root);QFile source(root+"/new.hdr");QVERIFY(source.open(QIODevice::WriteOnly));source.write("fixture");source.close();DecodeService decoder(tmp.filePath("cache"));GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.show();QTest::qWait(750);QVERIFY(catalog.entries().isEmpty());window.findChild<QPushButton*>("refreshButton")->click();QTRY_COMPARE(catalog.entries().size(),1);
     }
+    void corruptCachedThumbnailIsRegenerated(){
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));
+        const auto path=tmp.filePath("valid.hdr");auto output=OIIO::ImageOutput::create(path.toStdString());QVERIFY(output);OIIO::ImageSpec spec(4,2,3,OIIO::TypeDesc::FLOAT);QVERIFY(output->open(path.toStdString(),spec));QVector<float> pixels(24,.5f);QVERIFY(output->write_image(OIIO::TypeDesc::FLOAT,pixels.constData()));QVERIFY(output->close());
+        Entry entry;entry.path=normalizedPath(path);entry.version=fileVersion(path);entry.format="hdr";entry.size=QFileInfo(path).size();catalog.upsert({entry});DecodeResult decoded;decoded.path=entry.path;decoded.version=entry.version;decoded.metadata={{"width",4},{"height",2}};catalog.decoded(decoded);
+        QFile png(decoder.thumbnailPath(entry));QVERIFY(png.open(QIODevice::WriteOnly));QCOMPARE(png.write("broken PNG"),qint64(10));png.close();
+        GalleryWindow window(catalog,decoder);window.show();QTRY_VERIFY_WITH_TIMEOUT(!QImage(decoder.thumbnailPath(entry)).isNull(),5000);QVERIFY(QFile::exists(path));QCOMPARE(fileVersion(path),entry.version);
+    }
+    void cachedThumbnailChecksWaitForExplicitInvalidation(){
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));
+        const auto entry=add(catalog,decoder,tmp.filePath("cached.hdr"),4096);QSignalSpy started(&decoder,&DecodeService::started);GalleryWindow window(catalog,decoder);window.show();
+        auto *view=window.findChild<QListView*>("galleryView");QTRY_COMPARE(view->model()->rowCount(),1);QVERIFY(!view->model()->index(0,0).data(Qt::DecorationRole).value<QPixmap>().isNull());QTest::qWait(150);QCOMPARE(started.count(),0);
+        QVERIFY(QFile::remove(decoder.thumbnailPath(entry)));
+        // Browsing keeps the existing cache snapshot; an explicit reset checks disk again.
+        auto *search=window.findChild<QLineEdit*>("searchEdit");QVERIFY(search);
+        for(int i=0;i<3;++i){search->setText(i%2?"":"cached");QTest::qWait(250);}
+        QCOMPARE(started.count(),0);window.resetThumbnailScheduling();QTRY_VERIFY_WITH_TIMEOUT(started.count()>0,5000);
+    }
+    void generatedThumbnailRecoversAfterEvictionAndCorruption(){
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));
+        const auto path=tmp.filePath("generated.hdr");auto output=OIIO::ImageOutput::create(path.toStdString());QVERIFY(output);OIIO::ImageSpec spec(4,2,3,OIIO::TypeDesc::FLOAT);QVERIFY(output->open(path.toStdString(),spec));QVector<float> pixels(24,.5f);QVERIFY(output->write_image(OIIO::TypeDesc::FLOAT,pixels.constData()));QVERIFY(output->close());
+        Entry entry;entry.path=normalizedPath(path);entry.version=fileVersion(path);entry.format="hdr";entry.size=QFileInfo(path).size();catalog.upsert({entry});
+        QImage large(1024,1024,QImage::Format_RGB32);large.fill(Qt::darkCyan);for(int i=0;i<17;++i){const auto filler=add(catalog,decoder,tmp.filePath(QString("filler_%1.hdr").arg(i)),1024);QVERIFY(large.save(decoder.thumbnailPath(filler)));}
+        GalleryWindow window(catalog,decoder);window.show();QTRY_VERIFY_WITH_TIMEOUT(!QImage(decoder.thumbnailPath(entry)).isNull(),5000);QTRY_VERIFY(window.readsIdle());
+        auto *view=window.findChild<QListView*>("galleryView");auto *model=static_cast<GalleryModel*>(static_cast<QSortFilterProxyModel*>(view->model())->sourceModel());int target=-1;for(int row=0;row<model->rowCount();++row)if(model->entry(row).path==entry.path)target=row;QVERIFY(target>=0);QVERIFY(!model->index(target).data(Qt::DecorationRole).value<QPixmap>().isNull());
+        QFile png(decoder.thumbnailPath(entry));QVERIFY(png.open(QIODevice::WriteOnly));QCOMPARE(png.write("broken PNG"),qint64(10));png.close();
+        // Load more than the real 64 MiB image cache, without resetting attempted jobs.
+        for(int row=0;row<model->rowCount();++row)if(row!=target)QVERIFY(!model->index(row).data(Qt::DecorationRole).value<QPixmap>().isNull());
+        QVERIFY(model->index(target).data(Qt::DecorationRole).value<QPixmap>().isNull());QTRY_VERIFY_WITH_TIMEOUT(!QImage(decoder.thumbnailPath(entry)).isNull(),5000);QCOMPARE(fileVersion(path),entry.version);
+    }
+    void corruptThumbnailWithInvalidSourceDoesNotRetryForever(){
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));const auto entry=add(catalog,decoder,tmp.filePath("invalid.hdr"),4096);
+        QFile png(decoder.thumbnailPath(entry));QVERIFY(png.open(QIODevice::WriteOnly));QCOMPARE(png.write("broken PNG"),qint64(10));png.close();QSignalSpy started(&decoder,&DecodeService::started);
+        GalleryWindow window(catalog,decoder);window.show();QTRY_COMPARE_WITH_TIMEOUT(catalog.entries().front().status,QString("corrupt"),5000);QCOMPARE(started.count(),1);
+        auto *view=window.findChild<QListView*>("galleryView");for(int i=0;i<3;++i){view->viewport()->update();QTest::qWait(100);}QCOMPARE(started.count(),1);QCOMPARE(fileVersion(entry.path),entry.version);
+    }
     void tenThousandFilterLatency() {
         QTemporaryDir tmp;DecodeService decoder(tmp.filePath("cache"));GalleryModel model(decoder);GalleryFilter proxy;
         Entries entries;for(int i=0;i<10000;++i){Entry e;e.path=QString("/library/group%1/item_%2.exr").arg(i%10).arg(i);e.format="exr";e.width=4096;e.height=2048;e.size=i;e.status="ready";entries<<e;}
@@ -546,6 +583,44 @@ private slots:
         for(const auto &e:catalog.entries()){QCOMPARE(e.status,QString("missing"));QCOMPARE(e.version,QString("fixture"));}
         // A pending refresh must not recreate index rows removed by the user.
         retry->trigger();catalog.removeRoot(root);QTRY_VERIFY(window.readsIdle());QVERIFY(catalog.entries().isEmpty());
+    }
+    void selectedRefreshBlocksNewScan() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());
+        const auto root=tmp.filePath("library"),cache=tmp.filePath("HDRShelf-cache-v1");QVERIFY(QDir().mkpath(root));QVERIFY(CacheStore::prepare(cache));catalog.addRoot(root);
+        DecodeService decoder(CacheStore::thumbnails(cache));add(catalog,decoder,root+"/one.hdr",4);
+        GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.findChild<QListView*>("galleryView")->selectAll();
+        QSignalSpy progress(window.findChild<ScanService*>(),&ScanService::progress);
+        auto *scan=window.findChild<QPushButton*>("refreshButton");
+        window.findChild<QAction*>("refreshSelectedAction")->trigger();QVERIFY(!scan->isEnabled());
+        emit scan->clicked();QTRY_VERIFY(window.readsIdle());QCOMPARE(progress.size(),0);QVERIFY(scan->isEnabled());
+    }
+    void selectedRefreshWaitsForScanDrain() {
+        QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());
+        const auto root=tmp.filePath("library"),cache=tmp.filePath("HDRShelf-cache-v1");
+        QVERIFY(QDir().mkpath(root));QVERIFY(CacheStore::prepare(cache));catalog.addRoot(root);
+        for(int i=0;i<70;++i){QFile f(root+QString("/%1.hdr").arg(i));QVERIFY(f.open(QIODevice::WriteOnly));f.write("old fixture");}
+        Entry e;e.path=normalizedPath(root+"/0.hdr");e.version=fileVersion(e.path);e.format="hdr";catalog.upsert({e});
+        DecodeService decoder(CacheStore::thumbnails(cache));GalleryWindow window(catalog,decoder);window.setReadingPaused(true);
+        auto *view=window.findChild<QListView*>("galleryView");view->selectAll();
+        auto *scanner=window.findChild<ScanService*>();QVERIFY(scanner);
+        auto reached=std::make_shared<QSemaphore>(),gate=std::make_shared<QSemaphore>();
+        connect(scanner,&ScanService::progress,scanner,[reached,gate,blocked=false](int,int) mutable {
+            if(!blocked){blocked=true;reached->release();gate->acquire();}
+        },Qt::DirectConnection);
+        QSignalSpy finished(scanner,&ScanService::finished);
+        window.findChild<QPushButton*>("refreshButton")->click();
+        auto unblock=qScopeGuard([gate]{gate->release();});
+        QVERIFY(reached->tryAcquire(1,5000));
+        {QFile f(e.path);QVERIFY(f.open(QIODevice::WriteOnly|QIODevice::Truncate));f.write("new longer fixture");}
+        const auto currentVersion=[&]{for(const auto &row:catalog.entries())if(row.path==e.path)return row.version;return QString();};
+        window.findChild<QAction*>("refreshSelectedAction")->trigger();
+        QTest::qWait(500);
+        QCOMPARE(currentVersion(),e.version);
+        QVERIFY(!window.readsIdle());
+        gate->release();unblock.dismiss();
+        QTRY_COMPARE(finished.size(),1);QVERIFY(finished.front().front().toBool());
+        QTRY_COMPARE(currentVersion(),fileVersion(e.path));QTRY_VERIFY(window.readsIdle());
+        QVERIFY(QFile::exists(e.path));QVERIFY(window.readingPaused());
     }
     void selectedRefreshRunsWhilePaused() {
         QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());const auto cacheRoot=tmp.filePath("HDRShelf-cache-v1");QVERIFY(CacheStore::prepare(cacheRoot));DecodeService decoder(CacheStore::thumbnails(cacheRoot));

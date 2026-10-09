@@ -26,6 +26,53 @@ class CatalogTests final : public QObject {
     }
 private slots:
     void initTestCase() { qRegisterMetaType<Entries>(); }
+    void invalidRecentHistoryIsPreserved_data() {
+        QTest::addColumn<QByteArray>("contents");
+        QTest::newRow("malformed") << QByteArray("[\"/art/prior.hdr\", broken");
+        QTest::newRow("wrong-type") << QByteArray("{\"prior\":true}");
+    }
+    void invalidRecentHistoryIsPreserved() {
+        QFETCH(QByteArray,contents);QTemporaryDir tmp;
+        QFile history(tmp.filePath("recent-previews.json"));QVERIFY(history.open(QIODevice::WriteOnly));QCOMPARE(history.write(contents),contents.size());history.close();
+        Catalog catalog(tmp.path());QVERIFY(!catalog.open());QVERIFY(!catalog.error().isEmpty());
+        QVERIFY(history.open(QIODevice::ReadOnly));QCOMPARE(history.readAll(),contents);
+    }
+    void unreadableRecentHistoryIsPreserved() {
+#ifdef Q_OS_UNIX
+        if(geteuid()==0)QSKIP("Root bypasses Unix permissions");
+        QTemporaryDir tmp;QFile history(tmp.filePath("recent-previews.json"));
+        const QByteArray contents="[\"/art/prior.hdr\"]";
+        QVERIFY(history.open(QIODevice::WriteOnly));QCOMPARE(history.write(contents),contents.size());history.close();
+        QVERIFY(history.setPermissions(QFileDevice::WriteOwner));
+        Catalog catalog(tmp.path());const bool opened=catalog.open();
+        QVERIFY(history.setPermissions(QFileDevice::ReadOwner|QFileDevice::WriteOwner));
+        QVERIFY(!opened);QVERIFY(!catalog.error().isEmpty());QVERIFY(history.open(QIODevice::ReadOnly));QCOMPARE(history.readAll(),contents);
+#else
+        QSKIP("Windows ACL fixture requires a restricted account");
+#endif
+    }
+    void directoryChangesRollBackWhenPruningFails_data() {
+        QTest::addColumn<bool>("exclude");
+        QTest::newRow("remove-root")<<false;QTest::newRow("exclude-directory")<<true;
+    }
+    void directoryChangesRollBackWhenPruningFails() {
+        QFETCH(bool,exclude);QTemporaryDir tmp;const auto root=tmp.filePath("library");QVERIFY(QDir().mkpath(root));
+        Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());catalog.addRoot(root);
+        const auto entry=file(root+"/one.hdr");catalog.upsert({entry});catalog.setFavorites({entry},true);catalog.recordPreview(entry.path);
+        const QString connection=QUuid::createUuid().toString();
+        {auto db=QSqlDatabase::addDatabase("QSQLITE",connection);db.setDatabaseName(tmp.filePath("data/catalog.sqlite"));QVERIFY(db.open());QSqlQuery q(db);QVERIFY(q.exec("CREATE TRIGGER reject_prune BEFORE DELETE ON files BEGIN SELECT RAISE(ABORT,'prune failure'); END"));}
+        QSqlDatabase::removeDatabase(connection);
+        QSignalSpy changes(&catalog,&Catalog::changed),failures(&catalog,&Catalog::failure);
+        if(exclude)catalog.setExclusions({root});else catalog.removeRoot(root);
+        QCOMPARE(failures.size(),1);QCOMPARE(changes.size(),0);QCOMPARE(catalog.roots(),QStringList({normalizedPath(root)}));QVERIFY(catalog.exclusions().isEmpty());QCOMPARE(catalog.entries().size(),1);
+        {auto db=QSqlDatabase::addDatabase("QSQLITE",connection);db.setDatabaseName(tmp.filePath("data/catalog.sqlite"));QVERIFY(db.open());QSqlQuery q(db);QVERIFY(q.exec("DROP TRIGGER reject_prune"));}
+        QSqlDatabase::removeDatabase(connection);
+        if(exclude)catalog.setExclusions({root});else catalog.removeRoot(root);
+        QCOMPARE(changes.size(),1);QVERIFY(catalog.entries().isEmpty());
+        QCOMPARE(catalog.roots().isEmpty(),!exclude);QCOMPARE(catalog.exclusions().isEmpty(),!exclude);
+        QCOMPARE(catalog.recentPaths(),QStringList({entry.path}));QVERIFY(QFileInfo::exists(entry.path));
+        catalog.upsert({entry});QVERIFY(catalog.entries().first().favorite);
+    }
     void conditionalRefreshPreservesMetadataFavoritesAndBatchesSignals() {
         QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());
         const auto one=file(tmp.filePath("one.hdr")),two=file(tmp.filePath("two.hdr"));catalog.upsert({one,two});catalog.decoded(decoded(one));catalog.decoded(decoded(two));

@@ -3,6 +3,7 @@
 #include "decode.h"
 #include <QAbstractListModel>
 #include <QCache>
+#include <QHash>
 #include <QMainWindow>
 #include <QPixmap>
 #include <QSortFilterProxyModel>
@@ -10,6 +11,7 @@
 
 namespace hdr {
 class GalleryModel : public QAbstractListModel {
+    Q_OBJECT
 public:
     explicit GalleryModel(DecodeService &decoder, QObject *parent=nullptr);
     int rowCount(const QModelIndex &parent={}) const override;
@@ -22,10 +24,14 @@ public:
     const Entry &entry(int row) const { return entries_.at(row); }
     const Entries &entries() const { return entries_; }
     void thumbnailReady(const QString &path);
-    void clearThumbnails() { images_.clear(); if(rowCount())emit dataChanged(index(0,0),index(rowCount()-1,0),{Qt::DecorationRole}); }
+    bool hasThumbnail(const Entry &entry) const;
+    void clearThumbnails() { images_.clear(); thumbnailFiles_.clear(); if(rowCount())emit dataChanged(index(0,0),index(rowCount()-1,0),{Qt::DecorationRole}); }
+signals:
+    void thumbnailMissing(const QString &key, bool previouslyAvailable) const;
 private:
     Entries entries_;
     DecodeService &decoder_;
+    mutable QHash<QString,bool> thumbnailFiles_;
     mutable QCache<QString,QPixmap> images_{64*1024}; // KiB, bounded independently of library size.
 };
 class GalleryFilter : public QSortFilterProxyModel {

@@ -10,6 +10,11 @@ using namespace hdr;
 class FullDecodeTests:public QObject {
     Q_OBJECT
 private slots:
+    void previewServicesDoNotStartCacheMaintenance() {
+        QTemporaryDir dir;DecodeService service(dir.filePath("cache"));
+        QVERIFY(service.isIdle());
+        service.setCacheDirectory(dir.filePath("other/cache"));QVERIFY(service.isIdle());
+    }
     void temporaryStorageFailureAndRecovery() {
         QTemporaryDir dir;
         QFile blocked(dir.filePath("blocked"));QVERIFY(blocked.open(QIODevice::WriteOnly));blocked.close();

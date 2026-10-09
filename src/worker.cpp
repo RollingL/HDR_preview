@@ -10,6 +10,8 @@
 #include <QRgbaFloat>
 #include <QElapsedTimer>
 #include <QTemporaryDir>
+#include <QLockFile>
+#include <QFileInfo>
 #include <QProcess>
 #include <QCoreApplication>
 #include <QThread>
@@ -204,9 +206,17 @@ void applyMemoryLimit(bool full) {
 }
 int runWorker(const QString &request,const QString &response) {
     QJsonObject result;
+    std::unique_ptr<QLockFile> jobLock;
     try {
         QFile f(request); if(!f.open(QIODevice::ReadOnly)) fail("io","无法读取解码请求");
         auto req=QJsonDocument::fromJson(f.readAll()).object();
+        if(req["managedJob"].toBool()) {
+            const auto lockPath=QFileInfo(request).absolutePath()+".worker.lock";
+            const QFileInfo lock(lockPath);
+            if(lock.isSymLink()||lock.isJunction()||(lock.exists()&&!lock.isFile()))return 2;
+            jobLock=std::make_unique<QLockFile>(lockPath);jobLock->setStaleLockTime(0);
+            if(!jobLock->tryLock(0)||!QFileInfo::exists(request))return 2;
+        }
         applyMemoryLimit(req["full"].toBool(false));
         result=decode(req,response);
     } catch(const DecodeError &e) { result={{"code",e.code},{"error",e.message}}; }

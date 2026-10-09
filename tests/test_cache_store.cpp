@@ -5,6 +5,8 @@
 #include <QFile>
 #include <QDir>
 #include <QProcess>
+#include <QLockFile>
+#include <QSysInfo>
 #ifdef Q_OS_UNIX
 #include <unistd.h>
 #endif
@@ -15,6 +17,32 @@ class CacheStoreTests final:public QObject {
         QFile file(path);return file.open(QIODevice::WriteOnly)&&file.write(text)==text.size();
     }
 private slots:
+    void trimmingReclaimsOnlyAbandonedTrackedJobs() {
+        QTemporaryDir tmp;const auto root=tmp.filePath("HDRShelf-cache-v1");QVERIFY(CacheStore::prepare(root));
+        const auto work=CacheStore::work(root);
+        const auto orphan=work+"/job-AAAAAA",active=work+"/job-BBBBBB",worker=work+"/job-CCCCCC",legacy=work+"/job-DDDDDD";
+        for(const auto &path:{orphan,active,worker,legacy}){QVERIFY(QDir().mkpath(path));QVERIFY(write(path+"/response.json.float","temporary pixels"));}
+        const auto stale=QByteArray("2147483647\nHDRShelf\n")+QSysInfo::machineHostName().toUtf8()+"\n";
+        for(const auto &path:{orphan,active,worker})QVERIFY(write(path+"/request.json","{\"managedJob\":true}"));
+        QVERIFY(write(orphan+".owner.lock",stale));QVERIFY(write(worker+".owner.lock",stale));
+        QLockFile owner(active+".owner.lock"),reader(worker+".worker.lock");owner.setStaleLockTime(0);reader.setStaleLockTime(0);
+        QVERIFY(owner.tryLock());QVERIFY(reader.tryLock());
+        QString error;QVERIFY2(CacheStore::trim(root,0,&error),qPrintable(error));
+        QVERIFY(!QFileInfo::exists(orphan));
+        QVERIFY(!QFileInfo::exists(orphan+".owner.lock"));QVERIFY(!QFileInfo::exists(orphan+".worker.lock"));
+        for(const auto &path:{active,worker,legacy})QVERIFY(QFileInfo::exists(path+"/response.json.float"));
+        reader.unlock();
+        QVERIFY(CacheStore::trim(root,0,&error));QVERIFY(!QFileInfo::exists(worker));
+    }
+    void abandonedJobCleanupDoesNotFollowRequestLinks() {
+#ifdef Q_OS_UNIX
+        QTemporaryDir tmp;const auto root=tmp.filePath("HDRShelf-cache-v1"),job=root+"/work/job-AAAAAA";
+        QVERIFY(CacheStore::prepare(root));QVERIFY(QDir().mkpath(job));
+        const auto source=tmp.filePath("source.hdr");QVERIFY(write(source,"{\"managedJob\":true}"));
+        QVERIFY(::symlink(QFile::encodeName(source).constData(),QFile::encodeName(job+"/request.json").constData())==0);
+        QVERIFY(CacheStore::trim(root,0));QVERIFY(QFileInfo::exists(job));QVERIFY(QFileInfo::exists(source));
+#endif
+    }
     void legacyCacheMovesWithoutOverwriting() {
         QTemporaryDir tmp;const auto root=tmp.filePath("HDRShelf-cache-v1");
         const auto legacy=tmp.filePath("thumbnails");QString error;

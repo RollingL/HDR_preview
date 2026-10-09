@@ -42,7 +42,7 @@ private:
     bool execute(const QString &sql);
     bool savePathLabels(const QString &path, QHash<QString, QString> &pending);
     QHash<QString, QString> pathLabels_;
-    void prune();
+    bool prune();
     QSqlDatabase db_;
     QString directory_, error_, connection_;
     QJsonObject favorites_;

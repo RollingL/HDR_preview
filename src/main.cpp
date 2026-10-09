@@ -122,6 +122,7 @@ int main(int argc,char **argv) {
     if(!hdr::CacheStore::migrateLegacy(data,cacheRoot,&migrationError))qWarning().noquote()<<migrationError;
     if(!smoke){QSettings settings;auto roots=settings.value("cache/knownRoots").toStringList();roots<<cacheRoot;roots.removeDuplicates();settings.setValue("cache/knownRoots",roots);}
     hdr::DecodeService decoder(hdr::CacheStore::thumbnails(cacheRoot));
+    decoder.trimCache();
     if(resetSmoke){
         const auto source=data+"/library/source.hdr";QDir().mkpath(QFileInfo(source).absolutePath());QFile file(source);if(!file.open(QIODevice::WriteOnly))return 1;file.write("reset fixture source stays");file.close();
         hdr::Entry entry;entry.path=hdr::normalizedPath(source);entry.version=hdr::fileVersion(source);entry.format="hdr";
@@ -159,6 +160,7 @@ int main(int argc,char **argv) {
             QObject::connect(page, &QDialog::finished, &gallery, [&, page] {
                 duplicatePage.clear();
                 page->deleteLater();
+                gallery.resetThumbnailScheduling();
                 gallery.setFileOperationsBusy(false);
                 if (closeAfterDuplicates) QTimer::singleShot(0, &gallery, &QWidget::close);
             });
