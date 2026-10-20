@@ -6,6 +6,9 @@
 #include <QDesktopServices>
 #include <QSet>
 #include <filesystem>
+#ifdef Q_OS_WIN
+#include <ShlObj.h>
+#endif
 namespace hdr {
 namespace {
 std::filesystem::path nativePath(const QString &path) {
@@ -54,8 +57,17 @@ FileOperationResults trashFiles(const Entries &entries,const Cancel &cancel,cons
 QList<QUrl> fileUrls(const Entries &entries) {QList<QUrl> out;QSet<QString> seen;for(const auto &e:entries)if(!seen.contains(e.path)){seen.insert(e.path);out<<QUrl::fromLocalFile(entryDisplayPath(e));}return out;}
 QString filePathsText(const Entries &entries) {QStringList out;for(const auto &url:fileUrls(entries))out<<QDir::toNativeSeparators(url.toLocalFile());return out.join('\n');}
 bool revealFile(const QString &path) {
+    if(path.isEmpty())return false;
 #ifdef Q_OS_WIN
-    return QProcess::startDetached("explorer.exe",{QString("/select,%1").arg(QDir::toNativeSeparators(path))});
+    const HRESULT initialized=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+    if(FAILED(initialized)&&initialized!=RPC_E_CHANGED_MODE)return false;
+    const auto native=QDir::toNativeSeparators(QFileInfo(path).absoluteFilePath());
+    PIDLIST_ABSOLUTE item=nullptr;
+    HRESULT result=SHParseDisplayName(reinterpret_cast<LPCWSTR>(native.utf16()),nullptr,&item,0,nullptr);
+    if(SUCCEEDED(result))result=SHOpenFolderAndSelectItems(item,0,nullptr,0);
+    CoTaskMemFree(item);
+    if(SUCCEEDED(initialized))CoUninitialize();
+    return SUCCEEDED(result);
 #elif defined(Q_OS_MACOS)
     return QProcess::startDetached("/usr/bin/open",{"-R",path});
 #else

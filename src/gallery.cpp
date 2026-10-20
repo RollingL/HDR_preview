@@ -519,7 +519,12 @@ GalleryWindow::GalleryWindow(Catalog &catalog,DecodeService &decoder,QWidget *pa
     connect(favorite,&QAction::triggered,this,[&s]{s.catalog.setFavorites(s.selected(),true);});connect(unfavorite,&QAction::triggered,this,[&s]{s.catalog.setFavorites(s.selected(),false);});
     connect(retry,&QAction::triggered,this,[&s]{s.requestRefresh();});
     connect(copyPaths,&QAction::triggered,this,[&s]{QApplication::clipboard()->setText(filePathsText(s.selected()));});
-    connect(reveal,&QAction::triggered,this,[this,&s]{const auto entries=s.selected();if(entries.isEmpty())return;if(!QFileInfo::exists(entries.front().path)||!revealFile(entryDisplayPath(entries.front())))QMessageBox::warning(this,"无法打开文件夹","文件已丢失、位置不可用，或系统未能打开所在文件夹。");});
+    connect(reveal,&QAction::triggered,this,[this,&s]{
+        const auto entries=s.selected();if(entries.isEmpty())return;const auto entry=entries.front();
+        auto *watcher=new QFutureWatcher<bool>(this);
+        connect(watcher,&QFutureWatcher<bool>::finished,this,[this,watcher]{const bool opened=watcher->result();watcher->deleteLater();if(!opened)QMessageBox::warning(this,"无法打开文件夹","文件已丢失、位置不可用，或系统未能打开所在文件夹。");});
+        watcher->setFuture(QtConcurrent::run([entry]{return QFileInfo::exists(entry.path)&&revealFile(entryDisplayPath(entry));}));
+    });
     connect(trash,&QAction::triggered,this,[this,&s]{
         const auto entries=s.selected();if(entries.isEmpty()||s.fileBusy)return;
         setFileOperationsBusy(true);

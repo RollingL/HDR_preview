@@ -2,11 +2,11 @@
 
 Windows 11 x64 中文离线 HDR/EXR 素材预览与管理工具。C++20、Qt 6 Widgets、OpenImageIO、SQLite；Mac 用于开发与回归。
 
-**0.5.10 已于 2026-10-08 实机验收通过，开发暂停。后续工作以此 GitHub 仓库为来源，在新 Mac 重新建立环境。**
+**0.5.11 修复 Windows 打开所在文件夹的路径问题，并纳入此前审计与性能修复。本版尚待用户实机验收；0.5.10 原验收包保留。**
 
 ## 使用与下载
 
-[下载已验收的 0.5.10](https://github.com/RollingL/HDR_preview/releases/tag/v0.5.10)。私有仓库需要授权账号；完整解压 Windows ZIP 后运行 HDRShelf.exe。Release 同时保存校验文件和验证日志，不依赖 Actions 产物保留期。
+[下载 0.5.11](https://github.com/RollingL/HDR_preview/releases/tag/v0.5.11)。私有仓库需要授权账号；完整解压 Windows ZIP 后运行 HDRShelf.exe。Release 同时保存校验文件和验证日志，不依赖 Actions 产物保留期。
 
 - [使用说明](docs/USER_GUIDE.md)：图库、预览、文件操作、设置。
 - [当前状态与验证证据](docs/PROJECT_STATUS.md)：构建提交、验收、校验值与限制。
