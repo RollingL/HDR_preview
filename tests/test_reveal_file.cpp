@@ -66,7 +66,7 @@ private slots:
         DecodeService decoder(temp.filePath("cache"));GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.show();
         auto *view=window.findChild<QListView*>("galleryView");auto *action=window.findChild<QAction*>("revealFileAction");QVERIFY(view&&action);QTRY_COMPARE(view->model()->rowCount(),1);
         view->selectionModel()->select(view->model()->index(0,0),QItemSelectionModel::ClearAndSelect|QItemSelectionModel::Rows);QVERIFY(action->isEnabled());action->trigger();
-        auto *watcher=window.findChild<QFutureWatcher<bool>*>();QVERIFY(watcher);QSignalSpy finished(watcher,&QFutureWatcher<bool>::finished);QTRY_COMPARE_WITH_TIMEOUT(finished.count(),1,10000);
+        auto *watcher=window.findChild<QFutureWatcherBase*>();QVERIFY(watcher);QSignalSpy finished(watcher,&QFutureWatcherBase::finished);QTRY_COMPARE_WITH_TIMEOUT(finished.count(),1,10000);
         const auto result=snapshot();QCOMPARE(result.calls,1);QVERIFY(result.thread!=QThread::currentThreadId());QVERIFY(result.validArguments);QVERIFY(result.comInitialized);QCOMPARE(result.path,path);QCOMPARE(fileVersion(path),entry.version);
     }
 };
