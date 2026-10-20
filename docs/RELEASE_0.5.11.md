@@ -13,7 +13,18 @@ Windows 现用 `SHParseDisplayName` 解析绝对文件路径，再调用 `SHOpen
 ## 验证
 
 - Mac Release 构建与 CTest：22/22 组通过（64.09 秒）；文件操作 16/16。Mac 下跳过 7 个 Windows junction 场景与 4 个 offscreen GPU 场景。
-- Windows CI：待执行编译、原生路径回归及便携包隔离启动/解码。
+- [Windows CI 39363374667](https://github.com/RollingL/HDR_preview/actions/runs/39363374667)：CTest 24/24 组通过（95.30 秒）；新增 reveal_file 8/8、无跳过，图库 48/48。Windows Server 2022、MSVC 2022、Qt 6.11.2。
+- Windows 既有跳过：3 个权限用例、4 个 Unix 链接/权限用例、4 个 offscreen GPU 用例；新增路径用例全部执行。原生 worker 内存预算组通过。
+- 便携包隔离 PATH 的启动和解码检查通过；下载后 ZIP CRC、97 条文件、README 版本及 BUILD_INFO 源码提交核对通过。
+- 首轮 [CI 39360357932](https://github.com/RollingL/HDR_preview/actions/runs/39360357932) 因新增测试使用 `findChild<QFutureWatcher<bool>*>` 编译失败；已改为带 Q_OBJECT 的 `QFutureWatcherBase`，第二轮通过。首轮依赖缓存为空，重建 OpenImageIO 等依赖导致较长等待。
+
+## 发布产物
+
+- [v0.5.11 Release](https://github.com/RollingL/HDR_preview/releases/tag/v0.5.11)。
+- 程序源码与标签：`52cfab10769c136c8979104201af65b7c28f6048`；之后的发布记录更新仅修改文档。
+- 文件：`HDRShelf-0.5.11-windows-x64.zip`，32,506,098 字节。
+- SHA-256：`d8e70c8df7d00bf8bbc9992f84450f562d7d5b008c535edb6914a203a1fe10e2`。
+- 同时提供 `SHA256SUMS.txt` 与 `HDRShelf-0.5.11-validation.zip`，保留 Mac/Windows 日志和验证记录。
 
 ## 验收边界
 
