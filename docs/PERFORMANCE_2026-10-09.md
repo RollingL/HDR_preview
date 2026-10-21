@@ -1,6 +1,6 @@
 # 性能测量与最小优化 — 2026-10-09
 
-用户要求先测量、确认瓶颈，再作最小优化。使用场景偏外置硬盘，但该盘本轮未连接；**以下是本机 SSD 合成素材测量，不是外置盘或 Windows 性能结论**。原 0.5.10 Release、main、并发和内存预算保持不变。
+本文件记录 2026-10-09 的测量与验证。当时在修复分支先测量、确认瓶颈，再作最小优化，原 0.5.10 Release 和 main 未改动；该优化现已随 [0.5.11](RELEASE_0.5.11.md) 合入 main 并发布，并发和内存预算不变。使用场景偏外置硬盘，但该盘当时未连接；**以下是本机 SSD 合成素材测量，不是外置盘或 Windows 性能结论**。
 
 ## 条件与方法
 
@@ -50,6 +50,7 @@
 按项目脚本配置 Release 后，显式构建基准。下列目录只用于新建合成素材，不指向真实素材目录；已有真实图片的只读测量可用 pipeline 的 `--image` 参数，工具生成数据仍位于独立 fixture 目录。
 
 ```sh
+mkdir -p build-performance
 PATH="$PWD/.tools/env/bin:$PATH" cmake --build build --target hdr_pipeline_benchmark hdr_gallery_benchmark hdr_preview_benchmark --parallel 4
 QT_PLUGIN_PATH="$PWD/.tools/env/plugins" QT_QPA_PLATFORM=offscreen build/hdr_pipeline_benchmark "$PWD/build-performance" > build-performance/pipeline.json
 QT_PLUGIN_PATH="$PWD/.tools/env/plugins" QT_QPA_PLATFORM=offscreen build/hdr_gallery_benchmark > build-performance/gallery.json
@@ -65,4 +66,4 @@ QT_PLUGIN_PATH="$PWD/.tools/env/plugins" QT_QPA_PLATFORM=cocoa build/hdr_preview
 - 回归覆盖本地/UTC epoch 一致及版本身份保留、动态筛选与最近顺序、128 行尾批、非零图像窗口、透明/非有限值/负值、超宽分块及 RGB 与原通用路径逐像素一致；原有取消、超时、过期结果、缓存和源文件保护回归通过。
 - [Windows CI 37913858851](https://github.com/RollingL/HDR_preview/actions/runs/37913858851)：构建和 CTest **23/23（95.39 秒）**，图库 48、完整解码 13 项通过；内部仍有 11 项平台/权限/GPU 跳过。此项为功能与打包检查，不是 Windows 性能比较。
 - 验证包隔离 PATH 启动/解码通过，下载 ZIP CRC 全通过，32,502,686 字节、97 条文件；`BUILD_INFO.txt` 为 0.5.10、Qt 6.11.2、源码 `3747557f537261f5422986882320c5f188b4a8f1`。SHA-256：`6011a3056ec5b5939de6c3bbf576a2499e1c9dc9b9509aafa8887f9eeeae71b4`。
-- 没有新增用户实机验收，原 v0.5.10 验收包不替换。日志和二进制仅在 CI 产物及本机忽略的 `build-performance/`，Git 仅保存源码、回归、文档和合成测量文本。
+- 当时没有新增用户实机验收，原 v0.5.10 验收包未替换。旧本机日志、二进制和合成素材所在的 `build-performance/` 已于 2026-10-21 清理；Git 保留基准源码、回归、原始测量文本、fixture 哈希和计时补丁，可按上文重新生成实验目录。清理与文档更新没有重跑测量，不保证旧 CI 临时产物仍可下载。

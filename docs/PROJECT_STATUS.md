@@ -1,80 +1,40 @@
 # 当前项目状态
 
-更新日期：2026-10-20
+更新日期：2026-10-21
 
-## 0.5.11 修复发布
+## 当前发布：0.5.11
 
-- **实现：**Windows 右键“打开所在文件夹”改为原生 Shell API，后台解析路径，避免 Explorer 命令行引号歧义；包含下述审计、最近页及性能修复。
-- **自动化：**Mac 22/22（64.09 秒），[Windows CI](https://github.com/RollingL/HDR_preview/actions/runs/39363374667) 24/24（95.30 秒），新增路径回归 8/8 无跳过。便携包隔离启动/解码、ZIP CRC、版本/提交核对通过；跳过项及首轮测试编译修正见 [发布记录](RELEASE_0.5.11.md)。
-- **发布：**[v0.5.11](https://github.com/RollingL/HDR_preview/releases/tag/v0.5.11)，程序源码 `52cfab1`，修复已合入 main；Windows 免安装 ZIP、SHA-256 与验证日志随 Release 保存。
-- **实机验收：**尚未确认；0.5.10 原验收包保留。以下 2026-10-09 记录为当时的验证状态。
+- **实现：**已合入 GitHub main。Windows 右键“打开所在文件夹”使用原生 Shell API、后台解析路径；包含审计修复、收藏切换最近页修复和实测性能优化。
+- **自动化：**发布源码 `52cfab1` 的 Mac CTest 22/22（64.09 秒）、[Windows CI 39363374667](https://github.com/RollingL/HDR_preview/actions/runs/39363374667) 24/24（95.30 秒），新增路径回归 8/8 无跳过。隔离 PATH 启动/解码、ZIP CRC、版本与提交核对通过。其他跳过项和首轮编译失败的修正见 [发布记录](RELEASE_0.5.11.md)。
+- **发布：**[v0.5.11](https://github.com/RollingL/HDR_preview/releases/tag/v0.5.11) 保存 Windows 便携 ZIP、SHA-256 与验证归档；源码标签 `52cfab10769c136c8979104201af65b7c28f6048`。后续文档提交 `196dd98` 的 [main CI 39364149649](https://github.com/RollingL/HDR_preview/actions/runs/39364149649) 构建、测试和打包也已通过，没有替换已发布包。
+- **实机验收：**尚无用户对 0.5.11 的确认；CI 路径测试拦截最终打开文件夹接口，不能代替 Windows 11 的真实 Explorer 窗口验收。用户 E 盘、网络盘、DPI、拖放、回收站及 Windows/外置盘性能均无本版新增实机结论。
+- **后续：**等待用户实机反馈或新需求，不自动执行历史 TODO 或 Phase 6。接手与新需求流程见 [HANDOFF](HANDOFF.md)。
 
-## 性能优化（2026-10-09 历史验证）
+## 最后用户实机验收：0.5.10
 
-- **范围与测量：**用户授权先测量再最小优化。外置盘未连接，数据仅代表本机 SSD 合成素材；条件、原始数据和复现步骤见 [PERFORMANCE_2026-10-09](PERFORMANCE_2026-10-09.md)。
-- **实现：**`3747557` 使用 UTC 读取 epoch 时间、跳过未变化筛选排序、缩略图扫描线批次 32→128（原 16 MiB 预算不变）、普通 RGB 完整图顺序转换。保留独立进程、取消/版本核验、原图精度、面积平均、源文件及缓存边界。
-- **前后中位数：**一万文件扫描 2,288.74→343.85 ms；8K EXR 单张缩略图 240.28→226.78 ms，完整解码 218.25→159.05 ms；原生首帧 618.92→505.95 ms（各 10 样本，波动范围有重叠）。HDR 缩略图基本不变，不夸大收益。
-- **自动化：**Mac CTest 22/22（61.04 秒）；追加超宽边界后完整解码组 13/13；Cocoa 预览 15/15、环视 7/7。[Windows CI 37913858851](https://github.com/RollingL/HDR_preview/actions/runs/37913858851) 23/23（95.39 秒），便携包隔离启动/解码、ZIP CRC 和源码版本核对通过。跳过项、包哈希及原始测量见性能记录。
-- **实机验收：**无新增用户确认、无外置盘或 Windows 性能测量；修复分支 `fix/audit-regressions`，main、版本号及原验收 Release 不变。
+用户于 **2026-10-08** 确认 0.5.10 实机验收通过，程序源码为 `b079df1c6b629fcfcfed2084c39a6508dd4efcdb`。原 [v0.5.10 Release](https://github.com/RollingL/HDR_preview/releases/tag/v0.5.10) 的程序包、校验及验证归档保留，具体清单见 [HANDOFF](HANDOFF.md)。该确认不延伸到 0.5.11。
 
-## 收藏切换最近预览修复（2026-10-09 历史验证）
+当时 Mac CTest 22/22（60.60 秒）、[Windows CI 37746394788](https://github.com/RollingL/HDR_preview/actions/runs/37746394788) 22/22（87.86 秒）；Windows 三项临时 ACL 场景实际执行通过，既有平台/GPU 跳过保留于验证归档。没有补造未提供的 DPI、驱动或性能数值。
 
-- **复现与根因：**先进入“收藏”会启用“仅收藏”，切换最近页未清除它；最近记录没有收藏时显示为空。新增 `favoritesToRecentClearsFavoriteFilter` 在修复前复现 0 行（应为 1 行）。
-- **实现：**`61ca26c` 进入最近页时取消“仅收藏”；进入后仍可手动开启。仅调整导航状态，不修改素材、收藏或历史数据，仍在 `fix/audit-regressions`。
-- **自动化：**Mac Release 构建和 CTest 22/22（57.57 秒）；原生 Cocoa 最近页导航与清空历史专项 5/5，无跳过。[Windows CI 37910542425](https://github.com/RollingL/HDR_preview/actions/runs/37910542425) 23/23（93.21 秒），图库 46 项包含新增复现回归全部通过。Mac/Windows 内部平台、权限及 GPU 跳过范围与前轮相同；本次 Cocoa 专项无跳过。便携包隔离启动/解码、ZIP CRC、版本 0.5.10 与源码 `61ca26c` 核对通过。
-- **验证包：**32,500,914 字节、97 条文件；SHA-256 `a9c8ba471bd99b32d4baff19d5d7e0561f1b487104a34c64ab92133f0ea2d89c`。仅为修复分支 CI 产物，未替换 Release。
-- **实机验收：**尚无新增用户确认；0.5.10 原验收包与 main 保留。
+## 证据与维护入口
 
-## 本轮审计修复（2026-10-09 历史验证）
-
-用户于 2026-10-09 授权按 ponytail full 修复审计问题。工作位于 `fix/audit-regressions`，原 main 和 v0.5.10 验收包保留，未推进历史计划。详细复现与边界见 [AUDIT_FIXES_2026-10-09](AUDIT_FIXES_2026-10-09.md)。
-
-- **实现：**源码 `990918d` 修复扫描/选中刷新竞争、最近历史保护、目录配置与索引事务、孤儿任务回收、重复缓存检查和维护、查重删除缓存及坏 PNG 重建。无新依赖、schema 或版本变化。
-- **Windows 内存限制：**未改生产实现的基线 CI 已验证实际 Job Object 预算及超限分配被拒绝；按用户要求不修复 Mac 特有的限制失败。
-- **自动化：**Mac Release 构建、CTest 22/22（60.51 秒）；Cocoa 扫描/缓存专项 5/5、完整预览 15/15、截图 18 帧通过。[Windows CI 37908950391](https://github.com/RollingL/HDR_preview/actions/runs/37908950391) CTest 23/23（86.26 秒），便携包隔离启动/解码、ZIP CRC 和源码版本核对通过。平台/GPU/权限跳过及包哈希见审计修复记录。
-- **实机验收：**本轮修复尚无新增用户验收；不沿用 0.5.10 的确认作为修复分支的验收。
-- **下一步：**本轮实现及自动化已完成，等待用户新指令，不自动合入 main 或发布。
-
-## 已验收基线：0.5.10，开发暂停
-
-用户确认：“本轮修改实机验收通过。”当前需求已完成，后续在新 Mac 上从 GitHub 接手，不依赖旧电脑。
-
-- **实现：**0.5.10，程序提交 `b079df1c6b629fcfcfed2084c39a6508dd4efcdb`。
-- **自动化：**Mac CTest 22/22（60.60 秒）；原生 Cocoa 扫描专项 7/7、文件操作 16/16。Windows CTest 22/22（87.86 秒），图库 39 通过、文件操作 15 通过/1 Unix 链接跳过。
-- **Windows 权限：**文件无读取权限、父目录无读取权限、主动刷新无权限目录三项临时 ACL 用例均执行通过。
-- **实机验收：**用户确认 0.5.10 通过；不补造未提供的 DPI、驱动、性能测量值。
-- **下一步：**新 agent 按 HANDOFF / NEW_MAC_SETUP 建立环境，等待新需求。其余开发继续暂停。
-
-## 已验收程序与长期证据
-
-| 项目 | 内容 |
+| 记录 | 范围与时间边界 |
 |---|---|
-| Release / 源码标签 | [v0.5.10](https://github.com/RollingL/HDR_preview/releases/tag/v0.5.10)，私有仓库 |
-| 原 Windows CI | [37746394788](https://github.com/RollingL/HDR_preview/actions/runs/37746394788) |
-| 原始便携包 | `HDRShelf-0.5.10-windows-x64.zip`，32,496,313 字节、97 条文件 |
-| SHA-256 | `220f0f4db306cd6b1b3558c20f066e3309963f5f17b32a325a8500dedd1e1373` |
-| 验证归档 | Release 的 `HDRShelf-0.5.10-validation.zip`、`HDRShelf-0.5.10-mac-rebuild-validation.zip`、`SHA256SUMS.txt` |
-| 包检查 | 隔离 PATH 启动/解码、ZIP CRC、版本和源码提交核对通过 |
+| [RELEASE_0.5.11](RELEASE_0.5.11.md) | 2026-10-20 发布源码、Mac/Windows 自动化、包大小/哈希、实机待验收边界 |
+| [AUDIT_FIXES_2026-10-09](AUDIT_FIXES_2026-10-09.md) | 审计修复、Windows 内存核验及最近页导航修复；当时是未发布修复分支，现已纳入 0.5.11 |
+| [PERFORMANCE_2026-10-09](PERFORMANCE_2026-10-09.md) | 本机 SSD 合成素材的前后测量、原始文本与复现步骤；无外置盘或 Windows 性能测量 |
+| [NEW_MAC_VALIDATION_2026-10-09](NEW_MAC_VALIDATION_2026-10-09.md) | 新 Mac mini M6 环境、CTest 22/22（55.07 秒）、原生 Cocoa 专项、首轮沙箱失败与跳过 |
+| [NEW_MAC_SETUP](NEW_MAC_SETUP.md) | 其他新机器的工具/锁定依赖恢复和独立验证入口 |
+| [REGRESSION_CHECKLIST](REGRESSION_CHECKLIST.md) / [RECOVERY](RECOVERY.md) | 后续回归选择、文件安全和用户数据恢复 |
 
-Windows 原有平台/GPU 限制共 10 项跳过，详情保存在验证归档。截图为合成素材的自动化应用截图，不冒充用户实机证据。Release 保存原始已验收 ZIP，包内文档保留构建时状态；最新接手/验收结论看 main。本次整理没有重新编译或替换 Windows 验收程序。
+更早交接与整理细节保存在 [整理前状态记录 196dd98](https://github.com/RollingL/HDR_preview/blob/196dd98/docs/PROJECT_STATUS.md)；旧阶段文档与参考图可从 [cc33325](https://github.com/RollingL/HDR_preview/tree/cc33325/docs) 恢复。历史命令与“下一步”不构成新任务。
 
-## 当前必须保留的行为
+当前删除与扫描规则以 [PROJECT_CONTEXT](../PROJECT_CONTEXT.md) 和 [HANDOFF](HANDOFF.md) 为准：主动清理仅影响授权范围内的软件记录/缩略图，源素材、根目录配置和独立历史按约定保留；被动发现离线不清理。
 
-显式“删除文件”可清离线/无权限素材的索引及缩略图；主动全库或选定目录刷新可清不可访问目录的记录。源文件、根目录配置、独立收藏/最近历史保留。取消、排除目录及扫描范围外不清理；缓存清理失败保留记录供重试。被动发现离线不会自动清理。
+## 工作区与文档整理（2026-10-21）
 
-## 新 Mac 实际验证（2026-10-09）
-
-- 从 GitHub main `0078fec` 全新克隆；Mac mini M6 / 16 GiB、原生 arm64、macOS 27.0.1、Apple Clang 21.0.0 / SDK 27.0。
-- 按 NEW_MAC_SETUP 恢复 131 个锁定包，Qt 6.11.2 / OIIO 3.1.17.0；Release 编译、CTest **22/22（55.07 秒）**通过。
-- 原生 Cocoa：二维预览 15/15、环视 7/7、扫描专项 7/7、文件操作 16/16，无跳过；真实界面截图夹具 18 帧成功。
-- CTest 内部 7 项 Windows junction、4 项 offscreen GPU 跳过；4 项 GPU 已原生补验。首轮沙箱 socket 限制导致的 6 组失败及正常权限重跑结果均保留。
-- 独立记录见 [NEW_MAC_VALIDATION_2026-10-09](NEW_MAC_VALIDATION_2026-10-09.md)。本次无源码或依赖变更，无新增用户实机验收，未触发 Windows CI 或替换 Release。接手完成，开发继续暂停，等待新需求。
-
-## 新 Mac 交接整理
-
-- 当前树仅保留源码、测试、资源、构建/环境脚本、依赖锁和有效文档；旧阶段报告与参考图从当前树移除，Git 历史 `cc33325` 可恢复。
-- 修正 Apple Silicon 依赖锁为标准 `@EXPLICIT`，131 个固定包均带校验值；移除旧电脑路径。安装脚本检查 CLT 和锁文件，缺锁不静默重新求解不同依赖。
-- GitHub 已保留 v0.5.10 Release 与对应 CI，删除 37 条被替代的 Actions 记录及其产物、旧 v0.5.8 草稿；保留当前有效的 vcpkg 依赖缓存。main 和 Git 历史保留。
-- 旧 Mac 的 build 目录和 .tools 为可重建生成物；远端存档已核对，本轮清理全部 33 个生成目录（含独立迁移验证目录）。实际用户图库/设置位于工作区之外，不属于本次开发目录清理。
-- **迁移验证：**从 GitHub 全新克隆 `31e3b80`，安装 131 个锁定包，以独立 Qt/OIIO 路径完成编译、CTest 22/22（95.48 秒）。本机新目录验证通过，新 Mac 硬件尚未实际运行，不将此结果当作新机验收。
-- **整理检查：**本地 Markdown 链接与脚本语法通过；src/tests/Windows 构建依赖不变。Release 三份 ZIP 重新下载后 SHA-256 全部一致。程序包不依赖 Actions 保留期，旧文档可从 Git 历史恢复。
+- 移除五个已忽略的旧实验目录：`build-audit-cache`、`build-audit-duplicates`、`build-audit-validation`、`build-new-mac-validation`、`build-performance`。删除前确认无跟踪文件、符号链接或用户数据库；实验源码副本可由 Git、现有基准源码和已保存的计时补丁还原，合成素材标识及哈希已核对。
+- 五目录的 `du -sk` 合计从 **393,884 KiB** 降至 **0**；其内部 `.DS_Store` 随目录清理，其他三个 `.DS_Store` 另清理 **60 KiB**。这是删除前的目录占用统计，不承诺 APFS 实际可用空间增加相同数值。
+- 保留当前 `build/`、`.tools/`、源码、测试、脚本、依赖锁、性能原始文本/补丁、用户数据及凭据；未改程序版本或重新发布包。
+- 删除已过时的独立计划文档，保留的新需求流程合并至 HANDOFF，产品范围合并至 PRODUCT。当前状态集中于本文件，历史测试细节由上表对应记录保存。
+- 本轮仅执行文档链接、入口/打包引用、差异范围及 `git diff --check` 静态检查；没有重新构建或运行程序回归，也没有新增用户实机验收。

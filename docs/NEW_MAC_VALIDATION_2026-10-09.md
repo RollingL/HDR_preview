@@ -1,5 +1,7 @@
 # 新 Mac 环境验证 — 2026-10-09
 
+本文件是 0.5.10 在这台新 Mac 上的历史验证记录，不作为当前 0.5.11 或其他新机器的验证结果。当前发布与实机状态见 [PROJECT_STATUS](PROJECT_STATUS.md)。
+
 ## 来源与范围
 
 - 从 GitHub `RollingL/HDR_preview` 的 `main` 全新克隆，提交 `0078fec922a1779fccfd93fb2646805896843f86`；按交接要求读完六份入口文档后检查，工作树干净。
@@ -50,7 +52,7 @@ CMake 提示缺少可选 WrapVulkanHeaders，未阻断构建；项目使用的�
 
 ## 证据与边界
 
-本地原始记录保存在 Git 忽略的 `build-new-mac-validation/`：
+当时本地原始记录位于 Git 忽略的 `build-new-mac-validation/`。该旧目录已于 2026-10-21 工作区整理时移除；下面为当时的文件清单，本文件保留验证结果，不表示原始日志仍在当前工作区：
 
 - `environment.txt`、`hardware.txt`、`dependencies.txt`、`installed-packages.json`、`lock-verification.txt`、`bootstrap.log`。
 - `build-ctest.log`、`sandbox-Testing/`：首轮沙箱结果。

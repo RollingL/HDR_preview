@@ -2,19 +2,26 @@
 
 ## 当前状态
 
-**当前修复版本 0.5.11，尚待用户实机验收。** 发布、自动化与包校验见 [0.5.11 记录](RELEASE_0.5.11.md)。0.5.10 已验收原包保留。 当前没有自动接续的功能任务。接手、恢复环境与整理文档不代表允许实施历史 TODO 或 Phase 6。
+**当前发布版本 0.5.11，已合入 main，尚待用户实机验收。** 发布、自动化与包校验见 [0.5.11 记录](RELEASE_0.5.11.md)。0.5.10 已验收原包保留。当前没有自动接续的功能任务。接手、恢复环境与整理文档不代表允许实施历史 TODO 或 Phase 6。
 
 唯一交接来源为私有仓库 [RollingL/HDR_preview](https://github.com/RollingL/HDR_preview)。不依赖旧 Mac、旧聊天或本地构建目录。新 Mac 初始化见 [NEW_MAC_SETUP.md](NEW_MAC_SETUP.md)；仓库可克隆到任意合适目录。
 
 ## 接手顺序
 
 1. 阅读根目录 [AGENTS.md](../AGENTS.md)。
-2. 阅读 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md)、[PROJECT_STATUS.md](PROJECT_STATUS.md)、[PROJECT_PLAN.md](PROJECT_PLAN.md)。
+2. 阅读 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md)、[PROJECT_STATUS.md](PROJECT_STATUS.md)。
 3. 阅读本文件和 [NEW_MAC_SETUP.md](NEW_MAC_SETUP.md)，需要了解用户操作时查 [USER_GUIDE.md](USER_GUIDE.md)。
 4. 检查 `git status --short`、当前分支、`git log -5 --oneline`，保留未提交工作；不得自动 reset 或覆盖其他 agent 修改。
 5. 向用户简要说明基线和环境现状，等待新需求。获得新需求后再按范围读源码和 [REGRESSION_CHECKLIST.md](REGRESSION_CHECKLIST.md)。UI 工作另读 [DESIGN.md](../DESIGN.md)、[PRODUCT.md](../PRODUCT.md)。
 
-## 已验收基线
+## 收到新需求后
+
+1. 确定范围、验收标准和文件所有权，保护源素材与既有交互；产品范围见 [PRODUCT](../PRODUCT.md)。
+2. 新机器先按 NEW_MAC_SETUP 建立环境并运行基线回归，单独记录机器与结果；旧机器的通过结果不能代替新机验证。
+3. 按影响范围实施并运行必要行为测试；源码变更执行 Windows CI、检查便携包，再交用户实机验收。
+4. 更新 PROJECT_STATUS、CHANGELOG；架构或交互语义变化同步 PROJECT_CONTEXT。分清实现、自动化通过与用户实机验收，外置盘和目标 Windows 性能需独立测量。
+
+## 最后用户实机验收：0.5.10（2026-10-08）
 
 | 项目 | 依据 |
 |---|---|
@@ -23,13 +30,13 @@
 | 源码标签与原始包 | [v0.5.10 Release](https://github.com/RollingL/HDR_preview/releases/tag/v0.5.10) |
 | Windows 自动化 | [CI 37746394788](https://github.com/RollingL/HDR_preview/actions/runs/37746394788)，22/22 组通过；隔离 PATH 便携启动/解码通过 |
 | Mac 自动化 | 22/22 组通过；原生 Cocoa 扫描场景 7/7、文件操作 16/16 |
-| 实机验收 | 用户本轮确认通过；不补造逐项性能、驱动或 DPI 数值 |
+| 实机验收 | 用户于 2026-10-08 确认通过；不补造逐项性能、驱动或 DPI 数值 |
 | 原始 ZIP | `HDRShelf-0.5.10-windows-x64.zip`，32,496,313 字节 |
 | SHA-256 | `220f0f4db306cd6b1b3558c20f066e3309963f5f17b32a325a8500dedd1e1373` |
 
 Release 附带校验及验证记录。登录有权限的账号即可下载；不需要旧 Mac 的包。Windows 三项新增临时 ACL 场景实际通过，原有平台/GPU 跳过项仍保留；具体边界见 [PROJECT_STATUS.md](PROJECT_STATUS.md)。
 
-`main` 包含后续交接与环境恢复文档。程序构建提交与文档提交不同，不声称原验收包由最新文档提交重新编译，也不覆盖原验收包。
+以上只描述原 0.5.10 验收包。`main` 现包含 0.5.11 源码及后续文档；各版本的程序构建提交与文档提交需分别记录，不以新文档或 CI 代替用户验收，也不覆盖原验收包。
 
 ## 当前删除与扫描语义
 
@@ -76,4 +83,4 @@ Release 附带校验及验证记录。登录有权限的账号即可下载；不
 
 源码与自动化用例、依赖锁、脚本、当前文档由 Git 保存；已验收二进制和验证记录由私有 Release 保存。`.tools/`、`build*`、运行数据库、缓存、日志、凭据与真实素材不迁移入仓库。
 
-新任务结束更新 PROJECT_STATUS、CHANGELOG；架构或交互语义变化同步 PROJECT_CONTEXT，版本与包内说明保持一致。区分“实现”“自动化通过”“实机验收”，不以 Mac 或 offscreen 测试代替 Windows 实机结论。
+版本与包内说明保持一致；不以 Mac 或 offscreen 测试代替 Windows 实机结论。等待用户新需求，不自动执行历史计划。

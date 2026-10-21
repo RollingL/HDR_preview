@@ -1,5 +1,7 @@
 # 审计修复记录 — 2026-10-09
 
+本文件保留 2026-10-09 的修复与验证事实，下面“未合入/未发布”指当时状态。所述修复及最近页修复现已随 0.5.11 合入 main 并发布；当前包与验收边界见 [发布记录](RELEASE_0.5.11.md)。
+
 ## 范围与基线
 
 用户授权按 ponytail full 修复本次审计问题，先核验 Windows 内存限制；若 Windows 不受影响，忽略该项。基线为 main `aa4d71a`，原 0.5.10 Release 与实机验收保持不变。修复在 `fix/audit-regressions` 分支，未合入 main、未发布或替换验收包，未推进历史计划。
@@ -35,7 +37,7 @@
 - CTest 内部仍有 7 项 Windows junction 与 4 项 offscreen GPU 跳过，不将组通过等同于无跳过。
 - Cocoa：扫描互斥及坏缓存专项 5/5，完整预览 15/15，均无跳过；真实界面截图夹具 18 帧、无错误，已检查深色运行截图。
 - 源码及文档差异执行 `git diff --check`。未新增依赖、迁移 SQLite schema 或改变源文件删除边界。
-- 本地证据在 Git 忽略目录 `build-audit-validation/`，包括首轮失败日志、Mac 完整测试、Cocoa 截图和 Windows 日志；不提交真实素材、数据库、构建产物或 `.tools`。
+- 当时本地证据位于 Git 忽略目录 `build-audit-validation/`，包括首轮失败日志、Mac 完整测试、Cocoa 截图和 Windows 日志。该旧目录已于 2026-10-21 工作区整理时移除；本文件保留当时结果，后续 0.5.11 验证归档位于 Release，不声称包含全部旧日志。
 
 ## 最终 Windows 验证
 
@@ -47,6 +49,15 @@
 - `BUILD_INFO.txt`：0.5.10、Qt 6.11.2，源码提交与上述 `990918d` 一致。
 - SHA-256：`27a172deb9c9d30aff55c6ad91aed16455bbdef90151e78dd8a7a9b9c7cbc4a1`。
 - 这是修复分支的验证包，仅作为 CI 产物，未替换已验收的 v0.5.10 Release。后续文档提交不改变已验证源码。
+
+## 同日后续：收藏切换最近预览
+
+先进入“收藏”会启用“仅收藏”，切换最近页未清除它，导致非收藏历史被隐藏。`favoritesToRecentClearsFavoriteFilter` 在修复前复现 0 行（应为 1 行）；`61ca26c` 改为进入最近页时清除筛选，进入后仍可手动开启，不修改素材、收藏或历史数据。
+
+- Mac Release 构建和 CTest **22/22（57.57 秒）**；原生 Cocoa 最近页导航与清空历史专项 **5/5**，无跳过。
+- [Windows CI 37910542425](https://github.com/RollingL/HDR_preview/actions/runs/37910542425)：CTest **23/23（93.21 秒）**，图库 46 项包含新增回归全部通过。内部平台、权限及 GPU 跳过范围与上轮相同。
+- 当时便携验证包隔离启动/解码、ZIP CRC、版本 0.5.10 与源码 `61ca26c` 核对通过；32,500,914 字节、97 条文件，SHA-256 `a9c8ba471bd99b32d4baff19d5d7e0561f1b487104a34c64ab92133f0ea2d89c`。
+- 以上为当时 `fix/audit-regressions` 的未发布验证包，不覆盖 v0.5.10 原包，也没有新增用户实机确认。后续纳入 0.5.11 的发布状态见本文件开头。
 
 ## 边界
 

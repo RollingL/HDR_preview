@@ -1,10 +1,10 @@
 # 新 Mac 环境初始化
 
-本项目以 GitHub 为交接来源，不需要旧 Mac 的 `.tools`、`build*`、用户数据库或本地路径。当前 **0.5.10 已实机验收，开发暂停**；环境恢复不代表开始新功能开发。
+本项目以 GitHub 为交接来源，不需要旧 Mac 的 `.tools`、`build*`、用户数据库或本地路径。当前发布版本 **0.5.11 尚待用户实机验收**，0.5.10 原验收包保留；环境恢复后按 [HANDOFF](HANDOFF.md) 等待用户新需求。
 
 ## 1. 确认平台与工具
 
-现有脚本与依赖锁只支持 **Apple Silicon Mac 的原生 arm64 终端**。Intel Mac / Rosetta x86_64 环境没有已验证的初始化路径，不要直接改掉架构检查后继续构建。旧开发环境为 M1 / macOS 27；新 Mac 的系统、编译器和 GPU 仍需重新验证，没有承诺最低 macOS 版本。
+现有脚本与依赖锁只支持 **Apple Silicon Mac 的原生 arm64 终端**。Intel Mac / Rosetta x86_64 环境没有已验证的初始化路径，不要直接改掉架构检查后继续构建。2026-10-09 已在 Mac mini M6 / macOS 27.0.1 完成[新机验证](NEW_MAC_VALIDATION_2026-10-09.md)；其他新机器的系统、编译器和 GPU 仍需独立验证，没有承诺最低 macOS 版本。
 
 ```sh
 uname -sm
@@ -36,7 +36,7 @@ git status --short
 git log -5 --oneline
 ```
 
-从 `main` 的最新交接文档建立上下文。`v0.5.10` 指向原验收包的程序源码提交，交接文档更新在后续 `main` 提交；无需切回 tag 才能开发。
+从 `main` 的最新源码和交接文档建立上下文。`v0.5.11` 指向当前发布源码，`v0.5.10` 指向最后用户验收包的源码；后续文档提交不会改变原包，无需切回 tag 才能开发。
 
 ## 3. 初始化隔离依赖
 
@@ -56,7 +56,7 @@ git log -5 --oneline
 ./scripts/build-macos.sh
 ```
 
-该脚本设置依赖路径，完成 Release 配置、四路构建、CTest。当前基线有 22 组测试。新机器实际结果应单独记录，包括失败与跳过项；历史 22/22 不等于新机验证完成。
+该脚本设置依赖路径，完成 Release 配置、四路构建、CTest。0.5.11 的 Mac 验证为 22 组测试，见 [发布记录](RELEASE_0.5.11.md)。新机器实际结果应单独记录，包括失败与跳过项；历史 22/22 不等于该机器验证完成。
 
 按需重跑图库/文件操作专项：
 
@@ -78,25 +78,25 @@ HDRSHELF_VISUAL_CAPTURE_DIR="$PWD/build/visual-review" ./scripts/run-macos.sh --
 
 在正常桌面会话中运行，检查实际窗口与输出图片。CTest 的 offscreen 环境不能替代原生 GPU、系统拖放、回收站或高 DPI 验收。删除、离线与权限场景只用临时素材；不要导入真实素材做破坏性测试。
 
-## 5. 获取已验收 Windows 包
+## 5. 获取 Windows 包
 
-[0.5.10 Release](https://github.com/RollingL/HDR_preview/releases/tag/v0.5.10) 保存原验收便携包、校验文件与验证记录。通过有权限账号下载，不依赖 Actions 临时产物保留期。
+[0.5.11 Release](https://github.com/RollingL/HDR_preview/releases/tag/v0.5.11) 保存当前发布便携包、校验文件与验证记录，尚待用户实机验收。[0.5.10 Release](https://github.com/RollingL/HDR_preview/releases/tag/v0.5.10) 保留最后用户验收的原包。通过有权限账号下载，不依赖 Actions 临时产物保留期。
 
 初始化后也可用隔离环境自带的 GitHub CLI。若未登录，执行第一条并按提示在新机器授权：
 
 ```sh
 .tools/env/bin/gh auth login
-.tools/env/bin/gh release download v0.5.10 --repo RollingL/HDR_preview --dir build-accepted-0510
-(cd build-accepted-0510 && shasum -a 256 -c SHA256SUMS.txt)
+.tools/env/bin/gh release download v0.5.11 --repo RollingL/HDR_preview --dir build-download-0511
+(cd build-download-0511 && shasum -a 256 -c SHA256SUMS.txt)
 ```
 
-ZIP 应为 `HDRShelf-0.5.10-windows-x64.zip`，SHA-256：
+当前发布 ZIP 应为 `HDRShelf-0.5.11-windows-x64.zip`，SHA-256：
 
 ```text
-220f0f4db306cd6b1b3558c20f066e3309963f5f17b32a325a8500dedd1e1373
+d8e70c8df7d00bf8bbc9992f84450f562d7d5b008c535edb6914a203a1fe10e2
 ```
 
-这是 Windows x64 包，不能当作 Mac 应用运行；新 Mac 开发环境使用上面的源码构建。不要重打包覆盖原验收 ZIP。
+这是 Windows x64 包，不能当作 Mac 应用运行；新 Mac 开发环境使用上面的源码构建。不要重打包覆盖已发布 ZIP。
 
 ## 6. Windows 验证入口
 
@@ -112,4 +112,6 @@ Mac 通过不代表 Windows 通过。Windows 构建依据 [.github/workflows/win
 
 ## 验证边界
 
-已在当前 Mac 通过 GitHub 全新克隆、独立安装 131 个锁定包、编译及 22/22 回归（95.48 秒），记录保存在 Release 的 mac-rebuild-validation.zip。新 Mac 尚未到位，不能把文档检查或旧 Mac 的恢复检查称作“新 Mac 已验证”。首次恢复时将机器架构、系统/编译器版本、构建和测试结果记入 [PROJECT_STATUS.md](PROJECT_STATUS.md)，然后按 [HANDOFF.md](HANDOFF.md) 等待或处理用户的新需求。
+2026-10-08 曾在旧 Mac 全新克隆 `31e3b80`、独立恢复 131 个锁定包并通过 22/22 回归（95.48 秒），记录保存在 v0.5.10 Release 的 mac-rebuild-validation.zip；它只证明当时的迁移恢复流程。2026-10-09 已在新 Mac mini M6 全新克隆 `0078fec`，通过构建、22/22 回归（55.07 秒）与原生 Cocoa 专项，详见 [独立记录](NEW_MAC_VALIDATION_2026-10-09.md)。
+
+这些历史结果不能代替其他新机器或新版本的验证。每次首次恢复都将机器架构、系统/编译器版本、构建和测试结果记入 [PROJECT_STATUS.md](PROJECT_STATUS.md)，然后按 [HANDOFF.md](HANDOFF.md) 等待或处理用户的新需求。文档整理不代表重新运行上述检查。

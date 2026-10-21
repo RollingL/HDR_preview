@@ -2,11 +2,11 @@
 
 ## 当前约定
 
-2026-10-20 用户授权修复 Windows 文件夹定位并发布 0.5.11。该版本改用 Shell PIDL 打开并选中文件，文件存在性检查和 Shell 解析在后台线程执行；COM 初始化/释放与调用在同一线程。发布与验证进度见 [0.5.11 记录](docs/RELEASE_0.5.11.md)，本版尚待用户实机验收。
+0.5.11 已于 2026-10-20 发布并合入 GitHub main，改用 Shell PIDL 打开并选中文件，文件存在性检查和 Shell 解析在后台线程执行；COM 初始化/释放与调用在同一线程。发布与验证证据见 [0.5.11 记录](docs/RELEASE_0.5.11.md)，本版尚待用户实机验收。当前没有自动接续的功能任务；收到新需求后的流程见 [HANDOFF](docs/HANDOFF.md)。
 
 用户于 2026-10-08 确认 0.5.10 实机验收通过，开发暂停，后续在新 Mac 上以 GitHub 文件接手。已验收程序、验证记录和 SHA-256 存于私有 Release v0.5.10。阅读顺序见 [HANDOFF](docs/HANDOFF.md)，环境安装见 [NEW_MAC_SETUP](docs/NEW_MAC_SETUP.md)，当前证据见 [PROJECT_STATUS](docs/PROJECT_STATUS.md)。
 
-2026-10-09 用户另行授权本轮审计修复，工作位于 `fix/audit-regressions`，详见 [审计修复记录](docs/AUDIT_FIXES_2026-10-09.md)。原 0.5.10 验收包保留，这些修复纳入 0.5.11；以下为当前实现：
+2026-10-09 用户另行授权的审计修复最初位于 `fix/audit-regressions`，现已随 0.5.11 合入 main，详见 [审计修复记录](docs/AUDIT_FIXES_2026-10-09.md)。原 0.5.10 验收包保留；以下为当前实现：
 
 后续性能优化先测量再修改，结果见 [性能记录](docs/PERFORMANCE_2026-10-09.md)。目前只有本机 SSD 合成素材数据，外置盘尚未连接；普通 RGB 快路径保持原像素语义，UTC 读取保持 epoch 和版本键语义，不改变架构或安全边界。
 
@@ -54,6 +54,6 @@ QComboBox 保留原生事件，外容器透明/无框/圆角裁切，列表只�
 
 ## 环境和历史
 
-历史验证机为 Apple Silicon Mac mini M1 / 16 GB；锁定依赖 Qt 6.11.2、OIIO 3.1.17。Windows 为官方 Qt + vcpkg，与 Mac 依赖来源不同，必须保留跨平台验证。新 Mac 支持范围、安装和检查见 NEW_MAC_SETUP；不依赖旧电脑的目录、工具环境或用户数据。
+早期验证机为 Apple Silicon Mac mini M1 / 16 GB；2026-10-09 已在新 Mac mini M6 / 16 GiB 完成环境与回归验证，见 [新机验证记录](docs/NEW_MAC_VALIDATION_2026-10-09.md)。锁定依赖 Qt 6.11.2、OIIO 3.1.17。Windows 为官方 Qt + vcpkg，与 Mac 依赖来源不同，必须保留跨平台验证。其他新 Mac 的支持范围、安装和检查见 [NEW_MAC_SETUP](docs/NEW_MAC_SETUP.md)；不依赖旧电脑的目录、工具环境或用户数据。
 
 旧阶段报告、参考图与快照从当前树移除，仍可通过 Git 历史提交 `cc33325` 查看。旧命令和“下一步”不是当前任务，不重新执行。

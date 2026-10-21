@@ -6,7 +6,7 @@
 
 ## 开始工作
 
-1. 先读 `PROJECT_CONTEXT.md`、`docs/PROJECT_PLAN.md`、`docs/PROJECT_STATUS.md`、`docs/HANDOFF.md`；新环境再读 `docs/NEW_MAC_SETUP.md`。
+1. 先读 `PROJECT_CONTEXT.md`、`docs/PROJECT_STATUS.md`、`docs/HANDOFF.md`；新环境再读 `docs/NEW_MAC_SETUP.md`。
 2. 检查 Git 状态和当前 phase，保留现有工作。
 3. 用户后续明确指令优先于本文件。无需对已授权的常规开发反复请求许可。
 
