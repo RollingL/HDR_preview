@@ -12,12 +12,9 @@ Windows 11 x64 中文离线 HDR/EXR 素材预览与管理工具。C++20、Qt 6 W
 - [当前状态与验证证据](docs/PROJECT_STATUS.md)：构建提交、验收、校验值与限制。
 - [数据备份与恢复](docs/RECOVERY.md)：用户数据独立于代码，不上传仓库。
 
-## 新 Mac / 新 agent 从这里开始
+## Claude Code 交接与新 Mac 初始化
 
-1. 用自己的 GitHub 账号克隆本仓库，无需旧电脑文件。
-2. 阅读 [AGENTS](AGENTS.md)、[项目上下文](PROJECT_CONTEXT.md)、[HANDOFF](docs/HANDOFF.md)。
-3. 按 [NEW_MAC_SETUP](docs/NEW_MAC_SETUP.md) 安装工具与锁定依赖，构建并回归。
-4. 汇报环境结果，等待用户的新需求；不自动执行历史计划。
+使用有权限的 GitHub 账号克隆 `main`，在仓库根目录启动 Claude Code。[CLAUDE.md](CLAUDE.md) 加载共享开发约定，[交接文档](docs/HANDOFF.md) 提供首轮提示、开发入口及验收边界。新 Apple Silicon Mac 从 [环境初始化](docs/NEW_MAC_SETUP.md) 开始。
 
 ```sh
 ./scripts/bootstrap-macos.sh  # Apple Silicon，先安装 Xcode Command Line Tools

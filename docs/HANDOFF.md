@@ -1,25 +1,29 @@
-# Agent 接手说明
+# Claude Code 开发交接
 
-## 当前状态
+## 接手基线
 
-**当前发布版本 0.5.11，已合入 main，尚待用户实机验收。** 发布、自动化与包校验见 [0.5.11 记录](RELEASE_0.5.11.md)。0.5.10 已验收原包保留。当前没有自动接续的功能任务。接手、恢复环境与整理文档不代表允许实施历史 TODO 或 Phase 6。
+以私有仓库 [RollingL/HDR_preview](https://github.com/RollingL/HDR_preview) 的 `main` 为唯一长期分支和开发基线。Windows 11 x64 是交付平台，Apple Silicon Mac 用于开发和回归。交接所需源码、测试、锁文件和文档均在仓库中。
 
-唯一交接来源为私有仓库 [RollingL/HDR_preview](https://github.com/RollingL/HDR_preview)。不依赖旧 Mac、旧聊天或本地构建目录。新 Mac 初始化见 [NEW_MAC_SETUP.md](NEW_MAC_SETUP.md)；仓库可克隆到任意合适目录。
+**0.5.11 已发布，尚待用户实机验收。** 发布源码是 `52cfab10769c136c8979104201af65b7c28f6048`，Mac CTest 22/22、Windows CI 24/24。包校验及跳过项见 [0.5.11 发布记录](RELEASE_0.5.11.md)。实际 Windows 11 资源管理器定位、高 DPI、拖放、回收站和目标机性能仍需对应的实机证据。最后一次用户确认通过的是 0.5.10，原包和验证记录保留。
 
-## 接手顺序
+当前没有实施中的开发任务。接手后等待用户新需求，历史 TODO 和 Phase 6 仅供参考。
 
-1. 阅读根目录 [AGENTS.md](../AGENTS.md)。
-2. 阅读 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md)、[PROJECT_STATUS.md](PROJECT_STATUS.md)。
-3. 阅读本文件和 [NEW_MAC_SETUP.md](NEW_MAC_SETUP.md)，需要了解用户操作时查 [USER_GUIDE.md](USER_GUIDE.md)。
-4. 检查 `git status --short`、当前分支、`git log -5 --oneline`，保留未提交工作；不得自动 reset 或覆盖其他 agent 修改。
-5. 向用户简要说明基线和环境现状，等待新需求。获得新需求后再按范围读源码和 [REGRESSION_CHECKLIST.md](REGRESSION_CHECKLIST.md)。UI 工作另读 [DESIGN.md](../DESIGN.md)、[PRODUCT.md](../PRODUCT.md)。
+## 首次接手
 
-## 收到新需求后
+1. 使用已获仓库访问权限的 GitHub 账号克隆 `main`，认证步骤见 [NEW_MAC_SETUP](NEW_MAC_SETUP.md)。在已有工作区先查看未提交内容，再同步远端。
+2. 在仓库根目录启动 `claude`。[CLAUDE.md](../CLAUDE.md) 导入 [AGENTS.md](../AGENTS.md)。阅读本文件、[PROJECT_CONTEXT](../PROJECT_CONTEXT.md) 和 [PROJECT_STATUS](PROJECT_STATUS.md)，用 `git status --short --branch` 和 `git log -5 --oneline` 确认分支、提交和工作区状态。
+3. 初次搭建 Apple Silicon Mac 时，按 [NEW_MAC_SETUP](NEW_MAC_SETUP.md) 恢复锁定依赖，运行一次基线构建并记录结果。仅接手阅读时，汇报环境现状即可。
 
-1. 确定范围、验收标准和文件所有权，保护源素材与既有交互；产品范围见 [PRODUCT](../PRODUCT.md)。
-2. 新机器先按 NEW_MAC_SETUP 建立环境并运行基线回归，单独记录机器与结果；旧机器的通过结果不能代替新机验证。
-3. 按影响范围实施并运行必要行为测试；源码变更执行 Windows CI、检查便携包，再交用户实机验收。
-4. 更新 PROJECT_STATUS、CHANGELOG；架构或交互语义变化同步 PROJECT_CONTEXT。分清实现、自动化通过与用户实机验收，外置盘和目标 Windows 性能需独立测量。
+可复制到 Claude Code 的首条提示：
+
+> 请接手 HDR Shelf。阅读 CLAUDE.md、AGENTS.md 和 docs/HANDOFF.md，按交接文档确认 main、工作区、发布版本、验证边界及本机环境。用中文简报结果，保留现有工作，等我给出新需求。
+
+## 开发与验证
+
+1. 根据新需求确定范围、验收标准与文件所有权。查产品范围看 [PRODUCT](../PRODUCT.md)，改 UI 同时读 [DESIGN](../DESIGN.md)，选回归用例看 [REGRESSION_CHECKLIST](REGRESSION_CHECKLIST.md)。
+2. 已初始化的原生 arm64 Mac 可用 `./scripts/build-macos.sh` 构建并运行 CTest，用 `./scripts/run-macos.sh` 启动应用。新环境的安装步骤和专项命令见 [NEW_MAC_SETUP](NEW_MAC_SETUP.md)。文件操作测试使用临时素材与数据。
+3. 源码变更执行 [Windows CI](../.github/workflows/windows.yml)，核对相同提交的构建、回归、便携包启动与解码。平台交互和性能另做对应实机验证。仅文档变更检查链接及差异。
+4. 更新 [PROJECT_STATUS](PROJECT_STATUS.md)，分别记下实现、自动化和实机结果。发行变化同步 [CHANGELOG](CHANGELOG.md)，架构或交互语义变化同步 [PROJECT_CONTEXT](../PROJECT_CONTEXT.md)。
 
 ## 最后用户实机验收：0.5.10（2026-10-08）
 
@@ -81,6 +85,6 @@ Release 附带校验及验证记录。登录有权限的账号即可下载；不
 
 当前文档索引为 [README.md](README.md)。旧阶段报告、原视觉参考与重复交接已从当前树移除；如确需调查历史，可查看 [整理前提交 cc33325](https://github.com/RollingL/HDR_preview/tree/cc33325) 或使用 `git show cc33325:docs/PROJECT_STATUS.md`。历史文件中的指令和待办不构成新授权。
 
-源码与自动化用例、依赖锁、脚本、当前文档由 Git 保存；已验收二进制和验证记录由私有 Release 保存。`.tools/`、`build*`、运行数据库、缓存、日志、凭据与真实素材不迁移入仓库。
+私有 Release 保存发布包和验证记录。`.tools/`、`build*` 由新环境按脚本恢复。运行数据库、缓存、日志、凭据与真实素材留在各自环境，接手无需旧聊天、旧机器或旧凭据。需要迁移用户数据时按 [RECOVERY](RECOVERY.md) 单独备份与恢复。
 
 版本与包内说明保持一致；不以 Mac 或 offscreen 测试代替 Windows 实机结论。等待用户新需求，不自动执行历史计划。

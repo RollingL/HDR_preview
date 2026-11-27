@@ -2,11 +2,11 @@
 
 ## 当前状态
 
-当前修复版本 0.5.11，发布与自动化证据见 docs/RELEASE_0.5.11.md，尚待用户实机验收。0.5.10 已于 2026-10-08 确认实机验收通过，原包保留。GitHub main 是接手来源；新 Mac 先读 docs/NEW_MAC_SETUP.md。接手后等待新需求，不自动执行旧计划。
+当前发布版本 0.5.11 尚待用户实机验收，最后一次用户实机验收为 0.5.10。以 GitHub `main` 为接手来源，具体证据见 [当前状态](docs/PROJECT_STATUS.md)。
 
 ## 开始工作
 
-1. 先读 `PROJECT_CONTEXT.md`、`docs/PROJECT_STATUS.md`、`docs/HANDOFF.md`；新环境再读 `docs/NEW_MAC_SETUP.md`。
+1. 先读 [交接文档](docs/HANDOFF.md)、[项目上下文](PROJECT_CONTEXT.md) 和 [当前状态](docs/PROJECT_STATUS.md)；新 Mac 再读 [环境初始化](docs/NEW_MAC_SETUP.md)。
 2. 检查 Git 状态和当前 phase，保留现有工作。
 3. 用户后续明确指令优先于本文件。无需对已授权的常规开发反复请求许可。
 
@@ -29,6 +29,11 @@
 - 完全重复必须经过内容核验；硬链接不计作可释放空间；清理前重新核验。
 - 被动发现目录离线不清理。用户显式删除、主动刷新时按 0.5.10 规则清理索引与缩略图；独立收藏/最近历史保留，移除库目录不能删除原文件。
 - 不把真实素材、账号凭据、`.tools`、构建产物、用户数据库提交到 Git。
+
+## 界面与工具
+
+- 用布局表达结构，省去不必要的次要标签和说明。
+- 需要浏览器自动化时使用 `agent-browser`。首次使用前运行 `agent-browser skills get core`，命令查 `agent-browser --help`。用 `open` 打开、`snapshot -i` 获取元素引用并交互，页面变化后重新获取快照。Qt 桌面界面用本地应用与测试脚本验证。
 
 ## 验证与提交
 
