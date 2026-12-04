@@ -1,6 +1,6 @@
-# HDR Shelf 0.5.11 使用说明
+# HDR Shelf 0.5.13 使用说明
 
-Windows 11 x64，中文、离线便携应用。0.5.11 修复 Windows 打开所在文件夹的路径解析问题；本版尚待用户实机验收。
+Windows 11 x64 中文便携应用。本地图库和预览支持离线使用。
 
 ## 启动
 
@@ -42,7 +42,7 @@ Windows 11 x64，中文、离线便携应用。0.5.11 修复 Windows 打开所�
 
 ## 数据、诊断与许可
 
-用户数据通常位于 `%LOCALAPPDATA%\HDRShelf\HDRShelf`，设置由 QSettings 保存。图库底部“导出诊断”生成版本与日志，可能包含路径，分享前请检查。应用不联网、不上传素材。
+用户数据通常位于 `%LOCALAPPDATA%\HDRShelf\HDRShelf`，设置由 QSettings 保存。图库底部“导出诊断”生成版本与日志，可能包含路径，分享前请检查。
 
 索引打不开或缓存异常见 [RECOVERY](RECOVERY.md)。第三方许可见 [THIRD_PARTY](THIRD_PARTY.md) 和包内 licenses。项目为内部使用、未签名，尚未指定公开发行许可。
 

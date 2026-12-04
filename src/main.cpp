@@ -71,7 +71,7 @@ int main(int argc,char **argv) {
     }
     hdr::configureGraphics();
     QApplication app(argc,argv);
-    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion("0.5.11");
+    app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion(QStringLiteral(HDRSHELF_VERSION));
     qRegisterMetaType<hdr::Entries>(); qRegisterMetaType<hdr::DecodeResult>();
     QTemporaryDir smokeDir;
     const bool smoke=app.arguments().contains("--smoke-test");

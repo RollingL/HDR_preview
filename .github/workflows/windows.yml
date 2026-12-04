@@ -48,7 +48,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: HDRShelf-windows-x64
-          path: build-windows/HDRShelf-windows-x64.zip
+          path: build-windows/HDRShelf-*-windows-x64.zip
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:

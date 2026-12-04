@@ -26,11 +26,14 @@ foreach ($document in @('CHANGELOG.md','REGRESSION_CHECKLIST.md','RECOVERY.md','
 }
 $revision = git rev-parse HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Cannot identify packaged Git revision' }
+$versionEntry = Select-String -LiteralPath "$BuildDirectory/CMakeCache.txt" -Pattern '^CMAKE_PROJECT_VERSION:STATIC=(\d+\.\d+\.\d+)$'
+if (!$versionEntry) { throw 'Cannot identify packaged application version' }
+$version = $versionEntry.Matches[0].Groups[1].Value
 $qtVersion = & "$QtPrefix/bin/qmake.exe" -query QT_VERSION
 if ($LASTEXITCODE -ne 0) { throw 'Cannot identify packaged Qt version' }
 $manifest = Get-Content vcpkg.json -Raw | ConvertFrom-Json
 @"
-HDRShelf Windows x64 0.5.11 portable build
+HDRShelf Windows x64 $version portable build
 Git revision: $revision
 Qt version: $qtVersion
 vcpkg baseline: $($manifest.'builtin-baseline')
@@ -80,4 +83,4 @@ try {
   $env:QT_QPA_PLATFORM_PLUGIN_PATH = $savedPlatformPluginPath
   $env:QT_QPA_PLATFORM = $savedPlatform
 }
-Compress-Archive -Path "$stage/*" -DestinationPath "$BuildDirectory/HDRShelf-windows-x64.zip" -Force
+Compress-Archive -Path "$stage/*" -DestinationPath "$BuildDirectory/HDRShelf-$version-windows-x64.zip" -Force
