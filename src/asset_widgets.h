@@ -18,7 +18,7 @@ class AssetInspector final : public QWidget {
     Q_OBJECT
 public:
     explicit AssetInspector(QWidget *parent=nullptr);
-    void setEntry(const Entry *entry, const QPixmap &thumbnail, int selectedCount);
+    void setEntry(const Entry *entry, const QPixmap &thumbnail, int selectedCount, bool libraryView = true);
 signals:
     void requestOpen();
     void requestFavorite();
@@ -30,7 +30,9 @@ private:
     void refreshIcons();
     bool favoriteState_=false;
     QWidget *preview_;
+    QWidget *detailsDivider_;
     QLabel *name_, *selection_, *format_, *resolution_, *size_, *modified_, *path_, *state_;
+    QLabel *detailsHeading_;
     QTextEdit *details_;
     QToolButton *open_=nullptr, *favorite_=nullptr, *copy_=nullptr, *menu_=nullptr;
 };

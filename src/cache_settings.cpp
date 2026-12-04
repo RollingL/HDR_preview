@@ -30,6 +30,58 @@ CacheSettingsDialog::CacheSettingsDialog(GalleryWindow &gallery):QDialog(&galler
     connect(theme,&QComboBox::currentIndexChanged,this,[theme]{setThemeMode(static_cast<ThemeMode>(theme->currentData().toInt()));});
     auto *appearanceHint=new QLabel("主题立即生效并自动保存。",this);appearanceHint->setProperty("role","secondary");layout->addWidget(appearanceHint);
     auto *title=new QLabel("缓存与存储",this);title->setProperty("role","heading");layout->addWidget(title);
+
+    sharedLocation_ = new QWidget(this);
+    auto *sharedLayout = new QVBoxLayout(sharedLocation_);
+    sharedLayout->setContentsMargins(0, 0, 0, 0);
+    sharedLayout->setSpacing(6);
+    auto *sharedRow = new QHBoxLayout;
+    auto *sharedLabel = new QLabel("公用素材目录", this);
+    auto *sharedPath = new QLineEdit(QDir::toNativeSeparators(gallery_.sharedAssetsDirectory()), this);
+    sharedPath->setObjectName("sharedAssetsPathEdit");
+#ifdef Q_OS_WIN
+    sharedPath->setPlaceholderText("\\\\服务器\\共享文件夹");
+#else
+    sharedPath->setPlaceholderText("/Volumes/公用素材");
+#endif
+    sharedLabel->setBuddy(sharedPath);
+    auto *browseShared = new QPushButton("浏览…", this);
+    browseShared->setAutoDefault(false);
+    auto *saveShared = new QPushButton("保存", this);
+    saveShared->setObjectName("saveSharedAssetsPathButton");
+    saveShared->setAutoDefault(false);
+    saveShared->setEnabled(false);
+    sharedRow->addWidget(sharedLabel);
+    sharedRow->addWidget(sharedPath, 1);
+    sharedRow->addWidget(browseShared);
+    sharedRow->addWidget(saveShared);
+    sharedLayout->addLayout(sharedRow);
+    auto *sharedError = new QLabel(this);
+    sharedError->setObjectName("sharedAssetsPathError");
+    sharedError->setWordWrap(true);
+    sharedError->hide();
+    sharedLayout->addWidget(sharedError);
+    layout->addWidget(sharedLocation_);
+    connect(browseShared, &QPushButton::clicked, this, [this, sharedPath] {
+        const auto directory = QFileDialog::getExistingDirectory(this, "选择公用素材目录", sharedPath->text());
+        if (!directory.isEmpty()) sharedPath->setText(QDir::toNativeSeparators(directory));
+    });
+    connect(sharedPath, &QLineEdit::textChanged, this, [this, sharedError, saveShared](const QString &text) {
+        sharedError->hide();
+        saveShared->setEnabled(QDir::fromNativeSeparators(text.trimmed()) != gallery_.sharedAssetsDirectory());
+    });
+    connect(sharedPath, &QLineEdit::returnPressed, saveShared, &QPushButton::click);
+    connect(saveShared, &QPushButton::clicked, this, [this, sharedPath, sharedError, saveShared] {
+        const auto error = gallery_.setSharedAssetsDirectory(sharedPath->text());
+        if (!error.isEmpty()) {
+            sharedError->setText(error);
+            sharedError->show();
+            return;
+        }
+        sharedPath->setText(QDir::toNativeSeparators(gallery_.sharedAssetsDirectory()));
+        saveShared->setEnabled(false);
+    });
+
     auto *location=new QFrame(this);location->setProperty("role","panel");
     auto *locationLayout=new QVBoxLayout(location);locationLayout->setContentsMargins(12,12,12,12);locationLayout->setSpacing(10);
     current_=new QLabel(this);current_->setWordWrap(true);current_->setTextInteractionFlags(Qt::TextSelectableByMouse);current_->setTextFormat(Qt::PlainText);
@@ -58,13 +110,13 @@ void CacheSettingsDialog::resetApplication() {
     auto *yes=confirm.addButton("完全重置",QMessageBox::DestructiveRole);auto *cancel=confirm.addButton("取消",QMessageBox::RejectRole);confirm.setDefaultButton(cancel);confirm.setEscapeButton(cancel);
     confirm.exec();if(confirm.clickedButton()!=yes)return;
     resetting_=busy_=true;gallery_.setFileOperationsBusy(true);
-    for(auto *button:{browse_,apply_,clear_,close_,reset_})button->setEnabled(false);parent_->setEnabled(false);
+    for(auto *button:{browse_,apply_,clear_,close_,reset_})button->setEnabled(false);parent_->setEnabled(false);sharedLocation_->setEnabled(false);
     status_->setText("正在停止扫描和读取。工作进程退出后将清理应用数据…");
     pending_=[this]{busy_=false;QDialog::accept();emit gallery_.resetRequested();};wait_.start();
 }
 void CacheSettingsDialog::run(const QString &root,bool clear) {
     if(busy_)return;busy_=true;wasPaused_=gallery_.readingPaused();gallery_.setReadingPaused(true);
-    for(auto *button:{browse_,apply_,clear_,close_,reset_})button->setEnabled(false);parent_->setEnabled(false);status_->setText("正在停止读取并等待工作进程退出…");
+    for(auto *button:{browse_,apply_,clear_,close_,reset_})button->setEnabled(false);parent_->setEnabled(false);sharedLocation_->setEnabled(false);status_->setText("正在停止读取并等待工作进程退出…");
     pending_=[this,root,clear]{
         status_->setText(clear?"正在清理程序缓存…":"正在检查缓存位置…");
         disconnect(&task_,nullptr,this,nullptr);
@@ -78,7 +130,7 @@ void CacheSettingsDialog::run(const QString &root,bool clear) {
             gallery_.setReadingPaused(clear?true:wasPaused_);
             current_->setText("当前缓存目录：\n"+QFileInfo(gallery_.cacheDirectory()).absolutePath());
             status_->setText(error.isEmpty()?(clear?"缓存已清空。读取保持暂停；返回图库点击“继续读取”即可重新生成。":"缓存位置已应用。旧缓存保留，当前缩略图按需重新生成。"):"操作未完成："+error);
-            busy_=false;for(auto *button:{browse_,apply_,clear_,close_,reset_})button->setEnabled(true);parent_->setEnabled(true);
+            busy_=false;for(auto *button:{browse_,apply_,clear_,close_,reset_})button->setEnabled(true);parent_->setEnabled(true);sharedLocation_->setEnabled(true);
         });
         task_.setFuture(QtConcurrent::run([root,clear]{QString error;const bool ok=clear?CacheStore::clear(root,&error):CacheStore::prepare(root,&error);return ok?QString():error;}));
     };

@@ -384,6 +384,153 @@ private slots:
         auto invoke=[&](const QModelIndex &index){QTimer::singleShot(0,menu,&QMenu::close);return QMetaObject::invokeMethod(view,"customContextMenuRequested",Qt::DirectConnection,Q_ARG(QPoint,view->visualRect(index).center()));};
         QVERIFY(invoke(second));QCOMPARE(view->selectionModel()->selectedIndexes(),QModelIndexList{second});view->selectionModel()->select(third,QItemSelectionModel::Select);QVERIFY(invoke(second));QCOMPARE(view->selectionModel()->selectedIndexes().size(),2);QVERIFY(view->selectionModel()->isSelected(second));QVERIFY(view->selectionModel()->isSelected(third));
     }
+    void sharedAssetsSettingsBrowsingAndCopyRefresh() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const auto clearSetting = qScopeGuard([] { QSettings().remove("gallery/sharedAssetsDirectory"); });
+        const auto shared = tmp.filePath("shared"), library = tmp.filePath("library");
+        QVERIFY(QDir().mkpath(shared + "/subfolder"));
+        QVERIFY(QDir().mkpath(library));
+        const auto path = shared + "/subfolder/Studio.hdr";
+        auto output = OIIO::ImageOutput::create(path.toStdString());
+        QVERIFY(output);
+        const OIIO::ImageSpec spec(4, 2, 3, OIIO::TypeDesc::FLOAT);
+        const QVector<float> pixels{
+            .2f,.35f,.9f, .25f,.5f,1.1f, 1.6f,1.1f,.4f, 4.0f,2.9f,1.9f,
+            .1f,.3f,.6f, .2f,.55f,.7f, 1.0f,.7f,.3f, 1.5f,.8f,.25f
+        };
+        QVERIFY(output->open(path.toStdString(), spec));
+        QVERIFY(output->write_image(OIIO::TypeDesc::FLOAT, pixels.constData()));
+        QVERIFY(output->close());
+        for (const auto &name : {"old.exr", "skip.jpg", ".hdrshelf-copy-fixture.part"}) {
+            QFile file(QDir(shared).filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QVERIFY(file.write("fixture") > 0);
+        }
+        Catalog catalog(tmp.filePath("data"));
+        QVERIFY(catalog.open());
+        catalog.addRoot(library);
+        DecodeService decoder(tmp.filePath("cache"));
+        const auto sourcePath = library + "/Local.HDR";
+        QVERIFY(QFile::copy(path, sourcePath));
+        Entry source;
+        source.path = normalizedPath(sourcePath);
+        source.displayPath = displayPathForFile(sourcePath);
+        source.version = fileVersion(source.path);
+        source.size = QFileInfo(sourcePath).size();
+        source.format = "hdr";
+        catalog.upsert({source});
+        GalleryWindow window(catalog, decoder);
+        window.setReadingPaused(true);
+        window.show();
+        auto *publicPage = window.findChild<QPushButton *>("sharedAssetsButton");
+        auto *duplicate = window.findChild<QPushButton *>("duplicatesButton");
+        auto *localPage = window.findChild<QPushButton *>("allMaterialsButton");
+        auto *view = window.findChild<QListView *>("galleryView");
+        auto *empty = window.findChild<QLabel *>("galleryEmptyState");
+        auto *refresh = window.findChild<QPushButton *>("refreshButton");
+        auto *shareAction = window.findChild<QAction *>("addToSharedAssetsAction");
+        QVERIFY(publicPage && duplicate && localPage && view && empty && refresh && shareAction);
+        QCOMPARE(publicPage->text(), QString("公用素材"));
+        QTRY_VERIFY(publicPage->geometry().bottom() < duplicate->geometry().top());
+        publicPage->click();
+        QVERIFY(publicPage->isChecked() && !localPage->isChecked());
+        QVERIFY(empty->text().contains("在设置中"));
+
+        auto *settings = window.findChild<QPushButton *>("cacheSettingsButton");
+        QVERIFY(settings);
+        bool saved = false;
+        QTimer::singleShot(0, &window, [&] {
+            auto *dialog = window.findChild<QDialog *>("cacheSettingsDialog");
+            if (!dialog) return;
+            auto *edit = dialog->findChild<QLineEdit *>("sharedAssetsPathEdit");
+            auto *apply = dialog->findChild<QPushButton *>("saveSharedAssetsPathButton");
+            if (edit && apply) {
+                edit->setText(QDir::toNativeSeparators(shared));
+                apply->click();
+                saved = !apply->isEnabled() && window.sharedAssetsDirectory() == shared;
+                const auto capture = qEnvironmentVariable("HDRSHELF_UI_CAPTURE");
+                if (!capture.isEmpty()) dialog->grab().save(capture + "/shared-settings.png");
+            }
+            dialog->reject();
+        });
+        settings->click();
+        QVERIFY(saved);
+        QCOMPARE(QSettings().value("gallery/sharedAssetsDirectory").toString(), shared);
+        QTRY_COMPARE(view->model()->rowCount(), 2);
+        QVERIFY(!shareAction->isVisible());
+        QCOMPARE(view->model()->index(1, 0).data().toString(), QString("Studio.hdr"));
+        QVERIFY(QMetaObject::invokeMethod(view, "doubleClicked", Qt::DirectConnection, Q_ARG(QModelIndex, view->model()->index(1, 0))));
+        auto *preview = window.findChild<PreviewDialog *>();
+        QVERIFY(preview);
+        QTRY_COMPARE_WITH_TIMEOUT(preview->displayedRegion().size(), QSize(4, 2), 10000);
+        preview->close();
+
+        QVERIFY(QFile::remove(shared + "/old.exr"));
+        refresh->click();
+        QTRY_COMPARE(view->model()->rowCount(), 1);
+        localPage->click();
+        QCOMPARE(view->model()->rowCount(), 1);
+        QTRY_VERIFY(view->visualRect(view->model()->index(0, 0)).isValid());
+        auto *menu = window.findChild<QMenu *>("fileContextMenu");
+        QVERIFY(menu && shareAction->isVisible());
+        QTimer::singleShot(0, menu, [&] {
+            // Select the right-click action, then enter the shared page while the
+            // copy is still active so only copy completion can trigger the scan.
+            menu->close();
+            shareAction->trigger();
+            publicPage->click();
+        });
+        const auto point = view->visualRect(view->model()->index(0, 0)).center();
+        QVERIFY(QMetaObject::invokeMethod(view, "customContextMenuRequested", Qt::DirectConnection, Q_ARG(QPoint, point)));
+        QVERIFY(publicPage->isChecked());
+        QTRY_COMPARE_WITH_TIMEOUT(view->model()->rowCount(), 2, 10000);
+        QVERIFY(!window.fileOperationsBusy());
+        QFile copy(shared + "/Local.HDR");
+        QFile original(source.path);
+        QVERIFY(copy.open(QIODevice::ReadOnly));
+        QVERIFY(original.open(QIODevice::ReadOnly));
+        QCOMPARE(copy.readAll(), original.readAll());
+        copy.close();
+        QCOMPARE(fileVersion(source.path), source.version);
+        QCOMPARE(catalog.entries().size(), 1);
+        QCOMPARE(catalog.roots(), QStringList{normalizedPath(library)});
+        window.setReadingPaused(false);
+        QTRY_VERIFY_WITH_TIMEOUT(!view->model()->index(0, 0).data(Qt::DecorationRole).value<QPixmap>().isNull(), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!view->model()->index(1, 0).data(Qt::DecorationRole).value<QPixmap>().isNull(), 10000);
+        const auto capture = qEnvironmentVariable("HDRSHELF_UI_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(window.grab().save(capture + "/shared-gallery.png"));
+    }
+    void sharedAssetsPathChangeInvalidatesOlderScan() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const auto clearSetting = qScopeGuard([] { QSettings().remove("gallery/sharedAssetsDirectory"); });
+        const auto first = tmp.filePath("first"), second = tmp.filePath("second");
+        for (const auto &path : {first, second}) {
+            QVERIFY(QDir().mkpath(path));
+            QFile file(QDir(path).filePath(QFileInfo(path).fileName() + ".hdr"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QVERIFY(file.write("fixture") > 0);
+        }
+        Catalog catalog(tmp.filePath("data"));
+        QVERIFY(catalog.open());
+        DecodeService decoder(tmp.filePath("cache"));
+        GalleryWindow window(catalog, decoder);
+        window.setReadingPaused(true);
+        window.findChild<QPushButton *>("sharedAssetsButton")->click();
+        QVERIFY(window.setSharedAssetsDirectory(first).isEmpty());
+        QVERIFY(window.setSharedAssetsDirectory(second).isEmpty());
+        QVERIFY(!window.setSharedAssetsDirectory("relative/path").isEmpty());
+        QCOMPARE(window.sharedAssetsDirectory(), second);
+        auto *view = window.findChild<QListView *>("galleryView");
+        QTRY_COMPARE(view->model()->rowCount(), 1);
+        QCOMPARE(view->model()->index(0, 0).data().toString(), QString("second.hdr"));
+        QVERIFY(window.setSharedAssetsDirectory(tmp.filePath("offline")).isEmpty());
+        QTRY_VERIFY(window.findChild<QLabel *>("galleryEmptyState")->text().contains("无法读取"));
+        QCOMPARE(view->model()->rowCount(), 0);
+        QVERIFY(window.setSharedAssetsDirectory({}).isEmpty());
+        QVERIFY(window.findChild<QLabel *>("galleryEmptyState")->text().contains("在设置中"));
+    }
     void wheelSizingFavoriteMenuAndArrowSort() {
         QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));
         add(catalog,decoder,tmp.filePath("a.hdr"),4);add(catalog,decoder,tmp.filePath("b.hdr"),8);

@@ -18,6 +18,7 @@ private:
     void run(const QString &root,bool clear);
     void resetApplication();
     GalleryWindow &gallery_;
+    QWidget *sharedLocation_;
     QLineEdit *parent_;
     QLabel *current_,*status_;
     QPushButton *browse_,*apply_,*clear_,*close_,*reset_;

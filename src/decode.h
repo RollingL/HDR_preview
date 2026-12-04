@@ -33,6 +33,7 @@ private:
     struct Job { quint64 id=0; Entry entry; bool preview=false; QRect region; bool full=false; };
     void startNext();
     void complete(int code,QProcess::ExitStatus status);
+    void verifySource(DecodeResult result);
     void deliver(DecodeResult result);
     void releaseJob();
     QFutureWatcher<DecodeResult> reader_;

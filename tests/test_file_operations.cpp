@@ -17,6 +17,7 @@
 #include <QTextEdit>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QtConcurrent>
 #ifndef Q_OS_WIN
 #include <unistd.h>
 #endif
@@ -36,6 +37,50 @@ class FileOperationTests:public QObject {
     Q_OBJECT
     static Entry makeFile(const QString &path) {QFile file(path);if(!file.open(QIODevice::WriteOnly))return {};file.write("temporary fixture");file.close();Entry e;e.path=normalizedPath(path);e.displayPath=displayPathForFile(path);e.version=fileVersion(e.path);return e;}
 private slots:
+    void competingSharedCopiesKeepBothSourcesAndOneCompleteDestination() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        for (const auto &folder : {"a", "b", "shared"}) QVERIFY(QDir(dir.path()).mkpath(folder));
+        const auto first = makeFile(dir.filePath("a/Mixed Case 素材.HDR"));
+        const auto second = makeFile(dir.filePath("b/Mixed Case 素材.HDR"));
+        const QByteArray secondBytes(5 * 1024 * 1024, 'B');
+        QFile input(second.path);
+        QVERIFY(input.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QCOMPARE(input.write(secondBytes), secondBytes.size());
+        input.close();
+        Entry updated = second;
+        updated.version = fileVersion(second.path);
+        const auto shared = dir.filePath("shared");
+        auto a = QtConcurrent::run(copyToSharedAssets, Entries{first}, shared, Cancel{});
+        auto b = QtConcurrent::run(copyToSharedAssets, Entries{updated}, shared, Cancel{});
+        const auto firstResult = a.result().front(), secondResult = b.result().front();
+        QCOMPARE(int(firstResult.success) + int(secondResult.success), 1);
+        QCOMPARE((firstResult.success ? secondResult : firstResult).code, QString("exists"));
+
+        QFile destination(dir.filePath("shared/Mixed Case 素材.HDR"));
+        QVERIFY(destination.open(QIODevice::ReadOnly));
+        QCOMPARE(destination.readAll(), firstResult.success ? QByteArray("temporary fixture") : secondBytes);
+        QCOMPARE(fileVersion(first.path), first.version);
+        QCOMPARE(fileVersion(updated.path), updated.version);
+        QCOMPARE(QDir(shared).entryList(QDir::Files | QDir::Hidden), QStringList{"Mixed Case 素材.HDR"});
+    }
+    void invalidSharedCopiesNeverPublishFiles() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto shared = dir.filePath("shared");
+        QVERIFY(QDir().mkpath(shared));
+        const auto source = makeFile(dir.filePath("Source.exr"));
+        QCOMPARE(copyToSharedAssets({source}, dir.filePath("offline")).front().code, QString("destination"));
+        const auto canceled = std::make_shared<std::atomic_bool>(true);
+        QCOMPARE(copyToSharedAssets({source}, shared, canceled).front().code, QString("canceled"));
+        QFile revised(source.path);
+        QVERIFY(revised.open(QIODevice::Append));
+        QVERIFY(revised.write("changed") > 0);
+        revised.close();
+        QCOMPARE(copyToSharedAssets({source}, shared).front().code, QString("changed"));
+        QVERIFY(QDir(shared).entryList(QDir::Files | QDir::Hidden).isEmpty());
+        QVERIFY(QFileInfo::exists(source.path));
+    }
     void changedMissingAndEmptyVersionsNeverReachTrash() {
         QTemporaryDir dir;auto changed=makeFile(dir.filePath("Changed.HDR"));auto missing=changed;missing.path=dir.filePath("Missing.EXR");auto empty=makeFile(dir.filePath("Empty.HDR"));empty.version.clear();
         QFile file(changed.path);QVERIFY(file.open(QIODevice::Append));file.write("changed");file.close();int calls=0;

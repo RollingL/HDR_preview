@@ -39,6 +39,7 @@
     <file alias="search.svg">icons/search.svg</file>
     <file alias="settings.svg">icons/settings.svg</file>
     <file alias="sliders-horizontal.svg">icons/sliders-horizontal.svg</file>
+    <file alias="star-filled.svg">icons/star-filled.svg</file>
     <file alias="star.svg">icons/star.svg</file>
     <file alias="sun.svg">icons/sun.svg</file>
     <file alias="tag.svg">icons/tag.svg</file>

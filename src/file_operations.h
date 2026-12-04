@@ -14,6 +14,8 @@ using TrashFunction=std::function<bool(const QString &,QString *)>;
 // success/code "unavailable" without invoking trash; the caller may then remove
 // application records and caches. Available sources still require version checks.
 FileOperationResults trashFiles(const Entries &entries,const Cancel &cancel={},const TrashFunction &trash={});
+// Copies into an existing shared directory on a worker thread.
+FileOperationResults copyToSharedAssets(const Entries &entries, const QString &directory, const Cancel &cancel = {});
 QList<QUrl> fileUrls(const Entries &entries);
 QString filePathsText(const Entries &entries);
 // Run on a worker thread: Windows Shell path parsing can block on remote locations.

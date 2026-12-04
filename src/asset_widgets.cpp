@@ -168,13 +168,15 @@ AssetInspector::AssetInspector(QWidget *parent):QWidget(parent) {
     auto row=[&](int n,const QString &caption,const QString &iconName,QLabel *value){auto *key=new QWidget(body);key->setFixedWidth(propertyLabelWidth);key->setMinimumHeight(propertyRowHeight);value->setMinimumHeight(propertyRowHeight);auto *line=new QHBoxLayout(key);line->setContentsMargins(0,0,0,0);line->setSpacing(8);auto *glyph=new MetadataGlyph(iconName,key);line->addWidget(glyph);line->addWidget(label(caption,key,"secondaryLabel"));line->addStretch();fields->addWidget(key,n,0,Qt::AlignVCenter);fields->addWidget(value,n,1);};
     modified_=label({},body);modified_->setWordWrap(true);modified_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);path_=new PathLabel(body);path_->setObjectName("inspectorPath");path_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);state_=label({},body);state_->setWordWrap(true);state_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     row(0,QStringLiteral("修改时间"),QStringLiteral("calendar"),modified_);row(1,QStringLiteral("文件路径"),QStringLiteral("file"),path_);copy_=tool(body,QStringLiteral("copy"),QStringLiteral("复制文件路径"));copy_->setObjectName("inspectorCopyButton");fields->addWidget(copy_,1,2,Qt::AlignTop);row(2,QStringLiteral("读取状态"),QStringLiteral("info"),state_);layout->addLayout(fields);
-    auto *separator=new QFrame(body);separator->setFrameShape(QFrame::HLine);layout->addWidget(separator);layout->addWidget(label(QStringLiteral("文件信息"),body,"sectionLabel"));
+    auto *separator=new QFrame(body);separator->setFrameShape(QFrame::HLine);detailsDivider_=separator;layout->addWidget(separator);
+    detailsHeading_=label(QStringLiteral("文件信息"),body,"sectionLabel");layout->addWidget(detailsHeading_);
     details_=new ContentTextEdit(body);details_->setObjectName("detailsPanel");details_->setReadOnly(true);details_->setFrameShape(QFrame::NoFrame);details_->setStyleSheet("QTextEdit { background: transparent; border: none; padding: 0; font-size: 14px; }");details_->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);layout->addWidget(details_);layout->addStretch();
     connect(open_,&QToolButton::clicked,this,&AssetInspector::requestOpen);connect(favorite_,&QToolButton::clicked,this,&AssetInspector::requestFavorite);connect(copy_,&QToolButton::clicked,this,&AssetInspector::requestCopy);connect(menu_,&QToolButton::clicked,this,&AssetInspector::requestMenu);setEntry(nullptr,{},0);
 }
 void AssetInspector::refreshIcons() {
     if(open_)open_->setIcon(ui::icon(QStringLiteral("maximize"),QColor(ui::TextSecondary)));
-    if(favorite_)favorite_->setIcon(ui::icon(QStringLiteral("star"),QColor(favoriteState_?ui::FavoriteColor:ui::TextSecondary)));
+    if (favorite_) favorite_->setIcon(ui::icon(favoriteState_ ? u"star-filled" : u"star",
+        QColor(favoriteState_ ? ui::FavoriteColor : ui::TextSecondary)));
     if(copy_)copy_->setIcon(ui::icon(QStringLiteral("copy"),QColor(ui::TextSecondary)));
     if(menu_)menu_->setIcon(ui::icon(QStringLiteral("more-horizontal"),QColor(ui::TextSecondary)));
 }
@@ -182,13 +184,17 @@ void AssetInspector::changeEvent(QEvent *event) {
     QWidget::changeEvent(event);
     if(event->type()==QEvent::PaletteChange||event->type()==QEvent::ApplicationPaletteChange){refreshIcons();update();}
 }
-void AssetInspector::setEntry(const Entry *entry,const QPixmap &thumbnail,int selectedCount) {
+void AssetInspector::setEntry(const Entry *entry,const QPixmap &thumbnail,int selectedCount,bool libraryView) {
+    favorite_->setVisible(libraryView);
+    detailsDivider_->setVisible(entry || libraryView);
+    detailsHeading_->setVisible(entry || libraryView);
+    details_->setVisible(entry || libraryView);
     for(auto *button:{open_,favorite_,copy_,menu_})button->setEnabled(entry!=nullptr);
     for(auto *chip:{format_,resolution_,size_})chip->setVisible(entry!=nullptr);
     auto *preview=static_cast<Thumbnail*>(preview_);preview->image=thumbnail;preview->placeholder=entry?stateText(*entry):QStringLiteral("选择素材查看预览");preview->update();
     selection_->setText(selectedCount>1?QString("已选择 %1 项 · 显示首项信息").arg(selectedCount):QString());selection_->setVisible(selectedCount>1);
     favoriteState_=entry&&entry->favorite;refreshIcons();
-    if(!entry){name_->setText(QStringLiteral("素材详情"));for(auto *value:{format_,resolution_,size_,modified_,path_,state_})value->clear();static_cast<ContentTextEdit*>(details_)->setContent(QStringLiteral("选择素材查看完整路径与信息。\n\n先添加素材文件夹。目录仅建立索引，不搬动原文件。\n\n分辨率随后台读取逐步更新；可暂停后台读取。"));return;}
+    if(!entry){name_->setText(QStringLiteral("素材详情"));for(auto *value:{format_,resolution_,size_,modified_,path_,state_})value->clear();static_cast<ContentTextEdit*>(details_)->setContent(libraryView ? QStringLiteral("选择素材查看完整路径与信息。\n\n先添加素材文件夹。目录仅建立索引，不搬动原文件。\n\n分辨率随后台读取逐步更新；可暂停后台读取。") : QString());return;}
     const auto &e=*entry;name_->setText(QFileInfo(entryDisplayPath(e)).fileName());name_->setToolTip(entryDisplayPath(e));format_->setText(e.format.toUpper());resolution_->setText(dimensions(e));size_->setText(humanSize(e.size));modified_->setText(QDateTime::fromMSecsSinceEpoch(e.modified).toString("yyyy-MM-dd HH:mm"));path_->setText(entryDisplayPath(e));path_->setToolTip(entryDisplayPath(e));state_->setText(stateText(e));favorite_->setToolTip(e.favorite?QStringLiteral("取消收藏"):QStringLiteral("添加收藏"));
     favorite_->setToolTip(QString(e.favorite?"取消收藏所选 %1 项":"收藏所选 %1 项").arg(selectedCount));
     copy_->setToolTip(QString("复制所选 %1 项的路径").arg(selectedCount));

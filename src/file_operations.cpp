@@ -4,10 +4,15 @@
 #include <QDir>
 #include <QProcess>
 #include <QDesktopServices>
+#include <QScopeGuard>
 #include <QSet>
+#include <QUuid>
+#include <algorithm>
 #include <filesystem>
 #ifdef Q_OS_WIN
 #include <ShlObj.h>
+#elif defined(Q_OS_MACOS)
+#include <stdio.h>
 #endif
 namespace hdr {
 namespace {
@@ -29,6 +34,83 @@ bool unavailableForDeletion(const QString &path) {
     if(status.type()!=std::filesystem::file_type::regular)return false;
     QFile file(path);
     return !file.open(QIODevice::ReadOnly);
+}
+
+bool publishSharedCopy(const QString &temporary, const QString &destination) {
+    // The final name is published in one step and competing clients cannot overwrite it.
+#ifdef Q_OS_WIN
+    const auto extendedPath = [](const QString &path) {
+        const auto native = QDir::toNativeSeparators(path);
+        return native.startsWith("\\\\") ? "\\\\?\\UNC\\" + native.mid(2) : "\\\\?\\" + native;
+    };
+    const auto from = extendedPath(temporary), to = extendedPath(destination);
+    return MoveFileExW(reinterpret_cast<LPCWSTR>(from.utf16()), reinterpret_cast<LPCWSTR>(to.utf16()), 0);
+#elif defined(Q_OS_MACOS)
+    return renamex_np(QFile::encodeName(temporary).constData(), QFile::encodeName(destination).constData(), RENAME_EXCL) == 0;
+#else
+    std::error_code error;
+    std::filesystem::create_hard_link(nativePath(temporary), nativePath(destination), error);
+    if (error) return false;
+    QFile::remove(temporary);
+    return true;
+#endif
+}
+
+bool occupied(const QString &path) {
+    const QFileInfo info(path);
+    return info.exists() || info.isSymLink() || info.isJunction();
+}
+
+FileOperationResult copySharedFile(const Entry &entry, const QDir &destination,
+                                  const QString &root, QByteArray &buffer, const Cancel &cancel) {
+    const auto fail = [&](const QString &code, const QString &error) {
+        return FileOperationResult{entry.path, entryDisplayPath(entry), code, error, false};
+    };
+    const auto canceled = [&] { return cancel && cancel->load(); };
+    if (canceled()) return fail("canceled", "操作已取消");
+    if (root.isEmpty()) return fail("destination", "公用素材目录不可访问。请检查路径和连接。");
+    if (inside(entry.path, root)) return fail("already_shared", "该文件已在公用素材目录中。");
+
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(nativePath(entry.path), error)) ||
+        entry.version.isEmpty() || fileVersion(entry.path) != entry.version)
+        return fail("changed", "源文件已变化或无法访问，请刷新后重试。");
+    const QFileInfo info(displayPathForFile(entry.path));
+    const auto extension = info.suffix().toLower();
+    if (extension != "hdr" && extension != "exr")
+        return fail("format", "公用素材支持 HDR 和 EXR 文件。");
+    const auto target = destination.filePath(info.fileName());
+    if (occupied(target)) return fail("exists", "公用目录中已有同名文件。");
+
+    QFile input(entry.path);
+    if (!input.open(QIODevice::ReadOnly)) return fail("read", "无法读取源文件：" + input.errorString());
+    QFile staged(destination.filePath(".hdrshelf-copy-" + QUuid::createUuid().toString(QUuid::WithoutBraces) + ".part"));
+    if (!staged.open(QIODevice::WriteOnly | QIODevice::NewOnly))
+        return fail("write", "无法写入公用素材目录：" + staged.errorString());
+    auto cleanup = qScopeGuard([&staged] { staged.remove(); });
+    qint64 remaining = input.size();
+    if (remaining < 0) return fail("read", "无法读取源文件大小。");
+    while (remaining > 0) {
+        if (canceled()) return fail("canceled", "操作已取消");
+        const auto n = input.read(buffer.data(), std::min(remaining, qint64(buffer.size())));
+        if (n <= 0) return fail("read", "复制时无法完整读取源文件。");
+        if (staged.write(buffer.constData(), n) != n)
+            return fail("write", "写入公用素材目录失败：" + staged.errorString());
+        remaining -= n;
+    }
+    if (!staged.flush()) return fail("write", "写入公用素材目录失败：" + staged.errorString());
+    staged.close();
+    if (staged.error() != QFileDevice::NoError)
+        return fail("write", "关闭公用素材文件失败：" + staged.errorString());
+    if (fileVersion(entry.path) != entry.version)
+        return fail("changed", "复制时源文件发生变化，请刷新后重试。");
+    if (canceled()) return fail("canceled", "操作已取消");
+    if (!publishSharedCopy(staged.fileName(), target)) {
+        if (occupied(target)) return fail("exists", "公用目录中已有同名文件。");
+        return fail("publish", "无法完成公用素材复制。请检查共享目录的连接和重命名权限。");
+    }
+    cleanup.dismiss();
+    return {entry.path, entryDisplayPath(entry), "copied", {}, true};
 }
 }
 FileOperationResults trashFiles(const Entries &entries,const Cancel &cancel,const TrashFunction &trash) {
@@ -52,6 +134,17 @@ FileOperationResults trashFiles(const Entries &entries,const Cancel &cancel,cons
         }
         results<<r;
     }
+    return results;
+}
+FileOperationResults copyToSharedAssets(const Entries &entries, const QString &directory, const Cancel &cancel) {
+    const QDir destination(directory);
+    const auto root = !directory.isEmpty() && destination.isAbsolute() && destination.exists()
+        ? normalizedPath(directory) : QString();
+    QByteArray buffer(4 * 1024 * 1024, Qt::Uninitialized);
+    FileOperationResults results;
+    results.reserve(entries.size());
+    for (const auto &entry : entries)
+        results << copySharedFile(entry, destination, root, buffer, cancel);
     return results;
 }
 QList<QUrl> fileUrls(const Entries &entries) {QList<QUrl> out;QSet<QString> seen;for(const auto &e:entries)if(!seen.contains(e.path)){seen.insert(e.path);out<<QUrl::fromLocalFile(entryDisplayPath(e));}return out;}

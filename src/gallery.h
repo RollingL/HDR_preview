@@ -23,7 +23,7 @@ public:
     Qt::DropActions supportedDragActions() const override;
     const Entry &entry(int row) const { return entries_.at(row); }
     const Entries &entries() const { return entries_; }
-    void thumbnailReady(const QString &path);
+    void thumbnailReady(const QString &path, const Entry *updated = nullptr);
     bool hasThumbnail(const Entry &entry) const;
     void clearThumbnails() { images_.clear(); thumbnailFiles_.clear(); if(rowCount())emit dataChanged(index(0,0),index(rowCount()-1,0),{Qt::DecorationRole}); }
 signals:
@@ -66,6 +66,8 @@ public:
     bool resetReady() const;
     QString cacheDirectory() const;
     void setCacheDirectory(const QString &directory);
+    QString sharedAssetsDirectory() const;
+    QString setSharedAssetsDirectory(const QString &directory);
 signals:
     void duplicatesRequested();
     void diagnosticsRequested();
