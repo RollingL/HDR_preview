@@ -7,14 +7,16 @@
 - 实现：左侧“公用素材”位于“文件查重”上方。设置可保存共享目录，图库支持浏览、筛选和双击预览目录及子目录中的 HDR/EXR。从本地素材右键复制后自动刷新，同名文件保留在共享目录。
 - 素材详情的收藏按钮在已收藏时显示黄色实心星。已在 macOS 界面点击验证。
 - 自动化：macOS Release 构建成功，CTest 22/22 组通过。新增临时目录测试验证路径保存与切换、离线状态、预览和缩略图、复制后刷新，以及并发同名复制只保留一个完整目标。原生 Cocoa 公用素材、二维预览及环视测试通过。
-- 实机验收：此改动尚待 Windows 构建和真实服务器共享目录验证。
+- Windows 自动化：`c3352bb` 的 [Windows CI](https://github.com/RollingL/HDR_preview/actions/runs/47265066965) 通过 24/24 组测试，完成便携启动、解码和打包。公用素材的四个新增用例均通过。
+- [Windows x64 便携包](https://github.com/RollingL/HDR_preview/actions/runs/47265066965/artifacts/15809168255) 已下载核对 ZIP 完整性、x64 程序和 `BUILD_INFO.txt` 提交号。包内 ZIP 的 SHA-256 为 `b109212b830966e19d4b9270dacd75c5e0f8389d2416a5e4113b63821f47c77f`。
+- 实机验收：真实服务器共享目录仍待验证。
 
 ## macOS 开发基线验证（2026-12-03）
 
 - 从 GitHub `main` 全新克隆，验证提交 `f6713a184dc0264b55d0dc6af67ffc6c43f56d49`。程序和构建配置与 `v0.5.11` 一致。
 - 本机为原生 arm64、macOS 27.2.1（26B131）、Apple Clang 21.0.0、SDK 27.2。恢复项目内 `.tools/env`，131 个包的 URL 和 MD5 与锁文件一致。沙箱内下载因 DNS 失败，正常权限下恢复成功；依赖安装后重建了 `gdk-pixbuf` 加载器缓存。
 - `scripts/build-macos.sh` 的 Release 构建成功，CTest **22/22** 组通过（104.65 秒）。CTest 跳过 7 个 Windows junction 用例和 4 个需要原生窗口的 GPU 用例。原生 Cocoa 补跑二维预览 15 项和环视 7 项，均通过，覆盖了 4 个 GPU 用例。
-- 当前 `main` 的 [Windows CI](https://github.com/RollingL/HDR_preview/actions/runs/46461762619) 在编译前取消。Windows 自动化以 [v0.5.11 发布 CI](https://github.com/RollingL/HDR_preview/actions/runs/39363374667) 的 24/24 组为发布证据，0.5.11 仍待 Windows 实机验收。
+- 基线提交 `f6713a1` 的 [Windows CI](https://github.com/RollingL/HDR_preview/actions/runs/46461762619) 在编译前取消。[v0.5.11 发布 CI](https://github.com/RollingL/HDR_preview/actions/runs/39363374667) 的 24/24 组为发布包的自动化证据，0.5.11 仍待 Windows 实机验收。
 
 ## Claude Code 交接
 
