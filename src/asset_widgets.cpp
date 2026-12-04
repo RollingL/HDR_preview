@@ -147,7 +147,7 @@ void AssetDelegate::paint(QPainter *p,const QStyleOptionViewItem &o,const QModel
         const QString fmt=e.format.toUpper();const int width=o.fontMetrics.horizontalAdvance(fmt)+12;QRect chip(imageRect.right()-width-4,imageRect.bottom()-23,width,21);p->setPen(Qt::NoPen);p->setBrush(QColor(13,19,27,210));p->drawRoundedRect(chip,4,4);p->setPen(QColor("#edf2f8"));p->drawText(chip,Qt::AlignCenter,fmt);
         QRect checkbox(imageRect.left()+6,imageRect.top()+6,16,16);p->setBrush(QColor(13,19,27,180));p->setPen(QPen(selected?QColor(ui::SelectedBorder):QColor("#edf2f8"),1.5));p->drawRoundedRect(checkbox,3,3);if(selected)drawIcon(*p,QStringLiteral("check"),checkbox.adjusted(1,1,-1,-1),QColor("#edf2f8"));
     }
-    if(e.favorite)drawIcon(*p,QStringLiteral("star"),QRect(imageRect.right()-26,imageRect.top()+5,22,22),QColor("#f9c74f"));
+    if(e.favorite)drawIcon(*p,QStringLiteral("star-filled"),QRect(imageRect.right()-26,imageRect.top()+5,22,22),QColor("#f9c74f"));
     const int left=list?imageRect.right()+12:frame.left()+9;
     QRect name(left,list?frame.top()+8:imageRect.bottom()+8,frame.right()-left-8,23);
     QFont title=o.font;title.setPixelSize(16);title.setWeight(QFont::Medium);p->setFont(title);p->setPen(QColor(ui::TextPrimary));p->drawText(name,Qt::AlignVCenter,QFontMetrics(title).elidedText(index.data().toString(),Qt::ElideMiddle,name.width()));
