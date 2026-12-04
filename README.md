@@ -1,20 +1,19 @@
 # HDR Shelf / HDR 素材库
 
-Windows 11 x64 中文离线 HDR/EXR 素材预览与管理工具。C++20、Qt 6 Widgets、OpenImageIO、SQLite；Mac 用于开发与回归。
-
-**0.5.11 修复 Windows 打开所在文件夹的路径问题，并纳入此前审计与性能修复。本版尚待用户实机验收；0.5.10 原验收包保留。**
+Windows 11 x64 中文 HDR/EXR 素材预览与管理工具。本地图库支持离线使用，公用素材可从共享文件夹浏览和复制。项目使用 C++20、Qt 6 Widgets、OpenImageIO 和 SQLite，Apple Silicon Mac 用于开发与回归。
 
 ## 使用与下载
 
-[下载 0.5.11](https://github.com/RollingL/HDR_preview/releases/tag/v0.5.11)。私有仓库需要授权账号；完整解压 Windows ZIP 后运行 HDRShelf.exe。Release 同时保存校验文件和验证日志，不依赖 Actions 产物保留期。
+最新便携包为 **0.5.13**。该版本已移除软件更新功能，已收藏素材在缩略图和详情中显示黄色实心星。[下载 Windows x64 便携包](https://github.com/RollingL/HDR_preview/actions/runs/47301510813/artifacts/15824528580)
 
-- [使用说明](docs/USER_GUIDE.md)：图库、预览、文件操作、设置。
-- [当前状态与验证证据](docs/PROJECT_STATUS.md)：构建提交、验收、校验值与限制。
-- [数据备份与恢复](docs/RECOVERY.md)：用户数据独立于代码，不上传仓库。
+登录有仓库权限的 GitHub 账号下载。退出旧版，将便携 ZIP 完整解压到新目录后运行 `HDRShelf.exe`。构建提交、校验值和实机验收进度见 [当前项目状态](docs/PROJECT_STATUS.md)。
 
-## Claude Code 交接与新 Mac 初始化
+- 图库、公用素材、预览和设置见 [使用说明](docs/USER_GUIDE.md)。
+- 用户数据单独备份与恢复，流程见 [数据备份与恢复](docs/RECOVERY.md)。
 
-使用有权限的 GitHub 账号克隆 `main`，在仓库根目录启动 Claude Code。[CLAUDE.md](CLAUDE.md) 加载共享开发约定，[交接文档](docs/HANDOFF.md) 提供首轮提示、开发入口及验收边界。新 Apple Silicon Mac 从 [环境初始化](docs/NEW_MAC_SETUP.md) 开始。
+## 开发与交接
+
+以 GitHub `main` 为开发基线。[交接文档](docs/HANDOFF.md) 提供首轮提示、源码地图和验证入口。Claude Code 在仓库根目录通过 [CLAUDE.md](CLAUDE.md) 加载共享约定。新 Apple Silicon Mac 按 [环境初始化](docs/NEW_MAC_SETUP.md) 恢复依赖。
 
 ```sh
 ./scripts/bootstrap-macos.sh  # Apple Silicon，先安装 Xcode Command Line Tools
@@ -22,7 +21,7 @@ Windows 11 x64 中文离线 HDR/EXR 素材预览与管理工具。C++20、Qt 6 W
 ./scripts/run-macos.sh
 ```
 
-源码支持 Windows 11 x64；当前 Mac 锁文件只适用于 Apple Silicon，不把 Intel/Rosetta 当成已验证环境。Windows 使用 [CI](.github/workflows/windows.yml) 中固定的 Qt/vcpkg 工具链。
+Windows 构建使用 [GitHub Actions](.github/workflows/windows.yml) 中固定的 Qt 和 vcpkg 工具链。
 
 ## 功能与保护
 
@@ -34,4 +33,4 @@ Windows 11 x64 中文离线 HDR/EXR 素材预览与管理工具。C++20、Qt 6 W
 
 [文档索引](docs/README.md) · [产品约束](PRODUCT.md) · [界面规范](DESIGN.md) · [更新日志](docs/CHANGELOG.md) · [第三方许可](docs/THIRD_PARTY.md)
 
-历史阶段文档和参考图已从当前树移除，可从 [cc33325](https://github.com/RollingL/HDR_preview/tree/cc33325) 找回。Git 历史保留；当前源码、测试、脚本、依赖锁和文档不依赖旧电脑。仓库保持私有，个人/内部使用；项目发行许可尚未指定。
+审计、性能和历史 Mac 验证记录见 [归档索引](docs/README.md#历史记录)。仓库用于个人和内部使用，项目发行许可尚未指定。

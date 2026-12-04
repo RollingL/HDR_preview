@@ -1,13 +1,13 @@
 # 性能测量与最小优化 — 2026-10-09
 
-本文件记录 2026-10-09 的测量与验证。当时在修复分支先测量、确认瓶颈，再作最小优化，原 0.5.10 Release 和 main 未改动；该优化现已随 [0.5.11](RELEASE_0.5.11.md) 合入 main 并发布，并发和内存预算不变。使用场景偏外置硬盘，但该盘当时未连接；**以下是本机 SSD 合成素材测量，不是外置盘或 Windows 性能结论**。
+本文件记录 2026-10-09 的测量与验证。当时在修复分支先测量、确认瓶颈，再作最小优化，原 0.5.10 Release 和 main 未改动；该优化现已随 [0.5.11](../RELEASE_0.5.11.md) 合入 main 并发布，并发和内存预算不变。使用场景偏外置硬盘，但该盘当时未连接；**以下是本机 SSD 合成素材测量，不是外置盘或 Windows 性能结论**。
 
 ## 条件与方法
 
 - 基线 `0c43303`，优化源码 `3747557`；同一台 Apple M6、12 逻辑核、16 GiB、macOS 27.0.1 (26A434)，Qt 6.11.2、OpenImageIO 3.1.17，Release 构建。
 - 生产改动限于 UTC 时间戳读取、未变化筛选的短路、缩略图扫描线批次和普通 RGB 完整解码。新增的独立基准目标为 `EXCLUDE_FROM_ALL`，不混入常规 CTest 或应用包。
-- 基线只额外加了[缩略图阶段计时补丁](performance/2026-10-09/baseline-timing.patch)，没有优化逻辑。前后使用相同基准源码，编译和其他基准不与测量并行。
-- 固定合成图：4096×2048 RGB half ZIP 扫描线 EXR（30,992,978 字节）、同尺寸 Radiance HDR（31,021,018 字节）、8192×4096 RGB half ZIP EXR（124,647,811 字节）。像素由固定整数公式生成，含空间变化，不使用常量色图。前后复用同一文件，[文件 SHA-256](performance/2026-10-09/fixtures.json)已保存。
+- 基线只额外加了[缩略图阶段计时补丁](../performance/2026-10-09/baseline-timing.patch)，没有优化逻辑。前后使用相同基准源码，编译和其他基准不与测量并行。
+- 固定合成图：4096×2048 RGB half ZIP 扫描线 EXR（30,992,978 字节）、同尺寸 Radiance HDR（31,021,018 字节）、8192×4096 RGB half ZIP EXR（124,647,811 字节）。像素由固定整数公式生成，含空间变化，不使用常量色图。前后复用同一文件，[文件 SHA-256](../performance/2026-10-09/fixtures.json)已保存。
 - 扫描使用 100 子目录、10,000 个 49 字节 HDR；测元数据/目录枚举，不把小文件扫描冒充大图解码。扫描入库保持生产 64 项一批、每轮全新临时 SQLite。
 - 每项 1 次预热＋5 次测量，报告中位数。原生预览额外交换顺序复测，按 A→B→B→A 运行两组，前后各 10 个有效样本；每组预热均排除。
 - OS 文件缓存未清空，因此不是冷盘测试。生成素材、创建服务和数据库、校验输出不计入对应流水线计时；预览首帧计时则从构造窗口开始。每张缩略图使用空应用缓存；完整解码保留真实子进程、浮点临时文件和主进程载入。
@@ -43,9 +43,9 @@
 
 ## 原始数据与复现
 
-- [流水线前](performance/2026-10-09/pipeline-before-final.json) / [后](performance/2026-10-09/pipeline-after.json)：每一轮及 worker 读取、转换、写入时间。
-- [元数据定位](performance/2026-10-09/metadata-before.json)，[图库前](performance/2026-10-09/gallery-before.json) / [后](performance/2026-10-09/gallery-after.json)。
-- 原生预览：[A1](performance/2026-10-09/preview-before-final.jsonl)、[B1](performance/2026-10-09/preview-after.jsonl)、[B2](performance/2026-10-09/preview-after-repeat.jsonl)、[A2](performance/2026-10-09/preview-before-repeat.jsonl)。
+- [流水线前](../performance/2026-10-09/pipeline-before-final.json) / [后](../performance/2026-10-09/pipeline-after.json)：每一轮及 worker 读取、转换、写入时间。
+- [元数据定位](../performance/2026-10-09/metadata-before.json)，[图库前](../performance/2026-10-09/gallery-before.json) / [后](../performance/2026-10-09/gallery-after.json)。
+- 原生预览：[A1](../performance/2026-10-09/preview-before-final.jsonl)、[B1](../performance/2026-10-09/preview-after.jsonl)、[B2](../performance/2026-10-09/preview-after-repeat.jsonl)、[A2](../performance/2026-10-09/preview-before-repeat.jsonl)。
 
 按项目脚本配置 Release 后，显式构建基准。下列目录只用于新建合成素材，不指向真实素材目录；已有真实图片的只读测量可用 pipeline 的 `--image` 参数，工具生成数据仍位于独立 fixture 目录。
 

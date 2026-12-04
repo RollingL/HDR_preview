@@ -1,13 +1,9 @@
 # 项目开发约定
 
-## 当前状态
-
-当前发布版本 0.5.11 尚待用户实机验收，最后一次用户实机验收为 0.5.10。以 GitHub `main` 为接手来源，具体证据见 [当前状态](docs/PROJECT_STATUS.md)。
-
 ## 开始工作
 
-1. 先读 [交接文档](docs/HANDOFF.md)、[项目上下文](PROJECT_CONTEXT.md) 和 [当前状态](docs/PROJECT_STATUS.md)；新 Mac 再读 [环境初始化](docs/NEW_MAC_SETUP.md)。
-2. 检查 Git 状态和当前 phase，保留现有工作。
+1. 以 GitHub `main` 为开发基线。按 [交接文档](docs/HANDOFF.md) 核对 Git 状态和环境，保留现有工作。
+2. 从 [当前项目状态](docs/PROJECT_STATUS.md) 确认构建和实机验收证据。改动程序前读 [项目上下文](PROJECT_CONTEXT.md)，改动界面前读 [界面规范](DESIGN.md)。
 3. 用户后续明确指令优先于本文件。无需对已授权的常规开发反复请求许可。
 
 ## 分阶段执行
@@ -15,13 +11,13 @@
 - 获得新需求后按范围分阶段推进；每阶段说明目标、实施、测试、遗留问题。历史 Phase 1–6 仅供参考。
 - 阶段结束更新 `docs/PROJECT_STATUS.md`；架构决策变更同步 `PROJECT_CONTEXT.md`。
 - 标明“实现”“自动化通过”“实机验收”三个不同状态。
-- Phase 1 的 Windows 构建/解码/打包检查是跨平台风险门槛；未通过不得宣布门槛完成。
+- Windows 构建、解码和打包是程序变更的跨平台验证门槛，三项通过后记录对应提交。
 - 没有 Windows 实机证据，不得声明拖放、回收站、高 DPI 或性能目标已验收。
 - 允许为验证风险编写后续模块基础代码，但必须标记未验收，不能跳过检查点。
 
 ## 实现约束
 
-- C++20，Qt 6 Widgets，OpenImageIO，SQLite。首版中文、离线、Windows 11 x64。
+- C++20，Qt 6 Widgets，OpenImageIO，SQLite。交付平台为 Windows 11 x64，本地图库可离线使用。
 - UI 主线程不得执行大文件解码、哈希、逐字节比较或递归扫描。
 - 原生解码必须在可终止的独立进程中执行；限制内存、并发、超时。
 - 预览操作不写源素材；缓存有版本和容量限制；过期异步结果必须丢弃。

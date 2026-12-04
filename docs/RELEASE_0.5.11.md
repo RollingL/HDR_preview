@@ -8,7 +8,7 @@ Windows 现用 `SHParseDisplayName` 解析绝对文件路径，再调用 `SHOpen
 
 参考：[Qt 参数处理](https://doc.qt.io/qt-6/qprocess.html)、[Windows 文件选择接口](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shopenfolderandselectitems)、[后台解析建议](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shparsedisplayname)。
 
-本版同时收录此前修复分支的审计修复、收藏切换最近页修复和实测性能优化，详情见 CHANGELOG、AUDIT_FIXES_2026-10-09 与 PERFORMANCE_2026-10-09。无新依赖。继续提供 Windows x64 便携 ZIP，完整解压后运行 HDRShelf.exe。
+本版同时收录审计修复、收藏切换最近页修复和实测性能优化。继续提供 Windows x64 便携 ZIP，完整解压后运行 `HDRShelf.exe`。[版本改动](CHANGELOG.md) · [审计记录](archive/AUDIT_FIXES_2026-10-09.md) · [性能记录](archive/PERFORMANCE_2026-10-09.md)
 
 ## 验证
 
