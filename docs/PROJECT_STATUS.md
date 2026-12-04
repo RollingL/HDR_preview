@@ -5,7 +5,10 @@
 ## Windows 便携包 0.5.13
 
 - 0.5.12 验证版的软件更新触发用户实机卡巴斯基告警 `PDM:Trojan.Win32.Generic`。按用户要求移除软件更新入口、运行时脚本、自动安装和更新清单生成。
-- 本包包含公用素材和实心收藏星。通过完整解压便携 ZIP 使用，Windows CI 待核验。
+- 已收藏素材的图库缩略图和详情都显示黄色实心五角星。macOS 原生界面点击收藏验证通过。
+- 提交 `b6fcb8f` 的 [Windows CI](https://github.com/RollingL/HDR_preview/actions/runs/47301510813) 通过 24 组测试、隔离环境便携启动和解码自检，完成打包。
+- [Windows x64 便携包](https://github.com/RollingL/HDR_preview/actions/runs/47301510813/artifacts/15824528580) 已下载校验 ZIP 完整性、x64 程序、版本和构建提交。包内未发现旧更新脚本和清单。ZIP 的 SHA-256 为 `c039875cfdcdb51b735365055cd673f92a7bb3089adfb02dbab12d3bf99bd363`。
+- Windows 实机上的卡巴斯基复测待确认。
 
 ## 公用素材与收藏按钮
 
