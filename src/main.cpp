@@ -9,6 +9,7 @@
 #include <QSettings>
 #endif
 #include "worker.h"
+#include "scan.h"
 #include "decode.h"
 #include "catalog.h"
 #include "gallery.h"
@@ -65,6 +66,7 @@ private:
 };
 int main(int argc,char **argv) {
     if(argc==2 && QString::fromLocal8Bit(argv[1])=="--self-test") { QCoreApplication app(argc,argv);return hdr::runPackagedSelfTest(); }
+    if(argc==2 && QString::fromLocal8Bit(argv[1])=="--scan") { QCoreApplication app(argc,argv);return hdr::runScanWorker(); }
     if(argc==4 && QString::fromLocal8Bit(argv[1])=="--decode") {
         QCoreApplication app(argc,argv);
         return hdr::runWorker(app.arguments()[2],app.arguments()[3]);
@@ -72,6 +74,7 @@ int main(int argc,char **argv) {
     hdr::configureGraphics();
     QApplication app(argc,argv);
     app.setOrganizationName("HDRShelf"); app.setApplicationName("HDRShelf"); app.setApplicationVersion(QStringLiteral(HDRSHELF_VERSION));
+    hdr::ScanService::setWorkerExecutable(QCoreApplication::applicationFilePath());
     qRegisterMetaType<hdr::Entries>(); qRegisterMetaType<hdr::DecodeResult>();
     QTemporaryDir smokeDir;
     const bool smoke=app.arguments().contains("--smoke-test");

@@ -107,6 +107,24 @@ private slots:
         QCOMPARE(qvariant_cast<DecodeResult>(results[0][0]).code,QString("corrupt"));
         QVERIFY(qvariant_cast<DecodeResult>(results[1][0]).error.isEmpty());QVERIFY(QFile::exists(decoder.thumbnailPath(b)));
     }
+    void fullPreviewReportsCurrentVersionAndUnavailableSources(){
+        const auto root=temp.filePath("source-check");QVERIFY(QDir().mkpath(root));
+        Entry entry;entry.path=sample("source-check/scene.exr");QVERIFY(!entry.path.isEmpty());
+        entry.version=fileVersion(entry.path);
+        QFile file(entry.path);QVERIFY(file.open(QIODevice::Append));QCOMPARE(file.write("revision"),qint64(8));file.close();
+        const auto current=fileVersion(entry.path);QVERIFY(current!=entry.version);
+        DecodeService decoder(temp.filePath("source-check-cache"));QSignalSpy results(&decoder,&DecodeService::ready);
+        decoder.requestFull(entry,{root});QTRY_COMPARE_WITH_TIMEOUT(results.size(),1,15000);
+        const auto changed=qvariant_cast<DecodeResult>(results.takeFirst()[0]);
+        QCOMPARE(changed.code,"changed");QCOMPARE(changed.metadata["sourceVersion"].toString(),current);
+        QCOMPARE(changed.metadata["sourceSize"].toInteger(),QFileInfo(entry.path).size());QVERIFY(!changed.image);
+        QVERIFY(QFile::remove(entry.path));
+        decoder.requestFull(entry,{root});QTRY_COMPARE_WITH_TIMEOUT(results.size(),1,15000);
+        QCOMPARE(qvariant_cast<DecodeResult>(results.takeFirst()[0]).code,"missing");
+        QVERIFY(QDir().rmdir(root));
+        decoder.requestFull(entry,{root});QTRY_COMPARE_WITH_TIMEOUT(results.size(),1,15000);
+        QCOMPARE(qvariant_cast<DecodeResult>(results.takeFirst()[0]).code,"offline");
+    }
     void workerCrashRecovery(){
         auto crash=sample("crash-fixture.exr"),good=sample("recovery.exr");
         DecodeService decoder(temp.filePath("recovery-cache"));QSignalSpy results(&decoder,&DecodeService::ready);

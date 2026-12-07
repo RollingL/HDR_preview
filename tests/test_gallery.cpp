@@ -33,6 +33,7 @@
 #include <functional>
 #include <algorithm>
 #include <QSettings>
+#include <QSaveFile>
 #include <QMenu>
 #include <QMessageBox>
 #include <QLabel>
@@ -41,7 +42,6 @@
 #include <QScrollArea>
 #include "scan.h"
 #include <QTreeWidgetItemIterator>
-#include <QSemaphore>
 #include <QScopeGuard>
 #include <OpenImageIO/imageio.h>
 using namespace hdr;
@@ -63,6 +63,12 @@ class GalleryTests final : public QObject {
         catalog.decoded(result); if(favorite)catalog.setFavorites({e},true);
         QImage thumbnail(64,32,QImage::Format_RGB32);thumbnail.fill(Qt::darkCyan);thumbnail.save(decoder.thumbnailPath(e));
         return e;
+    }
+    static bool solidHdr(const QString &path,int width,bool red) {
+        QSaveFile file(path);
+        const auto pixel=QByteArray::fromHex(red?"cc100081":"10cc0081");
+        const auto bytes=QByteArray("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X ")+QByteArray::number(width)+'\n'+pixel.repeated(width*2);
+        return file.open(QIODevice::WriteOnly)&&file.write(bytes)==bytes.size()&&file.commit();
     }
 private slots:
     void initTestCase() { qRegisterMetaType<Entries>(); qRegisterMetaType<DecodeResult>(); }
@@ -531,6 +537,100 @@ private slots:
         QVERIFY(window.setSharedAssetsDirectory({}).isEmpty());
         QVERIFY(window.findChild<QLabel *>("galleryEmptyState")->text().contains("在设置中"));
     }
+    void sharedThumbnailMetadataSurvivesRestart() {
+        QTemporaryDir tmp;QVERIFY(tmp.isValid());
+        const auto root=tmp.filePath("shared");QVERIFY(QDir().mkpath(root));
+        const auto a=root+"/a.hdr",b=root+"/b.hdr";
+        QVERIFY(solidHdr(a,4,true));QVERIFY(solidHdr(b,6,false));
+        const auto reset=qScopeGuard([]{QSettings().remove("gallery/sharedAssetsDirectory");});
+        QSettings().setValue("gallery/sharedAssetsDirectory",root);
+        Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());
+        DecodeService decoder(tmp.filePath("cache"));
+        const auto openShared=[&](GalleryWindow &window){window.show();window.findChild<QPushButton*>("sharedAssetsButton")->click();};
+        const auto warmed=[&](const QString &path,int width){
+            Entry entry;entry.path=normalizedPath(path);entry.version=fileVersion(entry.path);
+            return readCachedThumbnailMetadata(decoder.cacheDirectory(),entry)&&entry.width==width&&entry.height==2&&entry.channels==3&&!entry.color.isEmpty();
+        };
+        {
+            GalleryWindow window(catalog,decoder);openShared(window);
+            QTRY_VERIFY_WITH_TIMEOUT(warmed(a,4)&&warmed(b,6)&&window.readsIdle(),15000);
+        }
+        {
+            GalleryWindow window(catalog,decoder);QSignalSpy launched(&decoder,&DecodeService::started);openShared(window);
+            const auto *source=window.findChild<GalleryModel*>();QVERIFY(source);
+            QTRY_COMPARE(source->rowCount(),2);
+            for(const auto &e:source->entries()){QCOMPARE(e.status,"ready");QCOMPARE(e.width,e.path.endsWith("a.hdr")?4:6);}
+            QTest::qWait(100);QCOMPARE(launched.size(),0);
+        }
+        Entry stale;stale.path=normalizedPath(b);stale.version=fileVersion(stale.path);
+        QFile broken(decoder.thumbnailPath(stale));QVERIFY(broken.open(QIODevice::WriteOnly|QIODevice::Truncate));
+        QCOMPARE(broken.write("bad PNG"),qint64(7));broken.close();
+        {
+            GalleryWindow window(catalog,decoder);QSignalSpy launched(&decoder,&DecodeService::started);openShared(window);
+            QTRY_VERIFY_WITH_TIMEOUT(warmed(b,6)&&window.readsIdle(),15000);
+            QVERIFY(warmed(a,4));QCOMPARE(launched.size(),1);
+        }
+    }
+    void replacedPreviewRefreshesThumbnailAndReusesWindow_data() {
+        QTest::addColumn<bool>("shared");
+        QTest::newRow("local-index")<<false;
+        QTest::newRow("shared-directory")<<true;
+    }
+    void replacedPreviewRefreshesThumbnailAndReusesWindow() {
+        QFETCH(bool,shared);
+        QTemporaryDir tmp;QVERIFY(tmp.isValid());
+        const auto root=tmp.filePath("materials");QVERIFY(QDir().mkpath(root));
+        const auto path=root+"/trial.hdr";QVERIFY(solidHdr(path,4,true));
+        const auto reset=qScopeGuard([]{QSettings().remove("gallery/sharedAssetsDirectory");});
+        Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());
+        if(shared)QSettings().setValue("gallery/sharedAssetsDirectory",root);
+        else catalog.addRoot(root);
+        DecodeService decoder(tmp.filePath("cache"));GalleryWindow window(catalog,decoder);window.show();
+        window.findChild<QPushButton*>(shared?"sharedAssetsButton":"refreshButton")->click();
+        auto *view=window.findChild<QListView*>("galleryView");auto *source=window.findChild<GalleryModel*>();
+        QVERIFY(view&&source);
+        const auto picture=[&]{return view->model()->index(0,0).data(Qt::DecorationRole).value<QPixmap>();};
+        const auto open=[&]{return QMetaObject::invokeMethod(view,"doubleClicked",Qt::DirectConnection,Q_ARG(QModelIndex,view->model()->index(0,0)));};
+        QTRY_VERIFY_WITH_TIMEOUT(!picture().isNull()&&window.readsIdle(),15000);
+        QVERIFY(open());auto *preview=window.findChild<PreviewDialog*>();QVERIFY(preview);
+        QTRY_COMPARE_WITH_TIMEOUT(preview->displayedRegion().size(),QSize(4,2),15000);
+        preview->close();QVERIFY(!preview->isVisible());QVERIFY(preview->displayedRegion().isEmpty());
+        const auto oldVersion=source->entry(0).version;QVERIFY(solidHdr(path,6,false));
+        window.setReadingPaused(true);
+        QSignalSpy changed(preview,&PreviewDialog::sourceInvalidated);
+        QVERIFY(open());QTRY_COMPARE_WITH_TIMEOUT(changed.size(),1,15000);
+        QCOMPARE(source->entry(0).version,fileVersion(path));QVERIFY(source->entry(0).version!=oldVersion);
+        if(!shared)QCOMPARE(catalog.entries().front().version,source->entry(0).version);
+        QVERIFY(picture().isNull());
+        preview->close();window.setReadingPaused(false);
+        QTRY_VERIFY_WITH_TIMEOUT(!picture().isNull()&&picture().toImage().pixelColor(0,0).green()>150,15000);
+        QVERIFY(open());QCOMPARE(window.findChildren<PreviewDialog*>().size(),1);QVERIFY(preview->isVisible());
+        QTRY_COMPARE_WITH_TIMEOUT(preview->displayedRegion().size(),QSize(6,2),15000);
+        preview->close();QVERIFY(preview->displayedRegion().isEmpty());
+    }
+    void sharedPartialScanReportsUnreadableDirectory() {
+#ifdef Q_OS_WIN
+        QSKIP("This temporary permission fixture uses POSIX directory modes");
+#else
+        QTemporaryDir tmp;QVERIFY(tmp.isValid());
+        const auto root=tmp.filePath("shared"),blocked=root+"/blocked";QVERIFY(QDir().mkpath(blocked));
+        QVERIFY(solidHdr(root+"/good.hdr",4,true));QVERIFY(solidHdr(blocked+"/hidden.hdr",6,false));
+        const auto original=QFileInfo(blocked).permissions();
+        const auto restore=qScopeGuard([&]{QFile::setPermissions(blocked,original);QSettings().remove("gallery/sharedAssetsDirectory");});
+        QVERIFY(QFile::setPermissions(blocked,{}));
+        if(QFileInfo(blocked).isReadable())QSKIP("Directory permissions are bypassed by the current account");
+        QSettings().setValue("gallery/sharedAssetsDirectory",root);
+        Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));
+        GalleryWindow window(catalog,decoder);window.setReadingPaused(true);window.show();
+        window.findChild<QPushButton*>("sharedAssetsButton")->click();
+        auto *view=window.findChild<QListView*>("galleryView");auto *status=window.findChild<QLabel*>("galleryTaskStatus");
+        QVERIFY(view&&status);
+        QTRY_COMPARE(view->model()->rowCount(),1);
+        QVERIFY(status->text().contains("1 个目录未读取"));
+        QVERIFY(QFile::setPermissions(blocked,original));window.findChild<QPushButton*>("refreshButton")->click();
+        QTRY_COMPARE(view->model()->rowCount(),2);QVERIFY(!status->text().contains("未读取"));
+#endif
+    }
     void wheelSizingFavoriteMenuAndArrowSort() {
         QTemporaryDir tmp;Catalog catalog(tmp.filePath("data"));QVERIFY(catalog.open());DecodeService decoder(tmp.filePath("cache"));
         add(catalog,decoder,tmp.filePath("a.hdr"),4);add(catalog,decoder,tmp.filePath("b.hdr"),8);
@@ -808,22 +908,24 @@ private slots:
         DecodeService decoder(CacheStore::thumbnails(cache));GalleryWindow window(catalog,decoder);window.setReadingPaused(true);
         auto *view=window.findChild<QListView*>("galleryView");view->selectAll();
         auto *scanner=window.findChild<ScanService*>();QVERIFY(scanner);
-        auto reached=std::make_shared<QSemaphore>(),gate=std::make_shared<QSemaphore>();
-        connect(scanner,&ScanService::progress,scanner,[reached,gate,blocked=false](int,int) mutable {
-            if(!blocked){blocked=true;reached->release();gate->acquire();}
-        },Qt::DirectConnection);
+        const auto currentVersion=[&]{for(const auto &row:catalog.entries())if(row.path==e.path)return row.version;return QString();};
+        bool requested=false;
+        connect(scanner,&ScanService::progress,&window,[&](int,int) {
+            if(requested)return;
+            requested=true;
+            QVERIFY(scanner->busy());
+            QFile f(e.path);
+            QVERIFY(f.open(QIODevice::WriteOnly|QIODevice::Truncate));
+            QCOMPARE(f.write("new longer fixture"),qint64(18));
+            f.close();
+            window.findChild<QAction*>("refreshSelectedAction")->trigger();
+            QCOMPARE(currentVersion(),e.version);
+            QVERIFY(!window.readsIdle());
+        });
         QSignalSpy finished(scanner,&ScanService::finished);
         window.findChild<QPushButton*>("refreshButton")->click();
-        auto unblock=qScopeGuard([gate]{gate->release();});
-        QVERIFY(reached->tryAcquire(1,5000));
-        {QFile f(e.path);QVERIFY(f.open(QIODevice::WriteOnly|QIODevice::Truncate));f.write("new longer fixture");}
-        const auto currentVersion=[&]{for(const auto &row:catalog.entries())if(row.path==e.path)return row.version;return QString();};
-        window.findChild<QAction*>("refreshSelectedAction")->trigger();
-        QTest::qWait(500);
-        QCOMPARE(currentVersion(),e.version);
-        QVERIFY(!window.readsIdle());
-        gate->release();unblock.dismiss();
         QTRY_COMPARE(finished.size(),1);QVERIFY(finished.front().front().toBool());
+        QVERIFY(requested);
         QTRY_COMPARE(currentVersion(),fileVersion(e.path));QTRY_VERIFY(window.readsIdle());
         QVERIFY(QFile::exists(e.path));QVERIFY(window.readingPaused());
     }

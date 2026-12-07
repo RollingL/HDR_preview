@@ -1,8 +1,10 @@
 #pragma once
 #include "types.h"
+#include <QElapsedTimer>
 #include <QOpenGLWidget>
 #include <QOpenGLFunctions_3_3_Core>
 #include <QOpenGLShaderProgram>
+#include <memory>
 namespace hdr {
 class GpuImageView final : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core {
     Q_OBJECT
@@ -21,7 +23,7 @@ public:
     void one();
     double zoomScale() const { return scale_; }
     quint64 textureUploads() const { return uploads_; }
-    bool renderBusy() const { return image_ && (dirty_ || building_); }
+    bool renderBusy() const { return image_ && !broken_ && (dirty_ || uploadLayer_>=0 || building_); }
     QPointF imagePointAt(const QPointF &position) const { return center_+(position-QPointF(width()/2.,height()/2.))/scale_; }
 signals:
     void changed();
@@ -37,12 +39,17 @@ protected:
     void mouseReleaseEvent(QMouseEvent*) override;
 private:
     void fail(const QString &reason);
+    void cleanupGL();
+    bool prepareTextures();
+    bool uploadRows(const QElapsedTimer &paintTime);
     bool buildMipmaps();
     void releaseTextures();
     std::shared_ptr<FloatImage> image_;
-    QOpenGLShaderProgram program_, reduction_;
+    std::unique_ptr<QOpenGLShaderProgram> program_, reduction_;
     GLuint texture_=0,tailTexture_=0,mipFramebuffer_=0,vao_=0;
     quint64 uploads_=0;
+    qint64 uploadNs_=0;
+    int uploadLayer_=-1,uploadRow_=0,textureLayers_=0;
     int tileWidth_=1,tileHeight_=1,tileColumns_=1;
     int tileLastLevel_=0,lastLevel_=0,buildLevel_=1,buildLayer_=0;
     bool building_=false;

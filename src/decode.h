@@ -17,7 +17,7 @@ public:
     // Applies to subsequently started jobs; zero/negative deadlines are rejected.
     void setWorkerTimeout(int milliseconds);
     quint64 request(const Entry &entry,bool preview=false,const QRect &region={});
-    quint64 requestFull(const Entry &entry);
+    quint64 requestFull(const Entry &entry,const QStringList &managedRoots={});
     void cancelPreview();
     void cancelAll();
     QString cacheDirectory() const { return cache_; }
@@ -30,10 +30,9 @@ signals:
     void started(quint64 id);
     void ready(const hdr::DecodeResult &result);
 private:
-    struct Job { quint64 id=0; Entry entry; bool preview=false; QRect region; bool full=false; };
+    struct Job { quint64 id=0; Entry entry; bool preview=false; QRect region; bool full=false; QStringList managedRoots{}; };
     void startNext();
     void complete(int code,QProcess::ExitStatus status);
-    void verifySource(DecodeResult result);
     void deliver(DecodeResult result);
     void releaseJob();
     QFutureWatcher<DecodeResult> reader_;

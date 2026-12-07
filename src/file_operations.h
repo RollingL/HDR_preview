@@ -6,6 +6,7 @@ namespace hdr {
 struct FileOperationResult {
     QString path, displayPath, code, error;
     bool success=false;
+    QString remainingTemporaryPath{};
 };
 using FileOperationResults=QVector<FileOperationResult>;
 using TrashFunction=std::function<bool(const QString &,QString *)>;

@@ -17,12 +17,13 @@
 #include <QTextEdit>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QtConcurrent>
 #ifndef Q_OS_WIN
 #include <unistd.h>
 #endif
 using namespace hdr;
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
 namespace {
 bool runAclTool(const QString &program,const QStringList &arguments,QByteArray *output=nullptr) {
     QProcess process;process.start(program,arguments);
@@ -72,7 +73,9 @@ private slots:
         const auto source = makeFile(dir.filePath("Source.exr"));
         QCOMPARE(copyToSharedAssets({source}, dir.filePath("offline")).front().code, QString("destination"));
         const auto canceled = std::make_shared<std::atomic_bool>(true);
-        QCOMPARE(copyToSharedAssets({source}, shared, canceled).front().code, QString("canceled"));
+        const auto result = copyToSharedAssets({source}, shared, canceled).front();
+        QCOMPARE(result.code, QString("canceled"));
+        QVERIFY(result.remainingTemporaryPath.isEmpty());
         QFile revised(source.path);
         QVERIFY(revised.open(QIODevice::Append));
         QVERIFY(revised.write("changed") > 0);
@@ -80,6 +83,63 @@ private slots:
         QCOMPARE(copyToSharedAssets({source}, shared).front().code, QString("changed"));
         QVERIFY(QDir(shared).entryList(QDir::Files | QDir::Hidden).isEmpty());
         QVERIFY(QFileInfo::exists(source.path));
+    }
+    void sharedCopyReportsLeftoverWhenCleanupIsDenied() {
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto shared = dir.filePath("shared");
+        QVERIFY(QDir().mkpath(shared));
+        const auto source = makeFile(dir.filePath("Source.exr"));
+        QVERIFY(!source.version.isEmpty());
+        const auto existing = makeFile(dir.filePath("shared/Existing.hdr"));
+        QVERIFY(!existing.version.isEmpty());
+#ifdef Q_OS_WIN
+        QByteArray identity;
+        if (!runAclTool("whoami", {"/user", "/fo", "csv", "/nh"}, &identity))
+            QSKIP("whoami is unavailable for the temporary Windows ACL fixture");
+        const auto sid = QRegularExpression("S-[0-9]+(?:-[0-9]+)+").match(QString::fromLocal8Bit(identity)).captured();
+        if (sid.isEmpty()) QSKIP("Unable to determine current Windows user SID");
+        const auto target = QDir::toNativeSeparators(shared);
+        const auto restore = [&] { return runAclTool("icacls", {target, "/remove:d", "*" + sid, "/T", "/C", "/Q"}); };
+#else
+        const auto restore = [&] { return runAclTool("/bin/chmod", {"-RN", shared}); };
+#endif
+        auto restoreOnExit = qScopeGuard([&] { if (!restore()) qWarning("Failed to restore the temporary copy ACL"); });
+#ifdef Q_OS_WIN
+        if (!runAclTool("icacls", {target, "/deny", "*" + sid + ":(OI)(CI)(DE,DC)", "/Q"}))
+            QSKIP("Filesystem does not support the temporary Windows ACL fixture");
+#else
+        if (!runAclTool("/bin/chmod", {"+a", "everyone deny delete_child", shared}) ||
+            !runAclTool("/bin/chmod", {"+a", "everyone deny delete,file_inherit,only_inherit", shared}))
+            QSKIP("Filesystem does not support the temporary macOS ACL fixture");
+#endif
+        const auto probe = makeFile(dir.filePath("shared/acl-probe.txt"));
+        QVERIFY(!probe.version.isEmpty());
+        if (QFile::remove(probe.path)) QSKIP("Temporary ACL did not deny removal");
+
+        const auto result = copyToSharedAssets({source}, shared).front();
+        QVERIFY(!result.success);
+        QCOMPARE(result.code, QString("publish"));
+        QVERIFY(!result.error.isEmpty());
+        const auto partials = QDir(shared).entryList({".hdrshelf-copy-*.part"}, QDir::Files | QDir::Hidden);
+        QCOMPARE(partials.size(), 1);
+        QCOMPARE(result.remainingTemporaryPath, QDir(shared).filePath(partials.front()));
+        QFile partial(result.remainingTemporaryPath);
+        QVERIFY(partial.open(QIODevice::ReadOnly));
+        QCOMPARE(partial.readAll(), QByteArray("temporary fixture"));
+        partial.close();
+        QVERIFY(!QFileInfo::exists(dir.filePath("shared/Source.exr")));
+        QCOMPARE(fileVersion(source.path), source.version);
+        QFile original(existing.path);
+        QVERIFY(original.open(QIODevice::ReadOnly));
+        QCOMPARE(original.readAll(), QByteArray("temporary fixture"));
+        original.close();
+        QVERIFY(restore());
+        restoreOnExit.dismiss();
+#else
+        QSKIP("This platform does not have a temporary delete-denial ACL fixture");
+#endif
     }
     void changedMissingAndEmptyVersionsNeverReachTrash() {
         QTemporaryDir dir;auto changed=makeFile(dir.filePath("Changed.HDR"));auto missing=changed;missing.path=dir.filePath("Missing.EXR");auto empty=makeFile(dir.filePath("Empty.HDR"));empty.version.clear();

@@ -91,6 +91,17 @@ QString cacheKey(const QString &path, const QString &version) {
     return QString::fromLatin1(QCryptographicHash::hash((path + '\n' + version + "\ndecode-v1:reinhard:srgb").toUtf8(), QCryptographicHash::Sha256).toHex());
 }
 static float clean(float v) { return std::isfinite(v) ? std::max(0.f, v) : 0.f; }
+void toneMapRow(const float *rgba, uchar *destination, int width, float gain, bool reinhard) {
+    for (int x = 0; x < width; ++x, rgba += 4, destination += 4) {
+        for (int c = 0; c < 3; ++c) {
+            double v = double(clean(rgba[c])) * gain;
+            v = reinhard ? v / (1. + v) : std::min(1., v);
+            v = v <= .0031308 ? 12.92 * v : 1.055 * std::pow(v, 1. / 2.4) - .055;
+            destination[c] = uchar(std::clamp(std::lround(v * 255.), 0L, 255L));
+        }
+        destination[3] = uchar(std::clamp(clean(rgba[3]), 0.f, 1.f) * 255.f + .5f);
+    }
+}
 QImage toneMap(const FloatImage &src, double ev, bool reinhard, const Cancel &cancel) {
     if (src.width <= 0 || src.height <= 0 || src.pixels.size() != qint64(src.width) * src.height * 4) return {};
     QImage out(src.width, src.height, QImage::Format_RGBA8888);
@@ -98,17 +109,7 @@ QImage toneMap(const FloatImage &src, double ev, bool reinhard, const Cancel &ca
     const float gain = float(std::exp2(std::clamp(ev, -10., 10.)));
     for (int y = 0; y < src.height; ++y) {
         if(cancel && cancel->load(std::memory_order_relaxed)) return {};
-        auto dst = out.scanLine(y);
-        const float *p = src.pixels.constData() + qint64(y) * src.width * 4;
-        for (int x = 0; x < src.width; ++x, p += 4, dst += 4) {
-            for (int c = 0; c < 3; ++c) {
-                double v = double(clean(p[c])) * gain;
-                v = reinhard ? v / (1. + v) : std::min(1., v);
-                v = v <= .0031308 ? 12.92 * v : 1.055 * std::pow(v, 1. / 2.4) - .055;
-                dst[c] = uchar(std::clamp(std::lround(v * 255.), 0L, 255L));
-            }
-            dst[3] = uchar(std::clamp(clean(p[3]), 0.f, 1.f) * 255.f + .5f);
-        }
+        toneMapRow(src.pixels.constData() + qint64(y) * src.width * 4, out.scanLine(y), src.width, gain, reinhard);
     }
     return out;
 }

@@ -1,4 +1,5 @@
 #include "worker.h"
+#include "scan.h"
 #include "types.h"
 #include <OpenImageIO/imageio.h>
 #include <QJsonDocument>
@@ -9,12 +10,14 @@
 #include <QColorTransform>
 #include <QRgbaFloat>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QTemporaryDir>
 #include <QLockFile>
 #include <QFileInfo>
 #include <QProcess>
 #include <QCoreApplication>
 #include <QThread>
+#include <QTimeZone>
 #include <cmath>
 #include <algorithm>
 #ifdef Q_OS_WIN
@@ -24,13 +27,28 @@
 #endif
 namespace hdr {
 namespace {
-struct DecodeError { QString code, message; };
-void fail(const QString &code,const QString &message) { throw DecodeError{code,message}; }
+struct DecodeError { QString code, message; QJsonObject metadata; };
+[[noreturn]] void fail(const QString &code,const QString &message,const QJsonObject &metadata={}) { throw DecodeError{code,message,metadata}; }
+void checkSourceVersion(const QJsonObject &request,const QString &message) {
+    const auto path=request["path"].toString(),version=fileVersion(path);
+    if(version.isEmpty()) {
+        for(const auto &value:request["managedRoots"].toArray()) {
+            const auto root=value.toString();
+            if(!root.isEmpty()&&!QFileInfo(root).isDir())fail("offline","位置不可用，请重新连接后重试");
+        }
+        fail("missing","文件已丢失或无法访问");
+    }
+    if(version!=request["version"].toString()) {
+        const QFileInfo info(path);
+        fail("changed",message,{{"sourceVersion",version},{"sourceSize",info.size()},
+                               {"sourceModified",info.lastModified(QTimeZone::UTC).toMSecsSinceEpoch()}});
+    }
+}
 QJsonObject decode(const QJsonObject &req, const QString &output) {
     QElapsedTimer totalTimer;totalTimer.start();
     qint64 readNs=0,convertNs=0,writeNs=0;
     const QString path=req["path"].toString();
-    if(fileVersion(path)!=req["version"].toString()) fail("changed","文件已变化，请刷新后重试");
+    checkSourceVersion(req,"文件已变化，请重新打开预览");
     QFile probe(path);
     if(!probe.open(QIODevice::ReadOnly)) fail("permission","无法读取文件："+probe.errorString());
     auto magic=probe.read(16); probe.close();
@@ -176,10 +194,10 @@ QJsonObject decode(const QJsonObject &req, const QString &output) {
     }
     input->close();
     if(full) {
-        if(fileVersion(path)!=req["version"].toString()) fail("changed","解码期间文件发生变化");
         QElapsedTimer commitTimer;commitTimer.start();
         if(!fullOutput.commit()) fail("io","无法保存完整原图临时数据");
         writeNs+=commitTimer.nsecsElapsed();
+        checkSourceVersion(req,"解码期间文件发生变化");
         const QJsonObject timing{{"totalMs",totalTimer.elapsed()},{"readMs",readNs/1000000.},{"convertMs",convertNs/1000000.},{"writeMs",writeNs/1000000.}};
         return {{"metadata",meta},{"timing",timing},{"width",w},{"height",h},{"region",QJsonArray{0,0,w,h}}};
     }
@@ -191,12 +209,12 @@ QJsonObject decode(const QJsonObject &req, const QString &output) {
         result[i*4+3]=counts[i]?float(alpha/counts[i]):0.f;
     }
     convertNs+=stageTimer.nsecsElapsed();
-    if(fileVersion(path)!=req["version"].toString()) fail("changed","解码期间文件发生变化");
     stageTimer.restart();
     QSaveFile out(output+".float");
     qint64 bytes=qint64(result.size())*qint64(sizeof(float));
     if(!out.open(QIODevice::WriteOnly) || out.write(reinterpret_cast<const char *>(result.constData()),bytes)!=bytes || !out.commit()) fail("io","无法写入临时预览数据");
     writeNs+=stageTimer.nsecsElapsed();
+    checkSourceVersion(req,"解码期间文件发生变化");
     const QJsonObject timing{{"totalMs",totalTimer.elapsed()},{"readMs",readNs/1000000.},{"convertMs",convertNs/1000000.},{"writeMs",writeNs/1000000.}};
     return {{"metadata",meta},{"timing",timing},{"width",w},{"height",h},{"region",QJsonArray{region.x(),region.y(),region.width(),region.height()}}};
 }
@@ -236,7 +254,7 @@ int runWorker(const QString &request,const QString &response) {
         }
         applyMemoryLimit(req["full"].toBool(false));
         result=decode(req,response);
-    } catch(const DecodeError &e) { result={{"code",e.code},{"error",e.message}}; }
+    } catch(const DecodeError &e) { result={{"code",e.code},{"error",e.message},{"metadata",e.metadata}}; }
       catch(const std::bad_alloc &) { result={{"code","memory"},{"error","图像超过解码内存限制"}}; }
       catch(const std::exception &e) { result={{"code","corrupt"},{"error",QString::fromUtf8(e.what())}}; }
     QSaveFile out(response);
@@ -268,6 +286,23 @@ int runPackagedSelfTest() {
         float pixel[4]{};if(floats.read(reinterpret_cast<char *>(pixel),sizeof(pixel))!=sizeof(pixel)) return 19;
         if(std::abs(pixel[0]-.5f)>.005f || std::abs(pixel[3]-1.f)>.005f) return 20;
     }
+    // Exercise the scanner's redirected stdin/stdout on the packaged GUI binary.
+    ScanService::setWorkerExecutable(QCoreApplication::applicationFilePath());
+    ScanService scanner;
+    scanner.setWorkerTimeout(10000);
+    QEventLoop loop;
+    QStringList formats;
+    bool done=false,failed=true;
+    QObject::connect(&scanner,&ScanService::batch,&loop,[&](const Entries &entries){
+        for(const auto &entry:entries)if(!entry.version.isEmpty())formats.append(entry.format);
+    });
+    QObject::connect(&scanner,&ScanService::finished,&loop,[&](bool canceled){
+        done=true;failed=canceled;loop.quit();
+    });
+    scanner.start({directory.path()},{},{});
+    if(!done)loop.exec();
+    formats.sort();
+    if(failed||formats!=QStringList{"exr","hdr"})return 21;
     return 0;
 }
 
