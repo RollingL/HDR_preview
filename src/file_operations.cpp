@@ -50,9 +50,7 @@ bool publishSharedCopy(const QString &temporary, const QString &destination) {
 #else
     std::error_code error;
     std::filesystem::create_hard_link(nativePath(temporary), nativePath(destination), error);
-    if (error) return false;
-    QFile::remove(temporary);
-    return true;
+    return !error;
 #endif
 }
 
@@ -87,30 +85,50 @@ FileOperationResult copySharedFile(const Entry &entry, const QDir &destination,
     QFile staged(destination.filePath(".hdrshelf-copy-" + QUuid::createUuid().toString(QUuid::WithoutBraces) + ".part"));
     if (!staged.open(QIODevice::WriteOnly | QIODevice::NewOnly))
         return fail("write", "无法写入公用素材目录：" + staged.errorString());
-    auto cleanup = qScopeGuard([&staged] { staged.remove(); });
+    auto cleanup = qScopeGuard([&staged] { staged.close(); staged.remove(); });
+    const auto discard = [&] {
+        cleanup.dismiss();
+        staged.close();
+        if (staged.remove()) return QString{};
+        std::error_code statusError;
+        const auto status = std::filesystem::symlink_status(nativePath(staged.fileName()), statusError);
+        const bool missing = status.type() == std::filesystem::file_type::not_found &&
+            (!statusError || statusError == std::errc::no_such_file_or_directory);
+        return missing ? QString{} : staged.fileName();
+    };
+    const auto copyFailed = [&](const QString &code, const QString &message) {
+        auto result = fail(code, message);
+        result.remainingTemporaryPath = discard();
+        return result;
+    };
     qint64 remaining = input.size();
-    if (remaining < 0) return fail("read", "无法读取源文件大小。");
+    if (remaining < 0) return copyFailed("read", "无法读取源文件大小。");
     while (remaining > 0) {
-        if (canceled()) return fail("canceled", "操作已取消");
+        if (canceled()) return copyFailed("canceled", "操作已取消");
         const auto n = input.read(buffer.data(), std::min(remaining, qint64(buffer.size())));
-        if (n <= 0) return fail("read", "复制时无法完整读取源文件。");
+        if (n <= 0) return copyFailed("read", "复制时无法完整读取源文件。");
         if (staged.write(buffer.constData(), n) != n)
-            return fail("write", "写入公用素材目录失败：" + staged.errorString());
+            return copyFailed("write", "写入公用素材目录失败：" + staged.errorString());
         remaining -= n;
     }
-    if (!staged.flush()) return fail("write", "写入公用素材目录失败：" + staged.errorString());
+    if (!staged.flush()) return copyFailed("write", "写入公用素材目录失败：" + staged.errorString());
     staged.close();
     if (staged.error() != QFileDevice::NoError)
-        return fail("write", "关闭公用素材文件失败：" + staged.errorString());
+        return copyFailed("write", "关闭公用素材文件失败：" + staged.errorString());
     if (fileVersion(entry.path) != entry.version)
-        return fail("changed", "复制时源文件发生变化，请刷新后重试。");
-    if (canceled()) return fail("canceled", "操作已取消");
+        return copyFailed("changed", "复制时源文件发生变化，请刷新后重试。");
+    if (canceled()) return copyFailed("canceled", "操作已取消");
     if (!publishSharedCopy(staged.fileName(), target)) {
-        if (occupied(target)) return fail("exists", "公用目录中已有同名文件。");
-        return fail("publish", "无法完成公用素材复制。请检查共享目录的连接和重命名权限。");
+        if (occupied(target)) return copyFailed("exists", "公用目录中已有同名文件。");
+        return copyFailed("publish", "无法完成公用素材复制。请检查共享目录的连接和重命名权限。");
     }
+    FileOperationResult result{entry.path, entryDisplayPath(entry), "copied", {}, true};
+#if !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
+    result.remainingTemporaryPath = discard();
+#else
     cleanup.dismiss();
-    return {entry.path, entryDisplayPath(entry), "copied", {}, true};
+#endif
+    return result;
 }
 }
 FileOperationResults trashFiles(const Entries &entries,const Cancel &cancel,const TrashFunction &trash) {

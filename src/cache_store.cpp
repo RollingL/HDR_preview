@@ -3,6 +3,7 @@
 #include <QDateTime>
 #include <QFile>
 #include <QFileInfo>
+#include <QImageReader>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
@@ -16,6 +17,7 @@ namespace {
 const QString folderName=QStringLiteral("HDRShelf-cache-v1");
 const QString markerName=QStringLiteral(".hdrshelf-cache");
 const QByteArray markerContents="HDRShelf cache version 1\n";
+const QString thumbnailMetadataKey=QStringLiteral("HDRShelf-metadata-v1");
 bool fail(QString *error,const QString &message) { if(error)*error=message;return false; }
 bool isCacheLink(const QFileInfo &info) { return info.isSymLink() || info.isJunction(); }
 bool validateRoot(const QString &root,QString *error) {
@@ -178,6 +180,29 @@ bool CacheStore::clear(const QString &root,QString *error) {
     }
     const auto jobs=QDir(work(root)).entryInfoList(QDir::AllEntries|QDir::NoDotAndDotDot|QDir::Hidden|QDir::System);
     for(const auto &file:jobs)if(job.match(file.fileName()).hasMatch() && !removeJob(file.filePath(),error))return false;
+    return true;
+}
+
+bool readCachedThumbnailMetadata(const QString &directory,Entry &entry) {
+    if(directory.isEmpty()||entry.version.isEmpty())return false;
+    const QFileInfo file(QDir(directory).filePath(cacheKey(entry.path,entry.version)+".png"));
+    if(isCacheLink(file)||!file.isFile())return false;
+    QImageReader reader(file.filePath(),"png");
+    const auto size=reader.size();
+    if(!size.isValid()||size.width()>384||size.height()>384)return false;
+    const auto metadata=QJsonDocument::fromJson(reader.text(thumbnailMetadataKey).toUtf8()).object();
+    const int width=metadata["width"].toInt(),height=metadata["height"].toInt(),channels=metadata["channels"].toInt();
+    const auto color=metadata["color"].toString();
+    if(width<=0||height<=0||width>131072||height>131072||qint64(width)*height>1073741824LL||channels<1||channels>4||color.isEmpty())return false;
+    entry.width=width;entry.height=height;entry.channels=channels;entry.color=color;entry.status="ready";entry.error.clear();
+    return true;
+}
+
+bool writeCachedThumbnail(const QString &path,QImage image,const QJsonObject &metadata,QString *error) {
+    if(image.isNull())return fail(error,"无法生成缩略图像素");
+    image.setText(thumbnailMetadataKey,QString::fromUtf8(QJsonDocument(metadata).toJson(QJsonDocument::Compact)));
+    QSaveFile out(path);
+    if(!out.open(QIODevice::WriteOnly)||!image.save(&out,"PNG")||!out.commit())return fail(error,out.errorString());
     return true;
 }
 }

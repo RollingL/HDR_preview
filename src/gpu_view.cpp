@@ -1,7 +1,6 @@
 #include "gpu_view.h"
 #include "panorama_math.h"
 #include "diagnostics.h"
-#include <QElapsedTimer>
 #include <QWheelEvent>
 #include <QMouseEvent>
 #include <QTimer>
@@ -9,15 +8,43 @@
 #include <cmath>
 #include <algorithm>
 namespace hdr {
+namespace {
+constexpr qint64 UploadBytesPerCall=8LL*1024*1024;
+constexpr qint64 UploadBytesPerPaint=32LL*1024*1024;
+constexpr qint64 UploadMsPerPaint=6;
+}
 GpuImageView::GpuImageView(QWidget *parent):QOpenGLWidget(parent){setObjectName("previewGpuView");setMinimumSize(200,150);setCursor(Qt::OpenHandCursor);}
-GpuImageView::~GpuImageView(){if(context()&&ready_){makeCurrent();releaseTextures();glDeleteFramebuffers(1,&mipFramebuffer_);glDeleteVertexArrays(1,&vao_);program_.removeAllShaders();reduction_.removeAllShaders();doneCurrent();}}
+GpuImageView::~GpuImageView() {
+    if(auto *gl=context())disconnect(gl,&QOpenGLContext::aboutToBeDestroyed,this,&GpuImageView::cleanupGL);
+    cleanupGL();
+}
+void GpuImageView::cleanupGL() {
+    if(auto *gl=context(); gl&&program_) {
+        makeCurrent();
+        if(QOpenGLContext::currentContext()==gl) {
+            releaseTextures();
+            glDeleteFramebuffers(1,&mipFramebuffer_);
+            glDeleteVertexArrays(1,&vao_);
+            program_.reset();
+            reduction_.reset();
+            doneCurrent();
+        }
+    }
+    program_.reset();
+    reduction_.reset();
+    vao_=mipFramebuffer_=texture_=tailTexture_=0;
+    uploadLayer_=-1;
+    building_=ready_=false;
+    dirty_=bool(image_);
+}
 void GpuImageView::setImage(std::shared_ptr<FloatImage> image){
-    image_=std::move(image);dirty_=true;building_=false;
+    image_=std::move(image);dirty_=true;uploadLayer_=-1;building_=false;
     if(!image_&&ready_&&isValid()){
         // Release the previous large allocation even when the fallback hides this widget.
-        makeCurrent();releaseTextures();doneCurrent();
+        makeCurrent();
+        if(QOpenGLContext::currentContext()==context()){releaseTextures();doneCurrent();dirty_=false;}
     }
-    if(image_){center_=QPointF(image_->width/2.,image_->height/2.);scale_=std::min(double(width())/image_->width,double(height())/image_->height);}fitting_=true;resetPanorama();update();
+    if(image_&&image_->width>0&&image_->height>0){center_=QPointF(image_->width/2.,image_->height/2.);scale_=std::min(double(width())/image_->width,double(height())/image_->height);}fitting_=true;resetPanorama();update();
 }
 void GpuImageView::setPanorama(bool enabled){if(panorama_==enabled)return;panorama_=enabled;dragging_=false;setCursor(Qt::OpenHandCursor);emit changed();update();}
 void GpuImageView::resetPanorama(){yaw_=pitch_=0;fov_=hdr::panorama::defaultFov;emit changed();update();}
@@ -27,6 +54,9 @@ void GpuImageView::one(){if(panorama_)return;fitting_=false;scale_=1./devicePixe
 void GpuImageView::fail(const QString &reason){if(broken_)return;broken_=true;if(ready_&&QOpenGLContext::currentContext()==context())releaseTextures();QTimer::singleShot(0,this,[this,reason]{emit failed(reason);});}
 void GpuImageView::initializeGL(){
     if(!initializeOpenGLFunctions()){fail("OpenGL 3.3 不可用");return;}
+    connect(context(),&QOpenGLContext::aboutToBeDestroyed,this,&GpuImageView::cleanupGL,Qt::DirectConnection);
+    program_=std::make_unique<QOpenGLShaderProgram>();
+    reduction_=std::make_unique<QOpenGLShaderProgram>();
     const char *vertex=R"(#version 330 core
 void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.0-1.0,0,1);})";
     const char *fragment=R"(#version 330 core
@@ -89,7 +119,7 @@ ray=normalize(ray);p=vec2(fract(.5+atan(ray.x,ray.z)/6.28318530718),acos(clamp(r
 if(!hasImage||(!panoramaMode&&(any(lessThan(p,vec2(0)))||any(greaterThanEqual(p,imageSize))))){color=vec4(bg,1);return;}
 vec4 sampleColor=filtered(p);vec3 raw=max(sampleColor.rgb,vec3(0));vec3 x=reinhard?raw/(raw+vec3(exp2(-exposure))):clamp(raw*exp2(exposure),0,1);color=vec4(mix(bg,srgb(clamp(x,0,1)),clamp(sampleColor.a,0,1)),1);
 })";
-    if(!program_.addShaderFromSourceCode(QOpenGLShader::Vertex,vertex)||!program_.addShaderFromSourceCode(QOpenGLShader::Fragment,fragment)||!program_.link()){fail("GPU 显示着色器初始化失败");return;}
+    if(!program_->addShaderFromSourceCode(QOpenGLShader::Vertex,vertex)||!program_->addShaderFromSourceCode(QOpenGLShader::Fragment,fragment)||!program_->link()){fail("GPU 显示着色器初始化失败");return;}
     const char *reduceFragment=R"(#version 330 core
 uniform sampler2DArray sourceImage;uniform sampler2D tailImage;
 uniform ivec2 imageSize;uniform ivec2 tileSize;uniform int sourceLevel;uniform int tileLastLevel;uniform int outputLayer;
@@ -111,70 +141,172 @@ for(int y=0;y<2;++y)for(int x=0;x<2;++x){ivec2 p=first+ivec2(x,y);if(any(greater
 ivec2 coverage=min(ivec2(1<<sourceLevel),imageSize-(p<<sourceLevel));float weight=float(coverage.x)*float(coverage.y);total+=weight;average=mix(average,source(p),weight/total);}
 color=average;
 })";
-    if(!reduction_.addShaderFromSourceCode(QOpenGLShader::Vertex,vertex)||!reduction_.addShaderFromSourceCode(QOpenGLShader::Fragment,reduceFragment)||!reduction_.link()){fail("GPU 缩小滤波着色器初始化失败");return;}
+    if(!reduction_->addShaderFromSourceCode(QOpenGLShader::Vertex,vertex)||!reduction_->addShaderFromSourceCode(QOpenGLShader::Fragment,reduceFragment)||!reduction_->link()){fail("GPU 缩小滤波着色器初始化失败");return;}
     glGenVertexArrays(1,&vao_);glGenFramebuffers(1,&mipFramebuffer_);ready_=true;
 }
-void GpuImageView::paintGL(){
-    if(!ready_||broken_)return;
-    glDisable(GL_DEPTH_TEST);glDisable(GL_BLEND);glDisable(GL_FRAMEBUFFER_SRGB);glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D_ARRAY,texture_);
-    if(dirty_){
-        dirty_=false;while(glGetError()!=GL_NO_ERROR){}
-        if(image_){
-            QElapsedTimer uploadTimer;uploadTimer.start();
-            const qint64 pixels=qint64(image_->width)*image_->height;
-            if(image_->width<=0||image_->height<=0||image_->width>65536||image_->height>65536||pixels>1073741824LL||image_->pixels.size()!=pixels*4){fail("完整原图超出纹理上限或像素数据不完整");return;}
-            GLint limit=0,maxLayers=0;glGetIntegerv(GL_MAX_TEXTURE_SIZE,&limit);glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS,&maxLayers);
-            if(limit<=0){fail("无法读取 GPU 纹理上限");return;}
-            releaseTextures();glGenTextures(1,&texture_);glBindTexture(GL_TEXTURE_2D_ARRAY,texture_);
-            // All original pixels stay resident. Tiling is storage only: zoom and
-            // pan never request a different resolution or replace image regions.
-            auto tileExtent=[&](int size){int power=1;while(power<2048&&power<size&&power<=limit/2)power*=2;return power;};
-            tileWidth_=tileExtent(image_->width);tileHeight_=tileExtent(image_->height);
-            tileLastLevel_=int(std::log2(std::max(tileWidth_,tileHeight_)));
-            lastLevel_=0;while((1<<lastLevel_)<std::max(image_->width,image_->height))++lastLevel_;
-            tileColumns_=(image_->width+tileWidth_-1)/tileWidth_;
-            const int rows=(image_->height+tileHeight_-1)/tileHeight_,layers=tileColumns_*rows;
-            if(layers>maxLayers){fail(QString("完整原图需要 %1 层，超出 GPU 纹理上限 %2 层").arg(layers).arg(maxLayers));return;}
-            glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
-            glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_RGBA32F,tileWidth_,tileHeight_,layers,0,GL_RGBA,GL_FLOAT,nullptr);
-            if(glGetError()!=GL_NO_ERROR){fail("GPU 完整原图内存不足，请关闭其他高显存占用程序后重试");return;}
-            glPixelStorei(GL_UNPACK_ROW_LENGTH,image_->width);
-            for(int row=0;row<rows;++row)for(int column=0;column<tileColumns_;++column){
-                const int x=column*tileWidth_,y=row*tileHeight_;
-                const auto *data=image_->pixels.constData()+(qint64(y)*image_->width+x)*4;
-                glTexSubImage3D(GL_TEXTURE_2D_ARRAY,0,0,0,row*tileColumns_+column,std::min(tileWidth_,image_->width-x),std::min(tileHeight_,image_->height-y),1,GL_RGBA,GL_FLOAT,data);
-            }
-            glPixelStorei(GL_UNPACK_ROW_LENGTH,0);++uploads_;
-            // Allocate the complete mip chain once. Base pixels remain untouched;
-            // zoom, exposure and projection changes only select existing levels.
-            for(int level=1;level<=tileLastLevel_;++level)
-                glTexImage3D(GL_TEXTURE_2D_ARRAY,level,GL_RGBA32F,std::max(1,tileWidth_>>level),std::max(1,tileHeight_>>level),layers,0,GL_RGBA,GL_FLOAT,nullptr);
-            glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_BASE_LEVEL,0);glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAX_LEVEL,tileLastLevel_);
-            glGenTextures(1,&tailTexture_);glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,tailTexture_);
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
-            const int tailStart=tileLastLevel_+1;
-            auto padded=[&](int size){int power=1;while(power<size)power*=2;return power;};
-            const int tailWidth=padded((image_->width+(1<<tailStart)-1)>>tailStart),tailHeight=padded((image_->height+(1<<tailStart)-1)>>tailStart);
-            const int tailLast=std::max(0,lastLevel_-tailStart);
-            for(int level=0;level<=tailLast;++level)glTexImage2D(GL_TEXTURE_2D,level,GL_RGBA32F,std::max(1,tailWidth>>level),std::max(1,tailHeight>>level),0,GL_RGBA,GL_FLOAT,nullptr);
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_BASE_LEVEL,0);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,tailLast);
-            glActiveTexture(GL_TEXTURE0);
-            buildLevel_=1;buildLayer_=0;building_=lastLevel_>0;
-            Diagnostics::record(QString("原图 GPU 纹理准备与上传提交 %1×%2：%3 ms（不含 GPU 完成等待）").arg(image_->width).arg(image_->height).arg(uploadTimer.elapsed()));
-        }else releaseTextures();
-        if(glGetError()!=GL_NO_ERROR){fail("GPU 原图纹理内存不足");return;}
+
+bool GpuImageView::prepareTextures() {
+    releaseTextures();
+    const qint64 pixels=qint64(image_->width)*image_->height;
+    if(image_->width<=0||image_->height<=0||image_->width>65536||image_->height>65536||
+       pixels>1073741824LL||image_->pixels.size()!=pixels*4) {
+        fail("完整原图超出纹理上限或像素数据不完整");
+        return false;
     }
-    if(building_&&!buildMipmaps())return;
+    GLint limit=0,maxLayers=0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE,&limit);
+    glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS,&maxLayers);
+    if(limit<=0){fail("无法读取 GPU 纹理上限");return false;}
+
+    // Tiling only changes storage. Zoom and pan keep using the original pixels.
+    const auto tileExtent=[limit](int size){
+        int power=1;
+        while(power<2048&&power<size&&power<=limit/2)power*=2;
+        return power;
+    };
+    tileWidth_=tileExtent(image_->width);
+    tileHeight_=tileExtent(image_->height);
+    tileLastLevel_=int(std::log2(std::max(tileWidth_,tileHeight_)));
+    lastLevel_=0;
+    while((1<<lastLevel_)<std::max(image_->width,image_->height))++lastLevel_;
+    tileColumns_=(image_->width+tileWidth_-1)/tileWidth_;
+    textureLayers_=tileColumns_*((image_->height+tileHeight_-1)/tileHeight_);
+    if(textureLayers_>maxLayers){
+        fail(QString("完整原图需要 %1 层，超出 GPU 纹理上限 %2 层").arg(textureLayers_).arg(maxLayers));
+        return false;
+    }
+
+    const auto configure=[this](GLenum target,int maxLevel) {
+        glTexParameteri(target,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+        glTexParameteri(target,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+        glTexParameteri(target,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+        glTexParameteri(target,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+        glTexParameteri(target,GL_TEXTURE_BASE_LEVEL,0);
+        glTexParameteri(target,GL_TEXTURE_MAX_LEVEL,maxLevel);
+    };
+    glActiveTexture(GL_TEXTURE0);
+    glGenTextures(1,&texture_);
+    glBindTexture(GL_TEXTURE_2D_ARRAY,texture_);
+    configure(GL_TEXTURE_2D_ARRAY,tileLastLevel_);
+    for(int level=0;level<=tileLastLevel_;++level) {
+        glTexImage3D(GL_TEXTURE_2D_ARRAY,level,GL_RGBA32F,
+                     std::max(1,tileWidth_>>level),std::max(1,tileHeight_>>level),
+                     textureLayers_,0,GL_RGBA,GL_FLOAT,nullptr);
+        if(glGetError()!=GL_NO_ERROR){fail("GPU 原图纹理内存不足");return false;}
+    }
+
+    glActiveTexture(GL_TEXTURE1);
+    glGenTextures(1,&tailTexture_);
+    glBindTexture(GL_TEXTURE_2D,tailTexture_);
+    const int tailStart=tileLastLevel_+1;
+    const auto padded=[](int size){
+        int power=1;
+        while(power<size)power*=2;
+        return power;
+    };
+    const int tailWidth=padded((image_->width+(1<<tailStart)-1)>>tailStart),
+              tailHeight=padded((image_->height+(1<<tailStart)-1)>>tailStart);
+    const int tailLast=std::max(0,lastLevel_-tailStart);
+    configure(GL_TEXTURE_2D,tailLast);
+    for(int level=0;level<=tailLast;++level)
+        glTexImage2D(GL_TEXTURE_2D,level,GL_RGBA32F,std::max(1,tailWidth>>level),std::max(1,tailHeight>>level),
+                     0,GL_RGBA,GL_FLOAT,nullptr);
+    glActiveTexture(GL_TEXTURE0);
+    if(glGetError()!=GL_NO_ERROR){fail("GPU 原图纹理内存不足");return false;}
+    uploadLayer_=uploadRow_=0;
+    uploadNs_=0;
+    return true;
+}
+
+bool GpuImageView::uploadRows(const QElapsedTimer &paintTime) {
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D_ARRAY,texture_);
+    GLint previousRowLength=0;
+    glGetIntegerv(GL_UNPACK_ROW_LENGTH,&previousRowLength);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH,image_->width);
+    qint64 submitted=0;
+    while(uploadLayer_<textureLayers_ && (submitted==0||!paintTime.hasExpired(UploadMsPerPaint))) {
+        const int x=(uploadLayer_%tileColumns_)*tileWidth_;
+        const int y=(uploadLayer_/tileColumns_)*tileHeight_;
+        const int width=std::min(tileWidth_,image_->width-x);
+        const int remaining=std::min(tileHeight_,image_->height-y)-uploadRow_;
+        const qint64 rowBytes=qint64(width)*4*sizeof(float);
+        const int rows=std::min(remaining,int(std::min(UploadBytesPerCall,UploadBytesPerPaint-submitted)/rowBytes));
+        if(rows==0)break;
+        const auto *pixels=image_->pixels.constData()+(qint64(y+uploadRow_)*image_->width+x)*4;
+        glTexSubImage3D(GL_TEXTURE_2D_ARRAY,0,0,uploadRow_,uploadLayer_,width,rows,1,GL_RGBA,GL_FLOAT,pixels);
+        submitted+=rows*rowBytes;
+        uploadRow_+=rows;
+        if(uploadRow_==std::min(tileHeight_,image_->height-y)){
+            ++uploadLayer_;
+            uploadRow_=0;
+        }
+    }
+    glPixelStorei(GL_UNPACK_ROW_LENGTH,previousRowLength);
+    if(glGetError()!=GL_NO_ERROR){fail("无法上传完整原图到 GPU");return false;}
+    if(uploadLayer_==textureLayers_){
+        uploadLayer_=-1;
+        ++uploads_;
+        buildLevel_=1;
+        buildLayer_=0;
+        building_=lastLevel_>0;
+    }
+    return true;
+}
+
+void GpuImageView::paintGL() {
+    if(!ready_||broken_)return;
+    QElapsedTimer paintTime;
+    paintTime.start();
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_FRAMEBUFFER_SRGB);
+    const bool preparing=dirty_;
+    if(preparing){
+        dirty_=false;
+        while(glGetError()!=GL_NO_ERROR){}
+        if(image_){if(!prepareTextures())return;}
+        else releaseTextures();
+    }
+    const bool uploading=uploadLayer_>=0;
+    if(uploading){
+        // An allocation can consume the first frame's entire budget.
+        if((!preparing||!paintTime.hasExpired(UploadMsPerPaint))&&!uploadRows(paintTime))return;
+        uploadNs_+=paintTime.nsecsElapsed();
+        if(uploadLayer_<0)
+            Diagnostics::record(QString("原图 GPU 纹理准备与上传提交 %1×%2：%3 ms（不含 GPU 完成等待）")
+                                .arg(image_->width).arg(image_->height).arg(uploadNs_/1000000));
+    }
+    if(building_&&(!uploading||!paintTime.hasExpired(UploadMsPerPaint))&&!buildMipmaps())return;
     glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D_ARRAY,texture_);
     glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,tailTexture_);glActiveTexture(GL_TEXTURE0);
-    const float dpr=float(devicePixelRatioF());program_.bind();program_.setUniformValue("tailImage",1);program_.setUniformValue("tileLastLevel",tileLastLevel_);program_.setUniformValue("lastLevel",lastLevel_);program_.setUniformValue("sourceImage",0);glUniform2i(program_.uniformLocation("tileSize"),tileWidth_,tileHeight_);program_.setUniformValue("viewportSize",QVector2D(width()*dpr,height()*dpr));program_.setUniformValue("imageSize",QVector2D(image_?image_->width:1,image_?image_->height:1));program_.setUniformValue("center",QVector2D(center_));program_.setUniformValue("zoom",float(scale_)*dpr);program_.setUniformValue("exposure",float(exposure_));program_.setUniformValue("reinhard",reinhard_);program_.setUniformValue("hasImage",bool(image_)&&!building_);program_.setUniformValue("panoramaMode",panorama_);program_.setUniformValue("camera",QVector3D(float(yaw_),float(pitch_),float(fov_)));glBindVertexArray(vao_);glDrawArrays(GL_TRIANGLES,0,3);program_.release();if(image_&&!building_)emit presented();if(building_)update();
+    const float dpr=float(devicePixelRatioF());
+    const bool busy=renderBusy(),presenting=bool(image_)&&!busy;
+    program_->bind();
+    program_->setUniformValue("tailImage",1);
+    program_->setUniformValue("tileLastLevel",tileLastLevel_);
+    program_->setUniformValue("lastLevel",lastLevel_);
+    program_->setUniformValue("sourceImage",0);
+    glUniform2i(program_->uniformLocation("tileSize"),tileWidth_,tileHeight_);
+    program_->setUniformValue("viewportSize",QVector2D(width()*dpr,height()*dpr));
+    program_->setUniformValue("imageSize",QVector2D(image_?image_->width:1,image_?image_->height:1));
+    program_->setUniformValue("center",QVector2D(center_));
+    program_->setUniformValue("zoom",float(scale_)*dpr);
+    program_->setUniformValue("exposure",float(exposure_));
+    program_->setUniformValue("reinhard",reinhard_);
+    program_->setUniformValue("hasImage",presenting);
+    program_->setUniformValue("panoramaMode",panorama_);
+    program_->setUniformValue("camera",QVector3D(float(yaw_),float(pitch_),float(fov_)));
+    glBindVertexArray(vao_);
+    glDrawArrays(GL_TRIANGLES,0,3);
+    program_->release();
+    if(presenting)emit presented();
+    if(busy)update();
 }
 void GpuImageView::releaseTextures(){
     // A framebuffer attachment otherwise retains a deleted texture allocation.
     if(mipFramebuffer_){GLint previous=0;glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&previous);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,mipFramebuffer_);glFramebufferTexture(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,0,0);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,GLuint(previous));}
-    glDeleteTextures(1,&texture_);glDeleteTextures(1,&tailTexture_);texture_=tailTexture_=0;building_=false;
+    glDeleteTextures(1,&texture_);glDeleteTextures(1,&tailTexture_);texture_=tailTexture_=0;uploadLayer_=-1;building_=false;
 }
 bool GpuImageView::buildMipmaps(){
     // Bounded command submission per paint lets image changes / cancellation
@@ -183,9 +315,9 @@ bool GpuImageView::buildMipmaps(){
     constexpr qint64 pixelBudget=4*1024*1024; qint64 submitted=0;
     const bool scissor=glIsEnabled(GL_SCISSOR_TEST);
     glBindFramebuffer(GL_FRAMEBUFFER,mipFramebuffer_);glBindVertexArray(vao_);
-    glDisable(GL_SCISSOR_TEST);reduction_.bind();reduction_.setUniformValue("sourceImage",0);reduction_.setUniformValue("tailImage",1);
-    glUniform2i(reduction_.uniformLocation("imageSize"),image_->width,image_->height);
-    glUniform2i(reduction_.uniformLocation("tileSize"),tileWidth_,tileHeight_);reduction_.setUniformValue("tileLastLevel",tileLastLevel_);
+    glDisable(GL_SCISSOR_TEST);reduction_->bind();reduction_->setUniformValue("sourceImage",0);reduction_->setUniformValue("tailImage",1);
+    glUniform2i(reduction_->uniformLocation("imageSize"),image_->width,image_->height);
+    glUniform2i(reduction_->uniformLocation("tileSize"),tileWidth_,tileHeight_);reduction_->setUniformValue("tileLastLevel",tileLastLevel_);
     glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D_ARRAY,texture_);glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,tailTexture_);
     bool valid=true;
     for(int pass=0;pass<passBudget&&buildLevel_<=lastLevel_;++pass){
@@ -208,11 +340,11 @@ bool GpuImageView::buildMipmaps(){
         else glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,tailTexture_,level-tileLastLevel_-1);
         glDrawBuffer(GL_COLOR_ATTACHMENT0);glViewport(0,0,w,h);
         if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){valid=false;break;}
-        reduction_.setUniformValue("sourceLevel",level-1);reduction_.setUniformValue("outputLayer",buildLayer_);glDrawArrays(GL_TRIANGLES,0,3);
+        reduction_->setUniformValue("sourceLevel",level-1);reduction_->setUniformValue("outputLayer",buildLayer_);glDrawArrays(GL_TRIANGLES,0,3);
         if(glGetError()!=GL_NO_ERROR){valid=false;break;}
         if(++buildLayer_>=layers){buildLayer_=0;++buildLevel_;}
     }
-    reduction_.release();if(scissor)glEnable(GL_SCISSOR_TEST);glBindFramebuffer(GL_FRAMEBUFFER,defaultFramebufferObject());
+    reduction_->release();if(scissor)glEnable(GL_SCISSOR_TEST);glBindFramebuffer(GL_FRAMEBUFFER,defaultFramebufferObject());
     const auto dpr=devicePixelRatioF();glViewport(0,0,qRound(width()*dpr),qRound(height()*dpr));
     glActiveTexture(GL_TEXTURE0);glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAX_LEVEL,tileLastLevel_);
     glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,tailTexture_);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,std::max(0,lastLevel_-tileLastLevel_-1));glActiveTexture(GL_TEXTURE0);

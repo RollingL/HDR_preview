@@ -78,11 +78,7 @@ bool Catalog::open() {
     QSqlQuery labels(db_); labels.exec("SELECT path,display_path FROM path_labels");
     while(labels.next()) pathLabels_.insert(labels.value(0).toString(),labels.value(1).toString());
 
-    QHash<QString,QString> refreshedLabels;
-    for(const auto &path: roots()+exclusions()) {
-        if(QFileInfo::exists(path) && !savePathLabels(displayPathForFile(path),refreshedLabels)) return false;
-    }
-    pathLabels_.insert(refreshedLabels);
+    // Startup works from saved path labels even if a mapped library is offline.
     // JSON is the authoritative user-data backup, also across a crash between
     // saving it and committing the derived SQLite favorite flag.
     if (favorites.exists()) {
@@ -298,7 +294,12 @@ bool Catalog::saveRecent(const QStringList &paths) {
 }
 void Catalog::recordPreview(const QString &path) {
     if(path.isEmpty())return;
-    const auto normalized=normalizedPath(path);auto next=recent_;next.removeAll(normalized);next.prepend(normalized);
+    // Preview passes an indexed path. Canonicalizing it again could touch SMB on the GUI thread.
+    auto key=QDir::cleanPath(QDir::fromNativeSeparators(QFileInfo(path).absoluteFilePath()));
+#ifdef Q_OS_WIN
+    key=key.toCaseFolded();
+#endif
+    auto next=recent_;next.removeAll(key);next.prepend(key);
     while(next.size()>200)next.removeLast();
     if(next!=recent_)saveRecent(next);
 }

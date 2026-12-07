@@ -27,21 +27,33 @@
 #include <QFileInfo>
 #include <QSignalBlocker>
 #include <QButtonGroup>
+#include <QTimer>
+#include <QVector4D>
 #include <cmath>
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <exception>
 #include <functional>
+#include <optional>
 namespace hdr {
 namespace {
+struct CpuRaster {
+    QRectF area;
+    QSize physicalSize;
+    bool operator==(const CpuRaster &) const = default;
+};
+
 class ImageItem final : public QGraphicsItem {
 public:
     QRectF bounds;
     QImage image;
+    QRectF renderedArea;
     QRectF boundingRect() const override { return bounds; }
     void reset(const QSize &size) { prepareGeometryChange(); bounds=QRectF(QPointF(),size); image={}; update(); }
     void paint(QPainter *p,const QStyleOptionGraphicsItem*,QWidget*) override {
         p->setRenderHint(QPainter::SmoothPixmapTransform,true);
-        if(!image.isNull())p->drawImage(bounds,image);
+        if(!image.isNull())p->drawImage(renderedArea,image);
     }
 };
 class ImageView final : public QGraphicsView {
@@ -55,8 +67,29 @@ public:
         connect(horizontalScrollBar(),&QScrollBar::valueChanged,this,[this]{if(changed)changed();});
         connect(verticalScrollBar(),&QScrollBar::valueChanged,this,[this]{if(changed)changed();});
     }
-    void fit() { fitting=true;if(scene()&&!sceneRect().isEmpty())fitInView(sceneRect(),Qt::KeepAspectRatio);if(changed)changed(); }
-    void one() { fitting=false;resetTransform();scale(1./devicePixelRatioF(),1./devicePixelRatioF());if(changed)changed(); }
+    void fit() {
+        fitting=true;
+        const auto bounds=sceneRect();
+        if(!bounds.isEmpty()){
+            const double scale=std::min(viewport()->width()/bounds.width(),viewport()->height()/bounds.height());
+            if(scale>0){setTransform(QTransform::fromScale(scale,scale));centerOn(bounds.center());}
+        }
+        if(changed)changed();
+    }
+    void one() { fitting=false;const double scale=1./devicePixelRatioF();setTransform(QTransform::fromScale(scale,scale));if(changed)changed(); }
+    CpuRaster raster(const QRectF &image) const {
+        // Use the same sample centers that the viewport will paint. Render only the
+        // visible rectangle, even when the complete original is much larger.
+        const double dpr=viewport()->devicePixelRatioF();
+        const auto transform=viewportTransform();
+        const auto visible=transform.mapRect(image).intersected(viewport()->rect());
+        if(visible.isEmpty())return {};
+        const auto pixelEdge=[dpr](double logical){return qCeil(dpr*logical-.5);};
+        const int left=pixelEdge(visible.left()),top=pixelEdge(visible.top());
+        const int width=pixelEdge(visible.right())-left,height=pixelEdge(visible.bottom())-top;
+        if(width<=0||height<=0)return {};
+        return {transform.inverted().mapRect(QRectF(left/dpr,top/dpr,width/dpr,height/dpr)),{width,height}};
+    }
 protected:
     void wheelEvent(QWheelEvent *e) override {
         const double delta=e->angleDelta().y()!=0?e->angleDelta().y():e->pixelDelta().y()*4.;
@@ -68,23 +101,139 @@ protected:
         if(changed)changed();e->accept();
     }
     void resizeEvent(QResizeEvent *e) override { QGraphicsView::resizeEvent(e);if(fitting)fit();else if(changed)changed(); }
+    bool event(QEvent *e) override {
+        const bool handled=QGraphicsView::event(e);
+        if(e->type()==QEvent::DevicePixelRatioChange&&changed)changed();
+        return handled;
+    }
     void drawBackground(QPainter *p,const QRectF &rect) override {
         p->fillRect(rect,QColor(66,66,66));
-        double cell=16./std::max(0.0001,transform().m11());
-        const qint64 x0=qint64(std::floor(rect.left()/cell)),y0=qint64(std::floor(rect.top()/cell));
-        const qint64 x1=qint64(std::ceil(rect.right()/cell)),y1=qint64(std::ceil(rect.bottom()/cell));
-        for(auto y=y0;y<y1;++y)for(auto x=x0;x<x1;++x)if((x+y)%2==0)p->fillRect(QRectF(x*cell,y*cell,cell,cell),QColor(98,98,98));
+        const double cell=16./(transform().m11()*viewport()->devicePixelRatioF());
+        const auto origin=viewportTransform().inverted().map(QPointF());
+        const qint64 x0=qint64(std::floor((rect.left()-origin.x())/cell)),y0=qint64(std::floor((rect.top()-origin.y())/cell));
+        const qint64 x1=qint64(std::ceil((rect.right()-origin.x())/cell)),y1=qint64(std::ceil((rect.bottom()-origin.y())/cell));
+        for(auto y=y0;y<y1;++y)for(auto x=x0;x<x1;++x)
+            if((x+y)%2==0)p->fillRect(QRectF(origin.x()+x*cell,origin.y()+y*cell,cell,cell),QColor(98,98,98));
     }
 };
-struct Rendered { quint64 generation=0,revision=0;QImage image;double automatic=0;bool autoRequested=false;QString error; };
+
+struct SampleAxis { int first=0,second=0;float blend=0; };
+SampleAxis sampleAxis(double position,int length,int span) {
+    const int last=(length-1)/span;
+    if(last==0||position<=span*.5)return {};
+    const double lastCenter=(double(last)*span+length)*.5;
+    if(position>=lastCenter)return {last,last,0};
+    const int first=std::min(last-1,int(std::floor(position/span-.5)));
+    const double start=(first+.5)*span,end=first+1==last?lastCenter:start+span;
+    return {first,first+1,float((position-start)/(end-start))};
+}
+QVector4D mix(const QVector4D &a,const QVector4D &b,float weight) {
+    return a*(1.f-weight)+b*weight;
+}
+
+// Match the GPU's area mip and bilinear sampling in linear, premultiplied
+// RGBA. The two required rows per level can be reused as the viewport advances.
+class MipRows {
+public:
+    MipRows(const FloatImage &image,int level,const CpuRaster &raster)
+        : source(image),span(1<<level),columns(raster.physicalSize.width()) {
+        const double step=raster.area.width()/columns.size();
+        for(int x=0;x<columns.size();++x)
+            columns[x]=sampleAxis(raster.area.left()+(x+.5)*step,source.width,span);
+        firstColumn=columns.front().first;
+        const int count=columns.back().second-firstColumn+1;
+        for(auto &row:rows)row.pixels.resize(count);
+    }
+    bool setPosition(double y,const Cancel &cancel) {
+        vertical=sampleAxis(y,source.height,span);
+        if(rows[0].index!=vertical.first&&rows[1].index==vertical.first)std::swap(rows[0],rows[1]);
+        return load(rows[0],vertical.first,cancel)
+            &&(vertical.first==vertical.second||load(rows[1],vertical.second,cancel));
+    }
+    QVector4D at(int x) const {
+        const auto &sample=columns[x];
+        const auto first=sample.first-firstColumn,second=sample.second-firstColumn;
+        const auto horizontal=[&](const Row &row){return mix(row.pixels[first],row.pixels[second],sample.blend);};
+        const auto value=horizontal(rows[0]);
+        return vertical.first==vertical.second?value:mix(value,horizontal(rows[1]),vertical.blend);
+    }
+private:
+    struct Row { int index=-1;QVector<QVector4D> pixels; };
+    bool load(Row &row,int index,const Cancel &cancel) {
+        if(row.index==index)return true;
+        const int y0=index*span,y1=std::min(source.height,y0+span);
+        auto *output=row.pixels.data();
+        if(span==1){
+            const float *pixel=source.pixels.constData()+(qsizetype(y0)*source.width+firstColumn)*4;
+            for(int x=0;x<row.pixels.size();++x,pixel+=4)
+                output[x]={pixel[0]*pixel[3],pixel[1]*pixel[3],pixel[2]*pixel[3],pixel[3]};
+        }else{
+            for(int x=0;x<row.pixels.size();++x){
+                const int x0=(firstColumn+x)*span,x1=std::min(source.width,x0+span);
+                std::array<double,4> sum{};
+                for(int y=y0;y<y1;++y){
+                    if(cancel->load(std::memory_order_relaxed))return false;
+                    const auto *pixel=source.pixels.constData()+(qsizetype(y)*source.width+x0)*4;
+                    for(int sx=x0;sx<x1;++sx,pixel+=4){
+                        const double alpha=pixel[3];
+                        sum[0]+=pixel[0]*alpha;sum[1]+=pixel[1]*alpha;sum[2]+=pixel[2]*alpha;sum[3]+=alpha;
+                    }
+                }
+                const double area=double(x1-x0)*(y1-y0);
+                output[x]={float(sum[0]/area),float(sum[1]/area),float(sum[2]/area),float(sum[3]/area)};
+            }
+        }
+        row.index=index;
+        return true;
+    }
+    const FloatImage &source;
+    const int span;
+    QVector<SampleAxis> columns;
+    int firstColumn=0;
+    std::array<Row,2> rows;
+    SampleAxis vertical;
+};
+QImage renderCpu(const FloatImage &image,const CpuRaster &raster,double exposure,bool reinhard,const Cancel &cancel) {
+    QImage frame(raster.physicalSize,QImage::Format_RGBA8888);
+    if(frame.isNull())return {};
+    const double step=raster.area.height()/frame.height();
+    const auto maxLevel=std::bit_width(unsigned(std::max(image.width,image.height)-1));
+    const double lod=std::clamp(std::log2(step),0.,double(maxLevel));
+    const int level=int(lod);
+    const float blend=float(lod-level);
+    MipRows base(image,level,raster);
+    std::optional<MipRows> upper;
+    if(blend>0)upper.emplace(image,level+1,raster);
+    const float gain=float(std::exp2(std::clamp(exposure,-10.,10.)));
+    QVector<float> straightRow(qsizetype(frame.width())*4);
+    for(int y=0;y<frame.height();++y){
+        if(cancel->load(std::memory_order_relaxed))return {};
+        const double position=raster.area.top()+(y+.5)*step;
+        if(!base.setPosition(position,cancel)||(upper&&!upper->setPosition(position,cancel)))return {};
+        auto *out=straightRow.data();
+        for(int x=0;x<frame.width();++x,out+=4){
+            auto pixel=base.at(x);
+            if(upper)pixel=mix(pixel,upper->at(x),blend);
+            const float alpha=pixel.w();
+            out[0]=alpha>0?pixel.x()/alpha:0.f;
+            out[1]=alpha>0?pixel.y()/alpha:0.f;
+            out[2]=alpha>0?pixel.z()/alpha:0.f;
+            out[3]=alpha;
+        }
+        toneMapRow(straightRow.constData(),frame.scanLine(y),frame.width(),gain,reinhard);
+    }
+    return frame;
+}
+struct Rendered { quint64 generation=0,revision=0;QImage image;QRectF area;double automatic=0;bool autoRequested=false;QString error; };
 }
 struct PreviewDialog::State {
     PreviewDialog *owner;
     Entries entries;
+    QStringList managedRoots;
     int index=-1;
     DecodeService decoder;
     quint64 generation=0,revision=0,requestId=0;
-    bool pending=false,wantAuto=false,rendering=false;
+    bool pending=false,wantAuto=false,rendering=false,announceFrame=false;
     std::shared_ptr<FloatImage> original;
     QStackedWidget *stack;
     GpuImageView *gpu=nullptr;
@@ -101,8 +250,11 @@ struct PreviewDialog::State {
     double manualExposure=0;
     QFutureWatcher<Rendered> watcher;
     Cancel renderCancel;
+    CpuRaster raster;
+    QTimer viewportRender;
     Qt::WindowStates previousWindowState;
-    State(PreviewDialog *q,Entries values,const QString &cache):owner(q),entries(std::move(values)),decoder(cache,q) {
+    State(PreviewDialog *q,Entries values,const QString &cache,const QStringList &roots)
+        :owner(q),entries(std::move(values)),managedRoots(roots),decoder(cache,q) {
         q->setWindowModality(Qt::WindowModal);q->setWindowTitle("HDR Shelf · 图像预览");q->resize(1180,820);q->setMinimumSize(720,520);
         auto *layout=new QVBoxLayout(q);layout->setContentsMargins(16,16,16,12);layout->setSpacing(10);
         auto *nav=new QHBoxLayout;nav->setSpacing(8);layout->addLayout(nav);
@@ -154,7 +306,15 @@ struct PreviewDialog::State {
         });
         QObject::connect(modes,&QButtonGroup::idClicked,q,[this](int value){setMode(value);});
         updateMode();
-        view->changed=[this]{updateZoom();};
+        viewportRender.setSingleShot(true);
+        QObject::connect(&viewportRender,&QTimer::timeout,q,[this]{schedule(false);});
+        view->changed=[this]{
+            updateZoom();
+            if(!gpuActive&&original){
+                if(view->raster(item->bounds)!=raster)viewportRender.start();
+                else viewportRender.stop();
+            }
+        };
         QObject::connect(&decoder,&DecodeService::ready,q,[this](const DecodeResult &r){decoded(r);});
         QObject::connect(&watcher,&QFutureWatcher<Rendered>::finished,q,[this]{rendered();});
     }
@@ -180,14 +340,40 @@ struct PreviewDialog::State {
         status->setText(QString("%1 × %2 · %3 · 原图像素已完整载入").arg(original->width).arg(original->height).arg(renderer)+hint);
     }
     void fallback(const QString &reason){if(!gpuActive)return;gpuActive=false;updateMode();renderer="CPU 全分辨率（"+reason+"）";stack->setCurrentWidget(view);gpu->setImage({});view->fit();schedule();}
-    void schedule() { ++revision;if(renderCancel)renderCancel->store(true);pending=bool(original);startRender(); }
+    void clearImage() {
+        ++generation;++revision;
+        if(renderCancel)renderCancel->store(true);
+        decoder.cancelPreview();
+        requestId=0;
+        pending=wantAuto=announceFrame=false;
+        viewportRender.stop();
+        original.reset();
+        raster={};
+        if(gpu)gpu->setImage({});
+        item->reset({});
+        view->setSceneRect({});
+        view->resetTransform();
+        updateMode();
+        color->clear();
+    }
+    void schedule(bool announce=true) {
+        if(!original)return;
+        ++revision;
+        if(renderCancel)renderCancel->store(true);
+        viewportRender.stop();
+        if(!gpuActive)raster=view->raster(item->bounds);
+        announceFrame=announceFrame||announce;
+        pending=true;
+        startRender();
+    }
     void startRender() {
         if(rendering||!pending||!original)return;
         pending=false;
         if(gpuActive&&!wantAuto){gpu->setDisplay(ev->value(),mapping->currentIndex()==0);showStatus();return;}
+        if(!gpuActive&&raster.physicalSize.isEmpty())return;
         rendering=true;renderCancel=std::make_shared<std::atomic_bool>(false);const auto cancel=renderCancel;
         const auto image=original;const auto g=generation,v=revision;const double exposure=ev->value();const bool reinhard=mapping->currentIndex()==0,automatic=wantAuto,gpuOnly=gpuActive;
-        watcher.setFuture(QtConcurrent::run([image,g,v,exposure,reinhard,automatic,gpuOnly,cancel]{
+        watcher.setFuture(QtConcurrent::run([image,g,v,exposure,reinhard,automatic,gpuOnly,cancel,frame=raster]{
             Rendered result;result.generation=g;result.revision=v;result.autoRequested=automatic;
             try {
                 double value=exposure;
@@ -222,23 +408,31 @@ struct PreviewDialog::State {
                             accumulate(y*image->width+x,double(x1-x0)*double(y1-y0));
                         }
                     }
-                    value=weight?std::clamp(std::log2(.18/std::exp(sum/weight)),-10.,10.):0;
+                    value=weight?qRound(std::clamp(std::log2(.18/std::exp(sum/weight)),-10.,10.)*100)/100.:0;
                 }
                 result.automatic=value;
-                if(!gpuOnly){result.image=toneMap(*image,value,reinhard,cancel);if(result.image.isNull()&&!cancel->load())result.error="完整原图显示内存不足，请关闭其他大图后重试";}
+                if(!gpuOnly){
+                    result.area=frame.area;
+                    result.image=renderCpu(*image,frame,value,reinhard,cancel);
+                    if(result.image.isNull()&&!cancel->load())result.error="完整原图显示内存不足，请关闭其他大图后重试";
+                }
             } catch(const std::exception &){result.error="完整原图显示内存不足，请关闭其他大图后重试";}
             return result;
         }));
     }
     void rendered() {
-        auto r=watcher.result();rendering=false;
+        auto r=watcher.future().takeResult();rendering=false;
         if(r.generation==generation&&r.revision==revision) {
             if(!r.error.isEmpty()){status->setText(r.error);emit owner->previewError(r.error);}
             else {
                 if(r.autoRequested){wantAuto=false;QSignalBlocker b(ev),s(slider);ev->setValue(r.automatic);slider->setValue(qRound(ev->value()*100));}
                 if(gpuActive)gpu->setDisplay(ev->value(),mapping->currentIndex()==0);
-                else if(!r.image.isNull()){item->image=std::move(r.image);item->update();}
-                showStatus();if(!gpuActive)emit owner->imageDisplayed(index);
+                else if(!r.image.isNull()){item->renderedArea=r.area;item->image=std::move(r.image);item->update();}
+                showStatus();
+                if(!gpuActive&&announceFrame&&!viewportRender.isActive()){
+                    announceFrame=false;
+                    emit owner->imageDisplayed(index);
+                }
             }
         }
         startRender();
@@ -246,7 +440,12 @@ struct PreviewDialog::State {
     void decoded(const DecodeResult &r) {
         if(index<0||r.id!=requestId||r.path!=entries[index].path||r.version!=entries[index].version)return;
         requestId=0;
-        if(!r.error.isEmpty()){status->setText("无法打开素材："+r.error);emit owner->previewError(r.error);return;}
+        if(!r.error.isEmpty()){
+            status->setText("无法打开素材："+r.error);
+            if(r.code=="changed"||r.code=="missing"||r.code=="offline")emit owner->sourceInvalidated(r);
+            emit owner->previewError(r.error);
+            return;
+        }
         if(!r.image)return;
         original=r.image;
         item->reset(QSize(original->width,original->height));view->setSceneRect(item->bounds);
@@ -255,21 +454,36 @@ struct PreviewDialog::State {
         updateMode();schedule();
     }
 };
-PreviewDialog::PreviewDialog(Entries entries,int current,const QString &cache,QWidget *parent):QDialog(parent),d(std::make_unique<State>(this,std::move(entries),cache)) {setCurrentIndex(current);}
-PreviewDialog::~PreviewDialog(){if(d->renderCancel)d->renderCancel->store(true);d->view->changed={};d->decoder.cancelAll();d->watcher.disconnect(this);d->watcher.waitForFinished();}
+PreviewDialog::PreviewDialog(Entries entries,int current,const QString &cache,QWidget *parent,const QStringList &managedRoots)
+    :QDialog(parent),d(std::make_unique<State>(this,std::move(entries),cache,managedRoots)) {setCurrentIndex(current);}
+PreviewDialog::~PreviewDialog(){if(d->renderCancel)d->renderCancel->store(true);d->view->changed={};d->decoder.cancelAll();}
 int PreviewDialog::currentIndex() const{return d->index;}
 double PreviewDialog::zoomScale() const{return d->gpuActive?d->gpu->zoomScale():d->view->transform().m11();}
 QRect PreviewDialog::displayedRegion() const{return d->original?QRect(0,0,d->original->width,d->original->height):QRect();}
-bool PreviewDialog::renderBusy() const{return d->rendering||d->pending||d->requestId!=0||(d->gpuActive&&d->gpu->renderBusy());}
+bool PreviewDialog::renderBusy() const{return d->rendering||d->pending||d->viewportRender.isActive()||d->requestId!=0||(d->gpuActive&&d->gpu->renderBusy());}
+bool PreviewDialog::isIdle() const{return d->decoder.isIdle()&&!d->rendering;}
+void PreviewDialog::openEntry(const Entry &entry,const QString &cache,const QStringList &managedRoots){
+    if(cache!=d->decoder.cacheDirectory())d->decoder.setCacheDirectory(cache);
+    d->entries={entry};
+    d->managedRoots=managedRoots;
+    setCurrentIndex(0);
+    show();
+}
 void PreviewDialog::setCurrentIndex(int index){
     if(index<0||index>=d->entries.size())return;
-    ++d->generation;++d->revision;if(d->renderCancel)d->renderCancel->store(true);d->index=index;d->pending=false;d->wantAuto=false;d->decoder.cancelPreview();d->requestId=0;
-    d->original.reset();d->updateMode();if(d->gpu)d->gpu->setImage({});d->item->reset({});d->view->setSceneRect({});d->view->resetTransform();
+    d->clearImage();
+    d->index=index;
     {QSignalBlocker b(d->ev),s(d->slider),m(d->mapping);d->ev->setValue(0);d->slider->setValue(0);d->mapping->setCurrentIndex(0);QSignalBlocker a(d->automatic);d->automatic->setChecked(false);d->manualExposure=0;}
     setWindowTitle("HDR Shelf · "+QFileInfo(entryDisplayPath(d->entries[index])).fileName());d->color->clear();d->status->setText("正在完整载入原图…大图首次加载需等待，载入后缩放和平移不会重新解码。");
-    d->requestId=d->decoder.requestFull(d->entries[index]);
+    d->requestId=d->decoder.requestFull(d->entries[index],d->managedRoots);
 }
 void PreviewDialog::fitImage(){if(d->gpuActive&&d->gpu->panorama())d->gpu->resetPanorama();else if(d->gpuActive)d->gpu->fit();else d->view->fit();}
 void PreviewDialog::actualSize(){if(d->gpuActive)d->gpu->one();else d->view->one();}
+void PreviewDialog::done(int result){
+    d->clearImage();
+    d->index=-1;
+    if(isFullScreen())setWindowState(d->previousWindowState);
+    QDialog::done(result);
+}
 void PreviewDialog::reject(){if(isFullScreen()){setWindowState(d->previousWindowState);return;}QDialog::reject();}
 }

@@ -34,6 +34,7 @@ bool inside(const QString &path, const QString &root);
 QString fileVersion(const QString &path);
 QString physicalIdentity(const QString &path);
 QString cacheKey(const QString &path, const QString &version);
+void toneMapRow(const float *rgba, uchar *destination, int width, float gain, bool reinhard);
 QImage toneMap(const FloatImage &src, double ev, bool reinhard, const Cancel &cancel = {});
 double autoExposure(const FloatImage &src);
 QString humanSize(qint64 bytes);

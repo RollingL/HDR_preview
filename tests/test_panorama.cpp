@@ -121,6 +121,39 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!frames.isEmpty()||!errors.isEmpty(),10000);QVERIFY(errors.isEmpty());
         const auto finalFrame=view.grabFramebuffer();QVERIFY(std::abs(finalFrame.pixelColor(finalFrame.width()/2,finalFrame.height()/2).red()-display(.2))<=2);
     }
+    void gpuDiscardsAnIncompleteUpload() {
+        if(QApplication::platformName()=="offscreen"||QApplication::platformName()=="minimal")QSKIP("GPU upload regression requires a native window system");
+        GpuImageView view;
+        view.resize(512,256);
+        QSignalSpy errors(&view,&GpuImageView::failed),frames(&view,&GpuImageView::presented);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        QVERIFY(!view.grabFramebuffer().isNull());
+
+        auto large=std::make_shared<FloatImage>();
+        large->width=4099;
+        large->height=1025;
+        large->pixels.fill(.8f,qsizetype(large->width)*large->height*4);
+        std::weak_ptr<FloatImage> old=large;
+        view.setImage(std::move(large));
+        view.grabFramebuffer();
+        QVERIFY(view.renderBusy());
+        QVERIFY(frames.isEmpty());
+        QCOMPARE(view.textureUploads(),quint64(0));
+
+        auto replacement=std::make_shared<FloatImage>();
+        replacement->width=1;
+        replacement->height=1;
+        replacement->pixels={.2f,.2f,.2f,1};
+        view.setImage(replacement);
+        QVERIFY(old.expired());
+        QTRY_VERIFY_WITH_TIMEOUT(!frames.isEmpty()||!errors.isEmpty(),10000);
+        QVERIFY(errors.isEmpty());
+        QCOMPARE(view.textureUploads(),quint64(1));
+        QVERIFY(!view.renderBusy());
+        const auto final=view.grabFramebuffer();
+        QVERIFY(std::abs(final.pixelColor(final.width()/2,final.height()/2).red()-display(.2))<=2);
+    }
     void gpuProjectionAndNoReupload() {
         if(QApplication::platformName()=="offscreen"||QApplication::platformName()=="minimal")QSKIP("GPU projection regression requires a native window system");
         GpuImageView view;view.resize(480,240);QSignalSpy errors(&view,&GpuImageView::failed),frames(&view,&GpuImageView::presented);

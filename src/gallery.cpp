@@ -100,6 +100,7 @@ static QString stateText(const Entry &e) {
     if(e.status=="pending") return "等待读取";
     if(e.status=="offline") return "位置不可用";
     if(e.status=="missing") return "文件丢失 · 请检查路径";
+    if(e.status=="changed") return "文件已变化 · 请刷新";
     return "读取异常";
 }
 GalleryModel::GalleryModel(DecodeService &decoder,QObject *p):QAbstractListModel(p),decoder_(decoder) {}
@@ -110,7 +111,7 @@ QVariant GalleryModel::data(const QModelIndex &i,int role) const {
     if(role==Qt::DisplayRole) return QFileInfo(entryDisplayPath(e)).fileName();
     if(role==Qt::ToolTipRole) return entryDisplayPath(e)+"\n"+stateText(e)+(e.error.isEmpty()?"":"\n"+e.error);
     if(role==Qt::DecorationRole) {
-        if(e.status=="missing"||e.status=="offline") return {};
+        if(e.status=="missing"||e.status=="offline"||e.status=="changed") return {};
         const auto key=cacheKey(e.path,e.version);
         if(auto *p=images_.object(key)) return *p;
         if(thumbnailFiles_.contains(key)&&!thumbnailFiles_.value(key))return {};
@@ -244,14 +245,19 @@ struct GalleryWindow::State {
     GalleryWindow *window; Catalog &catalog; DecodeService &decoder; ScanService scanner;
     ScanService sharedScanner;
     QString sharedDirectory;
+    QString sharedScanDirectory,sharedFailure;
     QHash<QString, Entry> sharedEntries, sharedScanEntries;
     bool sharedView = false, sharedScanning = false, sharedScanPending = false;
-    bool sharedScanErrors = false, sharedUnavailable = false;
+    int sharedScanErrors = 0,sharedErrors = 0;
     QPushButton *sharedButton;
     QWidget *bulkToolbar;
     QList<QAction *> libraryFileActions;
     QFutureWatcher<FileOperationResults> sharedCopy;
     Cancel sharedCopyCancel;
+    PreviewDialog *preview=nullptr;
+    Entry previewEntry;
+    QString previewOrigin;
+    bool recordPreviewPending=false;
     GalleryModel model; GalleryFilter filter;
     QListView *view; QLineEdit *search; QComboBox *format,*resolution,*sort;QToolButton *ascending,*descending;Qt::SortOrder sortOrder=Qt::AscendingOrder;QSlider *thumbnailSize;int wheelRemainder=0;QString selectedRoot;QCheckBox *favorites;
     QTreeWidget *directoryTree; QPushButton *allButton,*recentButton,*clearRecent,*missingBanner;bool missingOnly=false;int missingCount=0; AssetInspector *details; GalleryShell *shell; QStackedWidget *pages; QLabel *emptyState; QPushButton *favoritesNav; bool listMode=false; QLabel *count,*tasks; QPushButton *refresh,*cancel,*add,*remove,*exclude,*pause;QList<QPushButton*> bulkButtons;QTimer reload,tick,searchDelay,detailsRefresh,viewLayout;bool reloading=false;
@@ -292,8 +298,8 @@ struct GalleryWindow::State {
             emptyState->setText("在设置中填写公用素材目录。");
         } else if (sharedScanning) {
             emptyState->setText("正在读取公用素材…");
-        } else if (sharedUnavailable && model.rowCount() == 0) {
-            emptyState->setText("无法读取公用素材。请检查共享目录和访问权限。");
+        } else if (model.rowCount()==0&&(!sharedFailure.isEmpty()||sharedErrors)) {
+            emptyState->setText(sharedFailure.isEmpty()?QString("无法读取公用素材。请检查共享目录和访问权限。"):sharedFailure);
         } else {
             emptyState->setText(model.rowCount() ? "没有匹配的素材。" : "公用目录中没有 HDR 或 EXR 素材。");
         }
@@ -396,8 +402,10 @@ struct GalleryWindow::State {
         }
         sharedScanning = true;
         sharedScanEntries.clear();
-        sharedScanErrors = false;
-        sharedScanner.start({sharedDirectory}, {}, {});
+        sharedScanErrors = 0;
+        sharedFailure.clear();
+        sharedScanDirectory=sharedDirectory;
+        sharedScanner.start({sharedDirectory}, {}, {},decoder.cacheDirectory());
         if (sharedView) updateSummary();
         updateProgress();
     }
@@ -413,7 +421,7 @@ struct GalleryWindow::State {
                 }
             }
             sharedEntries.swap(sharedScanEntries);
-            sharedUnavailable = sharedScanErrors;
+            sharedErrors=sharedScanErrors;
         }
         sharedScanEntries.clear();
         if (sharedView) replaceEntries(sharedEntries.values());
@@ -435,6 +443,34 @@ struct GalleryWindow::State {
         entry->error = result.error;
         if (sharedView) model.thumbnailReady(result.path, &entry.value());
     }
+    void previewSourceChanged(const Entry &expected,bool fromShared,const QString &origin,const DecodeResult &result) {
+        auto next=expected;
+        next.status=result.code;next.error=result.error;
+        const auto newVersion=result.metadata["sourceVersion"].toString();
+        if(result.code=="changed"&&!newVersion.isEmpty()&&newVersion!=expected.version) {
+            next.version=newVersion;
+            next.size=result.metadata["sourceSize"].toInteger();
+            next.modified=result.metadata["sourceModified"].toInteger();
+            next.width=next.height=next.channels=0;next.color.clear();
+            next.status="pending";next.error.clear();
+        }
+        if(fromShared) {
+            auto current=sharedEntries.find(expected.path);
+            if(origin!=sharedDirectory||current==sharedEntries.end()||current->version!=expected.version)return;
+            if(sharedScanning){sharedScanPending=true;sharedScanner.cancel();}
+            *current=next;
+        } else {
+            Entries applied;
+            if(!catalog.refreshEntries({expected},{next},&applied)||applied.isEmpty())return;
+            if(scanActive){suppressScanResults=true;scanner.cancel();}
+        }
+        for(auto &slot:workers)if(slot.running&&slot.shared==fromShared&&slot.path==expected.path) {
+            slot.running=0;slot.path.clear();slot.service->cancelAll();
+        }
+        if(fromShared) {
+            if(sharedView)replaceEntries(sharedEntries.values());
+        } else {reload.stop();reloadCatalog();}
+    }
     void beginSharedCopy() {
         if (sharedView || fileBusy) return;
         const auto entries = selected();
@@ -454,24 +490,31 @@ struct GalleryWindow::State {
     void finishSharedCopy() {
         const auto results = sharedCopy.result();
         int copied = 0, canceled = 0;
-        QStringList errors;
+        QStringList errors,leftovers;
         for (const auto &result : results) {
             if (result.success) ++copied;
             else if (result.code == "canceled") ++canceled;
             else errors << result.displayPath + "\n" + result.error;
+            if(!result.remainingTemporaryPath.isEmpty())leftovers<<result.remainingTemporaryPath;
         }
         window->setFileOperationsBusy(false);
         scanShared();
         QString message = QString("已复制 %1 项到公用素材。").arg(copied);
         if (canceled) message += QString("已取消 %1 项。").arg(canceled);
         window->statusBar()->showMessage(message, 10000);
-        if (!errors.isEmpty()) {
-            const auto detail = errors.size() == 1 ? errors.front() : QString("有 %1 项未复制。").arg(errors.size());
+        if (!errors.isEmpty()||!leftovers.isEmpty()) {
+            if(errors.size()==1)message+="\n"+errors.front();
+            else if(!errors.isEmpty())message+=QString("\n有 %1 项未复制。").arg(errors.size());
+            if(leftovers.size()==1)message+="\n无法清理临时文件\n"+leftovers.front();
+            else if(!leftovers.isEmpty())message+=QString("\n有 %1 个临时文件未清理。").arg(leftovers.size());
             QMessageBox report(QMessageBox::Warning, "添加到公用素材", {}, QMessageBox::Ok, window);
             report.setTextFormat(Qt::PlainText);
-            report.setText(message + "\n" + detail);
+            report.setText(message);
             report.setObjectName("sharedAssetsCopyReport");
-            if (errors.size() > 1) report.setDetailedText(errors.join("\n\n"));
+            QStringList details;
+            if(errors.size()>1)details<<errors;
+            if(leftovers.size()>1)details<<leftovers;
+            if(!details.isEmpty())report.setDetailedText(details.join("\n\n"));
             report.exec();
         }
     }
@@ -584,11 +627,14 @@ struct GalleryWindow::State {
             return;
         }
         if (sharedView && sharedScanning) {tasks->setText("正在读取公用素材…");return;}
+        if(sharedView&&!sharedFailure.isEmpty()){tasks->setText(sharedFailure);return;}
         if (!sharedView && scanner.busy()) return;
         int active=0;for(const auto &slot:workers)if(slot.running)++active;
         window->setProperty("activeDecodeTasks",active);
         if(!refreshPending.isEmpty()||refreshInFlight){tasks->setText("正在检查所选文件并更新缩略图缓存…");return;}
-        tasks->setText(readingPaused?(active?QString("自动读取已暂停 · 正在刷新所选 %1 项").arg(active):QString("自动读取已暂停 · 可使用刷新所选")):active?QString("生成缩略图 · %1 个并行任务 · 本次完成 %2 项").arg(active).arg(processed):QString("就绪 · 本次已读取 %1 项").arg(processed));
+        auto status=readingPaused?(active?QString("自动读取已暂停 · 正在刷新所选 %1 项").arg(active):QString("自动读取已暂停 · 可使用刷新所选")):active?QString("生成缩略图 · %1 个并行任务 · 本次完成 %2 项").arg(active).arg(processed):QString("就绪 · 本次已读取 %1 项").arg(processed);
+        if(sharedView&&sharedErrors)status+=QString(" · %1 个目录未读取").arg(sharedErrors);
+        tasks->setText(status);
     }
     void schedule() {
         if(fileBusy||!refreshPending.isEmpty()||refreshInFlight)return;
@@ -680,7 +726,7 @@ GalleryWindow::GalleryWindow(Catalog &catalog,DecodeService &decoder,QWidget *pa
     };
     connect(listMode,&QToolButton::clicked,this,[changeViewMode]{changeViewMode(true);});
     connect(gridMode,&QToolButton::clicked,this,[changeViewMode]{changeViewMode(false);});
-    s.tasks=new QLabel("就绪");statusBar()->addWidget(s.tasks,1);s.cancel=new QPushButton("取消文件操作");s.cancel->setObjectName("cancelFileOperationButton");statusBar()->addPermanentWidget(s.cancel);s.cancel->hide();
+    s.tasks=new QLabel("就绪");s.tasks->setObjectName("galleryTaskStatus");statusBar()->addWidget(s.tasks,1);s.cancel=new QPushButton("取消文件操作");s.cancel->setObjectName("cancelFileOperationButton");statusBar()->addPermanentWidget(s.cancel);s.cancel->hide();
     s.detailsRefresh.setSingleShot(true);s.detailsRefresh.setInterval(0);
     connect(&s.model,&QAbstractItemModel::dataChanged,this,[&s]{if(!s.reloading)s.detailsRefresh.start();});
     connect(&s.detailsRefresh,&QTimer::timeout,this,[&s]{s.showDetails();});
@@ -722,12 +768,26 @@ GalleryWindow::GalleryWindow(Catalog &catalog,DecodeService &decoder,QWidget *pa
     });
     connect(s.view->selectionModel(),&QItemSelectionModel::selectionChanged,this,[&s]{s.showDetails();});connect(s.view,&QListView::doubleClicked,this,[this,&s](const QModelIndex &i){
         if(s.fileBusy)return;
-        const auto e=s.model.entry(s.filter.mapToSource(i).row());
-        if(!s.sharedView&&fileVersion(e.path).isEmpty()){bool offline=e.status=="offline";for(const auto &root:s.catalog.roots())if(inside(e.path,root)&&!QFileInfo(root).isDir())offline=true;s.catalog.setStatus(e.path,offline?"offline":"missing","预览前检查失败：文件已移除或位置不可用。请重新连接磁盘或刷新目录。");QMessageBox::warning(this,"无法打开素材","文件已丢失或无法访问：\n"+entryDisplayPath(e));return;}
-        auto *preview=new PreviewDialog({e},0,s.decoder.cacheDirectory(),this);
-        if(!s.sharedView&&!s.recentButton->isChecked())
-            connect(preview,&PreviewDialog::imageDisplayed,this,[&s,path=e.path,recorded=false](int) mutable {if(!recorded){recorded=true;s.catalog.recordPreview(path);}});
-        preview->setAttribute(Qt::WA_DeleteOnClose);preview->show();});
+        if(s.preview&&s.preview->isVisible()){s.preview->raise();return;}
+        const auto source=s.filter.mapToSource(i);
+        if(!source.isValid())return;
+        const auto e=s.model.entry(source.row());
+        s.previewEntry=e;
+        s.previewOrigin=s.sharedView?s.sharedDirectory:QString();
+        s.recordPreviewPending=!s.sharedView&&!s.recentButton->isChecked();
+        QStringList roots;
+        if(s.sharedView)roots<<s.previewOrigin;
+        else for(const auto &root:s.catalog.roots())if(inside(e.path,root))roots<<root;
+        if(!s.preview) {
+            s.preview=new PreviewDialog({},-1,s.decoder.cacheDirectory(),this);
+            connect(s.preview,&PreviewDialog::sourceInvalidated,this,[&s](const DecodeResult &result){
+                s.previewSourceChanged(s.previewEntry,!s.previewOrigin.isEmpty(),s.previewOrigin,result);
+            });
+            connect(s.preview,&PreviewDialog::imageDisplayed,this,[&s](int){
+                if(std::exchange(s.recordPreviewPending,false))s.catalog.recordPreview(s.previewEntry.path);
+            });
+        }
+        s.preview->openEntry(e,s.decoder.cacheDirectory(),roots);});
     connect(favorite,&QAction::triggered,this,[&s]{if(!s.sharedView)s.catalog.setFavorites(s.selected(),true);});connect(unfavorite,&QAction::triggered,this,[&s]{if(!s.sharedView)s.catalog.setFavorites(s.selected(),false);});
     connect(retry,&QAction::triggered,this,[&s]{s.requestRefresh();});
     connect(copyPaths,&QAction::triggered,this,[&s]{QApplication::clipboard()->setText(filePathsText(s.selected()));});
@@ -810,12 +870,16 @@ GalleryWindow::GalleryWindow(Catalog &catalog,DecodeService &decoder,QWidget *pa
     connect(&s.scanner,&ScanService::batch,this,[&s](const Entries &entries){if(!s.fileBusy&&!s.suppressScanResults)s.catalog.upsert(entries);});connect(&s.scanner,&ScanService::unavailableBatch,this,[&s](const QStringList &paths,const QString &status,const QString &error){if(!s.fileBusy&&!s.suppressScanResults)s.catalog.setStatuses(paths,status,error);});
     connect(&s.scanner,&ScanService::unavailableDirectories,this,[&s](const QStringList &paths){if(s.scanActive&&s.pruneUnavailable&&!s.fileBusy&&!s.suppressScanResults)s.unavailableDirectories=paths;});
     connect(&s.scanner,&ScanService::progress,this,[&s](int files,int errors){if(s.fileBusy||s.suppressScanResults||s.sharedView)return;s.tasks->setText(QString("扫描：%1 个素材 · %2 个目录错误").arg(files).arg(errors));});
+    connect(&s.scanner,&ScanService::failed,this,[this,&s](const QString &error){if(!s.suppressScanResults&&!s.fileBusy)statusBar()->showMessage(error,10000);});
     connect(&s.scanner,&ScanService::finished,this,[&s](bool canceled){const bool clean=s.scanActive&&s.pruneUnavailable&&!canceled&&!s.suppressScanResults&&!s.fileBusy;s.scanActive=false;s.suppressScanResults=false;if(!clean){s.unavailableDirectories.clear();s.pruneUnavailable=false;}if(s.fileBusy)return;s.refresh->setEnabled(true);s.cancel->setEnabled(false);s.add->setEnabled(true);s.remove->setEnabled(true);s.exclude->setEnabled(true);s.pause->setEnabled(true);s.duplicates->setEnabled(true);s.tasks->setText(canceled?"扫描已取消，保留已完成结果":"扫描完成；缩略图和信息继续逐项读取");s.reload.start();s.updateProgress();if(clean)s.cleanUnavailableDirectories();});
     connect(&s.sharedScanner, &ScanService::batch, this, [&s](const Entries &entries) {
         for (const auto &entry : entries) s.sharedScanEntries.insert(entry.path, entry);
     });
     connect(&s.sharedScanner, &ScanService::progress, this, [&s](int, int errors) {
-        s.sharedScanErrors = errors > 0;
+        s.sharedScanErrors = errors;
+    });
+    connect(&s.sharedScanner,&ScanService::failed,this,[&s](const QString &error){
+        if(s.sharedScanDirectory==s.sharedDirectory)s.sharedFailure=error;
     });
     connect(&s.sharedScanner, &ScanService::finished, this, [&s](bool canceled) { s.finishSharedScan(canceled); });
     s.workers.push_back({&decoder});for(int i=1;i<4;++i){s.owned.push_back(std::make_unique<DecodeService>(QFileInfo(decoder.thumbnailPath(Entry{})).absolutePath()));s.workers.push_back({s.owned.back().get()});}
@@ -858,7 +922,7 @@ void GalleryWindow::resetThumbnailScheduling() {
     if(!s.readingPaused)s.tick.start();
 }
 bool GalleryWindow::readsIdle() const {
-    return s_->refreshPending.isEmpty()&&!s_->refreshInFlight&&s_->decodersIdle();
+    return s_->refreshPending.isEmpty()&&!s_->refreshInFlight&&s_->decodersIdle()&&(!s_->preview||s_->preview->isIdle());
 }
 bool GalleryWindow::resetReady() const {return readsIdle()&&!s_->scanner.busy()&&!s_->sharedScanner.busy();}
 QString GalleryWindow::cacheDirectory() const {return s_->decoder.cacheDirectory();}
@@ -877,7 +941,7 @@ QString GalleryWindow::setSharedAssetsDirectory(const QString &directory) {
     s.sharedScanner.cancel();
     s.sharedScanPending = false;
     s.sharedDirectory = path;
-    s.sharedUnavailable = false;
+    s.sharedErrors=0;s.sharedFailure.clear();
     s.sharedEntries.clear();
     s.scanShared();
     if (s.sharedView) s.replaceEntries({});
@@ -890,6 +954,7 @@ void GalleryWindow::setCacheDirectory(const QString &directory) {
     resetThumbnailScheduling();
 }
 GalleryWindow::~GalleryWindow() {
+    delete s_->preview;
     s_->sharedScanner.cancel();
     QObject::disconnect(&s_->sharedScanner,nullptr,this,nullptr);
     if (s_->sharedCopyCancel) s_->sharedCopyCancel->store(true);

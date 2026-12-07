@@ -32,10 +32,17 @@ class PreviewTests final:public QObject {
         QVector<float> pixels(width*height*4);for(int i=0;i<pixels.size();i+=4){pixels[i]=pixels[i+1]=pixels[i+2]=value;pixels[i+3]=alpha;}
         if(name=="panorama.exr")for(int y=0;y<height;++y)for(int x=0;x<width;++x){const auto i=(y*width+x)*4;pixels[i]=float(.4+.3*std::cos(x*6.28318530718/width));pixels[i+1]=float(.2+.6*y/height);pixels[i+2]=.6f;if(x%64<2||y%64<2)pixels[i]=pixels[i+1]=pixels[i+2]=1.5f;}
         if(pattern>=0)for(int y=0;y<height;++y)for(int x=0;x<width;++x){
-            const int coordinate=pattern==0?x:pattern==1?y:x+y;
-            const float luminance=(coordinate+shift)%2?.01f:1.f;
+            const int coordinate=pattern==1?y:pattern==2?x+y:x;
             const qsizetype i=(qsizetype(y)*width+x)*4;
-            pixels[i]=pixels[i+1]=pixels[i+2]=luminance;
+            const bool odd=(coordinate+shift)%2!=0;
+            if(pattern==4){
+                pixels[i]=pixels[i+1]=0;
+                pixels[i+2]=odd?6.f:0.f;
+                pixels[i+3]=odd?.75f:.25f;
+            }else{
+                const float luminance=pattern==3?(odd?8.f:0.f):(odd?.01f:1.f);
+                pixels[i]=pixels[i+1]=pixels[i+2]=luminance;
+            }
         }
         if(!output->open(e.path.toUtf8().toStdString(),spec)||!output->write_image(OIIO::TypeDesc::FLOAT,pixels.data())||!output->close())return {};
         e.version=fileVersion(e.path);return e;
@@ -235,6 +242,56 @@ private slots:
         const auto image=gpu?gpu->grabFramebuffer():view->viewport()->grab().toImage();const int red=image.pixelColor(image.width()/2,image.height()/2).red();
         // sRGB(toneMap(.5)) ~=156 at alpha .5 over checker 66 or 98.
         QVERIFY2((red>=109&&red<=113)||(red>=125&&red<=129),qPrintable(QString("Unexpected alpha composite: %1").arg(red)));
+    }
+    void cpuMinificationFiltersHdrBeforeToneMapping(){
+        QWidget dpiProbe;const auto dpr=dpiProbe.devicePixelRatioF();
+        const auto stripes=fixture("hdr-stripes.exr",qRound(1024*dpr),qRound(512*dpr),0,1,3);
+        const auto alpha=fixture("hdr-stripes-alpha.exr",2*qRound(992*dpr),257,0,1,4);
+        QVERIFY(!stripes.version.isEmpty()&&!alpha.version.isEmpty());
+        PreviewDialog dialog({stripes,alpha},0,temp.filePath("cache"));
+        dialog.setFixedSize(1024,790);
+        QSignalSpy shown(&dialog,&PreviewDialog::imageDisplayed),errors(&dialog,&PreviewDialog::previewError);
+        dialog.show();
+        QTRY_VERIFY_WITH_TIMEOUT((!shown.isEmpty()&&!dialog.renderBusy())||!errors.isEmpty(),20000);
+        QVERIFY(errors.isEmpty());
+        auto *view=dialog.findChild<QGraphicsView*>("previewView");QVERIFY(view);
+        if(auto *gpu=dialog.findChild<GpuImageView*>();gpu&&gpu->isVisible()){
+            emit gpu->failed("CPU filter test");
+            QTRY_VERIFY_WITH_TIMEOUT(view->isVisible()&&!dialog.renderBusy(),20000);
+        }
+        QVERIFY(view->isVisible());
+        const auto frame=view->viewport()->grab().toImage();
+        const auto inverse=view->viewportTransform().inverted();
+        const auto actualDpr=view->viewport()->devicePixelRatioF();
+        const double scale=dialog.zoomScale()*actualDpr;
+        QVERIFY(scale>.9&&scale<1.);
+        const auto display=[](double linear){return qRound(255.*(1.055*std::pow(linear/(1.+linear),1./2.4)-.055));};
+        for(int x=frame.width()/2-24;x<frame.width()/2+24;++x){
+            const double sample=inverse.map(QPointF((x+.5)/actualDpr,0)).x()-.5;
+            const int first=int(std::floor(sample));
+            const double weight=sample-first;
+            const double linear=(first%2?1.-weight:weight)*8.;
+            const int expected=display(std::lerp(linear,4.,std::log2(1./scale)));
+            const int actual=frame.pixelColor(x,frame.height()/2).red();
+            QVERIFY2(std::abs(actual-expected)<=2,qPrintable(QString("pixel %1: %2 != %3").arg(x).arg(actual).arg(expected)));
+        }
+        dialog.actualSize();
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy(),10000);
+        const auto full=view->viewport()->grab().toImage();
+        const int x=full.width()/2,y=full.height()/2;
+        const int first=full.pixelColor(x,y).red(),second=full.pixelColor(x+1,y).red();
+        QCOMPARE(std::min(first,second),0);
+        QCOMPARE(std::max(first,second),display(8.));
+
+        shown.clear();
+        dialog.setCurrentIndex(1);
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog.renderBusy()&&!shown.isEmpty(),20000);
+        QCOMPARE(dialog.displayedRegion(),QRect(0,0,alpha.width,alpha.height));
+        const auto blended=view->viewport()->grab().toImage();
+        const auto color=blended.pixelColor(blended.width()/2,blended.height()/2);
+        // The half-resolution texel has alpha .5 and straight blue 6.0.
+        QVERIFY(std::abs((color.blue()-color.red())-qRound(display(6.)*.5))<=3);
+        QCOMPARE(color.red(),color.green());
     }
     void staleDecodeCannotReplaceNewImage(){
         const auto slow=fixture("slow-preview.exr",512,256,.1f),fast=fixture("fast-preview.exr",512,256,.8f);

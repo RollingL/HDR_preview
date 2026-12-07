@@ -1,5 +1,5 @@
 #pragma once
-#include <QString>
+#include "types.h"
 
 namespace hdr {
 // Only the dedicated, marked subdirectory is managed. The caller must stop all
@@ -20,4 +20,8 @@ public:
     static bool removeThumbnail(const QString &root, const QString &key, QString *error=nullptr);
     static bool clear(const QString &root, QString *error=nullptr);
 };
+
+// The metadata and pixels share the same versioned cache key and atomic write.
+bool readCachedThumbnailMetadata(const QString &directory, Entry &entry);
+bool writeCachedThumbnail(const QString &path, QImage image, const QJsonObject &metadata, QString *error);
 }
