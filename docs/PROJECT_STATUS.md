@@ -2,13 +2,18 @@
 
 更新于 2026-12-07
 
-## 0.5.14 审查修复
+## Windows 便携包 0.5.14
+
+- **发行**。Windows Release x64 由 `main` 的 `a9b81fda4425e9d568b4fb648f7f290fd9055664` 构建。Windows CI 的 25/25 组 CTest、隔离环境便携启动、解码和扫描子进程自检通过。[Windows CI](https://github.com/RollingL/HDR_preview/actions/runs/47769329285) · [v0.5.14 Release](https://github.com/RollingL/HDR_preview/releases/tag/v0.5.14)
+- `HDRShelf-0.5.14-windows-x64.zip` 为 32,547,857 字节，已核对 ZIP CRC、x64 程序和包内版本及源码提交。SHA-256 为 `fd201baee50a4c82ce639525c799c0d69f75ff51ecb54f589226b8734d4757e4`。[Windows x64 便携包](https://github.com/RollingL/HDR_preview/releases/download/v0.5.14/HDRShelf-0.5.14-windows-x64.zip) · [校验文件](https://github.com/RollingL/HDR_preview/releases/download/v0.5.14/HDRShelf-0.5.14-windows-x64.zip.sha256)
+
+### 审查修复
 
 - **实现**。基于 `8f8b691`。启动使用已保存的目录显示路径。目录扫描可取消，解码进程负责源版本检查。已替换的素材按新版本刷新缩略图。公用素材复用带元数据的缓存，并报告扫描和复制清理错误。预览复用窗口，分批提交 GPU 上传，CPU 缩小预览在线性光空间采样。
-- **自动化**。macOS 27.2.1 arm64、Qt 6.11.2、OpenImageIO 3.1.17.0，Release CTest 23/23 通过，耗时 67.21 秒。现有自检入口同时检查解码和扫描进程。Cocoa 环视和图库专项分别报告 8、8 项通过。直接命令行启动的全屏键盘用例在原提交与修复版均未能取得窗口激活，其余 15 项 Cocoa 预览用例通过。
+- **自动化**。macOS 27.2.1 arm64、Qt 6.11.2、OpenImageIO 3.1.17.0，0.5.14 Release CTest 23/23 通过，耗时 68.64 秒。现有自检入口同时检查解码和扫描进程。Cocoa 环视和图库专项分别报告 8、8 项通过。直接命令行启动的全屏键盘用例在原提交与修复版均未能取得窗口激活，其余 15 项 Cocoa 预览用例通过。
 - **本地性能**。Mac mini M6、16 GB、APFS，1280×800 Cocoa 窗口、DPR 2，使用合成素材。注入 2.4 秒目录枚举等待后，切换到可用目录由 2.42 秒降至 46 ms。每轮 48 张素材，共三轮热缓存测试，解码次数由 48 次降至 0 次，图库就绪中位时间由 2.62 秒降至 169 ms。丢弃预热轮后，8K EXR 打开至首帧的五轮中位数由 458 ms 降至 421 ms，10 ms 事件探针的最大间隔中位数由 200 ms 降至 120 ms。
 - **本地内存**。交替开关 4K HDR 和 8K EXR 预览共 12 次，前台 RSS 峰值由 5.61 GiB 降至 1.00 GiB。关闭最后一张图并空闲 20 秒后的 macOS `phys_footprint` 由 5.85 GiB 降至 1.69 GiB，两组启动值均约 115 MiB。修复版延长到 36 次，关闭第 12、24、36 次时分别为 1.79、1.80、1.80 GiB，最后空闲 20 秒后为 1.53 GiB。
-- **实机待验收**。发布前仍需 Windows x64 构建、自动化和便携包自检。真实 UNC/SMB 的超时、复制权限、窗口交互及显存回收在目标机验证。
+- **实机待验收**。真实 Windows UNC/SMB 的超时与复制权限、窗口交互及显存回收仍需在目标机验证。
 
 ## Windows 便携包 0.5.13
 

@@ -21,16 +21,14 @@ xcode-select --install
 
 完整 Xcode 并非仓库脚本的必需条件；需要可用的 Apple Clang、SDK、`otool`、`install_name_tool` 和 `codesign`。初始化依赖需要联网；软件正常运行离线。
 
-## 2. 登录 GitHub 并克隆
+## 2. 克隆仓库
 
-仓库 [RollingL/HDR_preview](https://github.com/RollingL/HDR_preview) 是私有仓库。使用新 Mac 自己的有权限账号与 SSH / HTTPS 认证；不要复制旧 Mac 的令牌、SSH 私钥、钥匙串或 agent 会话。
-
-以下示例假设本机 SSH 认证已配置；也可以用 GitHub 页面提供的 HTTPS 克隆地址及本机凭据管理器。不要把令牌写进 URL、脚本或文档。
+从 GitHub 克隆仓库。推送时使用新 Mac 的 GitHub 认证。账号令牌、SSH 私钥和钥匙串留在各自环境中。[RollingL/HDR_preview](https://github.com/RollingL/HDR_preview)
 
 ```sh
 mkdir -p ~/Projects
 cd ~/Projects
-git clone --branch main git@github.com:RollingL/HDR_preview.git
+git clone --branch main https://github.com/RollingL/HDR_preview.git
 cd HDR_preview
 git status --short
 git log -5 --oneline
@@ -80,17 +78,19 @@ HDRSHELF_VISUAL_CAPTURE_DIR="$PWD/build/visual-review" ./scripts/run-macos.sh --
 
 ## 5. 获取 Windows 包
 
-最新 Windows x64 便携包、构建提交及 SHA-256 见 [当前项目状态](PROJECT_STATUS.md#windows-便携包-0513)。有权限的 GitHub 账号可下载 0.5.13 的 Actions 产物。旧版的标签及原包见 [历史发行记录](PROJECT_STATUS.md#历史发行)。
-
-初始化后也可用隔离环境自带的 GitHub CLI。若未登录，执行第一条并按提示在新机器授权：
+从 GitHub Release 获取 Windows x64 便携包。构建提交及 SHA-256 见 [当前项目状态](PROJECT_STATUS.md#windows-便携包-0514)。旧版的标签及原包见 [历史发行记录](PROJECT_STATUS.md#历史发行)。[v0.5.14 Release](https://github.com/RollingL/HDR_preview/releases/tag/v0.5.14)
 
 ```sh
-.tools/env/bin/gh auth login
-.tools/env/bin/gh run download 47301510813 --repo RollingL/HDR_preview --name HDRShelf-windows-x64 --dir build-download-0513
-shasum -a 256 build-download-0513/HDRShelf-0.5.13-windows-x64.zip
+mkdir -p build-download-0514
+(
+  cd build-download-0514 &&
+  curl -fLO 'https://github.com/RollingL/HDR_preview/releases/download/v0.5.14/HDRShelf-0.5.14-windows-x64.zip' &&
+  curl -fLO 'https://github.com/RollingL/HDR_preview/releases/download/v0.5.14/HDRShelf-0.5.14-windows-x64.zip.sha256' &&
+  shasum -a 256 -c HDRShelf-0.5.14-windows-x64.zip.sha256
+)
 ```
 
-将输出与当前项目状态中的 SHA-256 对照。Windows 使用下载的便携 ZIP，Mac 使用本页的源码构建。
+包以文件校验输出 `OK` 为准。Windows 使用下载的便携 ZIP，Mac 使用本页的源码构建。
 
 ## 6. Windows 验证入口
 

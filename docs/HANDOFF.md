@@ -2,7 +2,7 @@
 
 ## 接手检查
 
-1. 使用有权限的 GitHub 账号从私有仓库克隆 `main`。已有工作区先运行以下命令，确认当前分支和提交，保留用户未提交的工作。[RollingL/HDR_preview](https://github.com/RollingL/HDR_preview)
+1. 从 GitHub 仓库克隆 `main`。已有工作区先运行以下命令，确认当前分支和提交，保留用户未提交的工作。[RollingL/HDR_preview](https://github.com/RollingL/HDR_preview)
 2. 在仓库根目录启动 Claude Code。`CLAUDE.md` 导入共享开发约定。阅读 [AGENTS.md](../AGENTS.md) 和 [当前项目状态](PROJECT_STATUS.md)，核对程序构建提交和实机验收状态。[CLAUDE.md](../CLAUDE.md)
 3. Apple Silicon Mac 按 [新 Mac 初始化](NEW_MAC_SETUP.md) 安装锁定依赖并记录本机验证结果。仅接手时，确认环境后汇报并等待用户新需求。
 
@@ -17,7 +17,7 @@ git log -5 --oneline
 
 ## 当前交付
 
-- **0.5.13 Windows x64 便携包**由 `b6fcb8f` 构建。它包含公用素材和黄色实心收藏星，软件更新功能已移除。Windows CI 的 24 组测试、便携启动和解码通过。[构建与包校验记录](PROJECT_STATUS.md#windows-便携包-0513)
+- **0.5.14 Windows x64 便携包**由 `a9b81fd` 构建。Windows CI 的 25 组测试、便携启动、解码与扫描自检通过。[构建与包校验记录](PROJECT_STATUS.md#windows-便携包-0514) · [下载](https://github.com/RollingL/HDR_preview/releases/tag/v0.5.14)
 - 真实服务器共享目录和 Windows 实机卡巴斯基复测待确认。最后一次用户实机验收为 0.5.10。原有 0.5.10 和 0.5.11 的标签及 Release 可用于追溯对应包。[验收与历史发行](PROJECT_STATUS.md#历史发行)
 
 ## 开发与验证
