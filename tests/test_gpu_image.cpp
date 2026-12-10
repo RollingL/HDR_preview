@@ -74,6 +74,42 @@ private slots:
         QVERIFY(!image->reduced());
         QCOMPARE(image->format, TexelFormat::Half);
     }
+
+    void tilesCoverTheImageWithWrappedBorders()
+    {
+        // 10 x 6 image, value = x + 100 * y in red.
+        const int width = 10, height = 6;
+        std::vector<float> pixels(size_t(width) * height * 4, 1.f);
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x)
+                pixels[(size_t(y) * width + x) * 4] = float(x + 100 * y);
+        }
+        const TileSet plan = planTiles(width, height, 4);
+        QCOMPARE(plan.columns, 3);
+        QCOMPARE(plan.rows, 2);
+        QCOMPARE(plan.tileSize, QSize(4, 3));
+
+        const auto tiles = makeTileSet(pixels.data(), width, height, 4);
+        QCOMPARE(tiles->layerCount(), 6);
+        QCOMPARE(tiles->layerSize(), QSize(6, 5));
+        QCOMPARE(tiles->format, TexelFormat::Half);
+        const auto red = [&](int layer, int x, int y) {
+            const auto *values = reinterpret_cast<const qfloat16 *>(tiles->layers[size_t(layer)].constData());
+            return float(values[(y * 6 + x) * 4]);
+        };
+        // Layer 0 holds image columns 0..3 and rows 0..2 at offset 1,1.
+        QCOMPARE(red(0, 1, 1), 0.f);
+        QCOMPARE(red(0, 4, 3), 3.f + 200.f);
+        QCOMPARE(red(0, 5, 1), 4.f);         // right border: the neighbour's first column
+        QCOMPARE(red(0, 0, 1), 9.f);         // left border wraps to the last column
+        QCOMPARE(red(0, 1, 0), 0.f);         // top border repeats the first row
+        QCOMPARE(red(0, 1, 4), 300.f);       // bottom border: the next row
+        // Layer 5 (column 2, row 1) holds columns 8..9, rows 3..5.
+        QCOMPARE(red(5, 1, 1), 8.f + 300.f);
+        QCOMPARE(red(5, 2, 3), 9.f + 500.f);
+        QCOMPARE(red(5, 3, 1), 0.f + 300.f); // one past the image wraps to column 0
+        QCOMPARE(red(5, 2, 4), 9.f + 500.f); // below the image repeats the last row
+    }
 };
 
 QTEST_APPLESS_MAIN(GpuImageTest)

@@ -77,6 +77,9 @@ public:
 
     // Shows pixels directly, without a file. Used by tests and self-checks.
     void setPixels(std::vector<float> rgba, int width, int height);
+    // Pretends the graphics device only takes small textures, so that the
+    // in-pieces path can be tested with small images.
+    void setTextureLimitsForTesting(int textureEdge, int tileEdge);
 
 signals:
     void sourceChanged();
@@ -107,7 +110,7 @@ private:
     void fullPrepared(std::shared_ptr<GpuImage> full);
     // Called (queued) by the renderer.
     void textureReady(quint64 generation, const QString &description);
-    void deviceChanged(int maximumTextureEdge);
+    void deviceChanged(int maximumTextureEdge, int maximumTextureLayers);
 
     DecodeClient decoder_;
     QUrl source_;
@@ -136,6 +139,8 @@ private:
     std::shared_ptr<GpuImage> proxy_, full_;
     bool proxyPending_ = false, fullPending_ = false, clearPending_ = false;
     int maximumTextureEdge_ = 16384;
+    int maximumTextureLayers_ = 0; // 0: the device cannot show an image in pieces
+    int testTextureEdge_ = 0, testTileEdge_ = 0;
     bool deviceSeen_ = false;
 };
 

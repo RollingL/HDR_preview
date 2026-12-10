@@ -12,6 +12,7 @@ qt_standard_project_setup(REQUIRES 6.8)
 add_library(hdr_core STATIC
   src/core/gpu_image.cpp
   src/core/pixel_math.cpp
+  src/core/tile_set.cpp
   src/decode/decode_client.cpp
   src/decode/decode_worker.cpp
   src/decode/image_reader.cpp

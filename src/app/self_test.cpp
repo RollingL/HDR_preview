@@ -165,6 +165,84 @@ int runDecodeSelfTest()
     return ok ? 0 : 1;
 }
 
+// A pattern in which every pixel differs strongly from its neighbours, so a
+// reduced copy of the image can never pass for the original.
+Quadrant patternPixel(int x, int y)
+{
+    const float checker = (x + y) % 2 == 0 ? 0.15f : 1.6f;
+    return {checker, 0.1f + 0.05f * float(x % 7), 0.1f + 0.08f * float(y % 5)};
+}
+
+// Shows a small image under pretend texture limits that force it to be cut
+// into pieces, then checks single pixels, pixels next to piece borders and
+// the wrap-around seam of a panorama.
+bool runTileChecks(QQuickWindow &window, PreviewItem &item)
+{
+    const int width = 64, height = 32;
+    std::vector<float> pixels(size_t(width) * height * 4);
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const Quadrant value = patternPixel(x, y);
+            float *p = pixels.data() + (size_t(y) * width + x) * 4;
+            p[0] = value.r;
+            p[1] = value.g;
+            p[2] = value.b;
+            p[3] = 1.f;
+        }
+    }
+    item.setPanorama(false);
+    item.setExposure(0);
+    item.setTextureLimitsForTesting(32, 16); // overview 32 x 16, eight pieces of 16 x 16
+    item.setPixels(std::move(pixels), width, height);
+    if (!waitFor(window, [&] { return item.sharp(); })) {
+        out() << "FAIL the image in pieces never reached the screen" << Qt::endl;
+        return false;
+    }
+    bool ok = true;
+    if (!item.textureDescription().contains("分 8 块")) {
+        out() << "FAIL expected 8 pieces, got: " << item.textureDescription() << Qt::endl;
+        ok = false;
+    }
+    // The 64 x 32 image fills the 640 x 320 window: every image pixel covers 10 x 10.
+    const QImage frame = window.grabWindow();
+    const double ratio = frame.width() / 640.0;
+    for (const QPoint pixel : {QPoint(3, 5), QPoint(15, 15), QPoint(16, 15), QPoint(15, 16), QPoint(16, 16),
+                               QPoint(47, 8), QPoint(48, 24), QPoint(0, 0), QPoint(63, 31)}) {
+        const QRgb actual = frame.pixel(int((pixel.x() * 10 + 5) * ratio), int((pixel.y() * 10 + 5) * ratio));
+        // The centre of a screen pixel sits half a screen pixel past the centre
+        // of the image pixel, so smooth sampling mixes in a little of the
+        // neighbours to the right and below.
+        const float shift = float(0.5 / (10.0 * ratio));
+        const int nextX = std::min(pixel.x() + 1, width - 1), nextY = std::min(pixel.y() + 1, height - 1);
+        const Quadrant corners[4] = {patternPixel(pixel.x(), pixel.y()), patternPixel(nextX, pixel.y()),
+                                     patternPixel(pixel.x(), nextY), patternPixel(nextX, nextY)};
+        const float weights[4] = {(1 - shift) * (1 - shift), shift * (1 - shift), (1 - shift) * shift, shift * shift};
+        Quadrant expected{0, 0, 0};
+        for (int corner = 0; corner < 4; ++corner) {
+            expected.r += corners[corner].r * weights[corner];
+            expected.g += corners[corner].g * weights[corner];
+            expected.b += corners[corner].b * weights[corner];
+        }
+        ok &= closeTo(actual, expected, 0, ToneMapping::Reinhard,
+                      QString("pieces, pixel %1,%2").arg(pixel.x()).arg(pixel.y()));
+    }
+
+    // Looking straight back in a panorama lands exactly on the seam between
+    // the last and the first column; row 16 is just below the horizon.
+    item.setPanorama(true);
+    item.setFieldOfView(20);
+    item.setYaw(180);
+    item.setPitch(-(16.5 / 32.0 * 180.0 - 90.0));
+    waitFor(window, [] { return true; });
+    const QImage seam = window.grabWindow();
+    const Quadrant left = patternPixel(63, 16), right = patternPixel(0, 16);
+    const Quadrant blend{(left.r + right.r) / 2, (left.g + right.g) / 2, (left.b + right.b) / 2};
+    ok &= closeTo(seam.pixel(seam.width() / 2, seam.height() / 2), blend, 0, ToneMapping::Reinhard,
+                  "pieces, panorama seam");
+    item.setTextureLimitsForTesting(0, 0);
+    return ok;
+}
+
 int runRenderSelfTest(QGuiApplication &)
 {
     QQuickWindow window;
@@ -209,6 +287,8 @@ int runRenderSelfTest(QGuiApplication &)
     waitFor(window, [] { return true; });
     ok &= closeTo(sample(0.5, 0.5), Quadrants[3], 0, ToneMapping::Reinhard, "panorama, looking right and down");
 
+    ok &= runTileChecks(window, item);
+
     out() << (ok ? "render self-test passed" : "render self-test FAILED") << " · " << item.textureDescription()
           << Qt::endl;
     return ok ? 0 : 1;
@@ -234,6 +314,11 @@ int runLoadTest(QGuiApplication &, const QString &path, const QString &screensho
         if (proxyMs < 0 && item.status() == PreviewItem::Ready)
             proxyMs = timer.elapsed();
     });
+    // --texture-edge <n>: pretend the device only takes textures this large,
+    // to try the in-pieces path with images this machine has memory for.
+    const QStringList arguments = QCoreApplication::arguments();
+    if (const qsizetype index = arguments.indexOf("--texture-edge"); index > 0 && index + 1 < arguments.size())
+        item.setTextureLimitsForTesting(arguments.at(index + 1).toInt(), arguments.at(index + 1).toInt() / 2);
     item.setSource(QUrl::fromLocalFile(path));
     const bool finished = waitFor(window, [&] { return item.sharp() || item.status() == PreviewItem::Error; }, 600000);
     if (!finished || item.status() == PreviewItem::Error) {

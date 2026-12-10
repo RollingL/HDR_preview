@@ -12,11 +12,32 @@ enum class TexelFormat {
     Float // 32-bit float per channel: needed for extremely bright pixels (e.g. the sun)
 };
 
+// A large image cut into equally sized pieces that each fit in one texture
+// layer. Every piece carries a one-texel border copied from its neighbours
+// (wrapping around horizontally, as a panorama does), so that smooth sampling
+// across piece boundaries gives exactly the same result as one big texture.
+struct TileSet {
+    QSize sourceSize;
+    int columns = 0;
+    int rows = 0;
+    QSize tileSize;        // pixels of image per tile, without the border
+    int overviewFactor = 1; // how much the accompanying overview image was reduced
+    TexelFormat format = TexelFormat::Half;
+    std::vector<QByteArray> layers; // row-major: layer = row * columns + column
+
+    QSize layerSize() const { return tileSize + QSize(2, 2); }
+    int layerCount() const { return columns * rows; }
+    int bytesPerPixel() const { return format == TexelFormat::Half ? 8 : 16; }
+};
+
 struct GpuImage {
     QSize size;            // size of `texels`
     QSize sourceSize;      // size of the file's image; larger than `size` when reduced
     TexelFormat format = TexelFormat::Half;
     QByteArray texels;     // premultiplied linear RGBA, row by row from the top
+    // Full-resolution pieces, present when `texels` had to be reduced and the
+    // graphics device can show pieces. `texels` then serves zoomed-out views.
+    std::shared_ptr<TileSet> tiles;
 
     int bytesPerPixel() const { return format == TexelFormat::Half ? 8 : 16; }
     bool reduced() const { return size != sourceSize; }
@@ -35,6 +56,16 @@ int reductionFactor(int width, int height, int maximumEdge);
 
 // Replaces NaN/Inf with 0 and packs the pixels in the chosen format.
 QByteArray packTexels(const float *rgba, int width, int height, TexelFormat format);
+
+// Cleans (NaN/Inf to 0, clamps to the format's range) and packs `count` values.
+void packValues(const float *values, qsizetype count, TexelFormat format, char *target);
+
+// Decides how to cut an image so no piece exceeds maximumTileEdge. Sets
+// columns, rows and tileSize only.
+TileSet planTiles(int width, int height, int maximumTileEdge);
+
+// Cuts the image into pieces at full resolution.
+std::shared_ptr<TileSet> makeTileSet(const float *rgba, int width, int height, int maximumTileEdge);
 
 // Complete pipeline: reduce to fit maximumEdge if necessary, choose the format, pack.
 std::shared_ptr<GpuImage> makeGpuImage(const float *rgba, int width, int height, int maximumEdge);

@@ -57,6 +57,17 @@ FocusScope {
             root.step(-1)
         else if (event.key === Qt.Key_Right)
             root.step(1)
+        else if (event.key === Qt.Key_Space && preview.panoramaAvailable)
+            preview.panorama = !preview.panorama
+        else if (event.key === Qt.Key_F)
+            preview.resetView()
+        else if (event.key === Qt.Key_1 && !preview.panorama)
+            preview.actualSize()
+        else if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
+            autoExposure.checked = false
+            preview.exposure = Math.max(-10, Math.min(10, preview.exposure + (event.key === Qt.Key_Up ? 0.25 : -0.25)))
+        } else if (event.key === Qt.Key_A)
+            autoExposure.checked = !autoExposure.checked
         else
             return
         event.accepted = true
@@ -243,6 +254,21 @@ FocusScope {
                     visible: !preview.panorama
                     onClicked: preview.actualSize()
                 }
+                Label {
+                    visible: !preview.panorama && preview.status === PreviewItem.Ready
+                    color: Theme.textSecondary
+                    text: "缩放 " + Math.round(preview.zoom * 100) + "%"
+                }
+                Label {
+                    text: "?"
+                    color: Theme.textSecondary
+                    font.pixelSize: 15
+                    HoverHandler {
+                        id: helpHover
+                    }
+                    ToolTip.visible: helpHover.hovered
+                    ToolTip.text: "空格：二维 / 360°　F：适应窗口　1：100%\n↑ ↓：调曝光　A：自动曝光\n← →：上一张 / 下一张　Esc：返回图库"
+                }
 
                 Item {
                     Layout.fillWidth: true
@@ -257,7 +283,7 @@ FocusScope {
                             return ""
                         let parts = [preview.imageDescription]
                         if (preview.sharp)
-                            parts.push("显存 " + preview.textureDescription, preview.loadMilliseconds + " ms")
+                            parts.push("显存 " + preview.textureDescription)
                         return parts.join("  ·  ")
                     }
                 }

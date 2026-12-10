@@ -13,6 +13,8 @@ namespace hdr {
 namespace {
 
 constexpr int ProxyEdge = 2048;
+// Pieces of an image too large for one texture are at most this wide and tall.
+constexpr int MaximumTileEdge = 8192;
 constexpr double MinScale = 1.0 / 256.0;
 constexpr double MaxScale = 64.0;
 
@@ -122,7 +124,10 @@ void PreviewItem::prepare(std::shared_ptr<DecodedImage> decoded, std::vector<flo
     source->decoded = std::move(decoded);
     source->owned = std::move(ownedPixels);
     const quint64 generation = generation_;
-    const int maximumEdge = maximumTextureEdge_;
+    const int maximumEdge = testTextureEdge_ > 0 ? testTextureEdge_ : maximumTextureEdge_;
+    // Each piece gets a one-texel border, hence the -2.
+    const int tileEdge = testTileEdge_ > 0 ? testTileEdge_ : std::min(MaximumTileEdge, maximumTextureEdge_ - 2);
+    const int maximumLayers = maximumTextureLayers_;
     const QPointer<PreviewItem> self(this);
 
     QThreadPool::globalInstance()->start([=]() mutable {
@@ -136,6 +141,10 @@ void PreviewItem::prepare(std::shared_ptr<DecodedImage> decoded, std::vector<flo
                 self->proxyPrepared(proxy, exposure);
         });
         auto full = makeGpuImage(pixels, width, height, maximumEdge);
+        if (full->reduced() && planTiles(width, height, tileEdge).layerCount() <= maximumLayers) {
+            full->tiles = makeTileSet(pixels, width, height, tileEdge);
+            full->tiles->overviewFactor = reductionFactor(width, height, maximumEdge);
+        }
         source.reset(); // Frees the shared memory before the upload starts.
         QMetaObject::invokeMethod(qApp, [=] {
             if (self && self->generation_ == generation)
@@ -182,11 +191,22 @@ void PreviewItem::textureReady(quint64 generation, const QString &description)
     setStatus(Ready);
 }
 
-void PreviewItem::deviceChanged(int maximumTextureEdge)
+void PreviewItem::setTextureLimitsForTesting(int textureEdge, int tileEdge)
+{
+    testTextureEdge_ = textureEdge;
+    testTileEdge_ = tileEdge;
+}
+
+void PreviewItem::deviceChanged(int maximumTextureEdge, int maximumTextureLayers)
 {
     // The first call only reports the limit. Later calls mean the graphics
     // device was replaced and the textures are gone.
-    const bool reload = maximumTextureEdge != maximumTextureEdge_ || deviceSeen_;
+    // An image already being prepared only has to start over if the new
+    // limits change how it would be shown.
+    const bool oversized = std::max(imageSize_.width(), imageSize_.height()) > maximumTextureEdge;
+    const bool reload = deviceSeen_ || maximumTextureEdge != maximumTextureEdge_
+        || (oversized && maximumTextureLayers != maximumTextureLayers_);
+    maximumTextureLayers_ = maximumTextureLayers;
     deviceSeen_ = true;
     maximumTextureEdge_ = maximumTextureEdge;
     if (reload && !source_.isEmpty()) {
