@@ -4,7 +4,7 @@ Windows 11 x64 中文 HDR/EXR 素材预览与管理工具。本地图库支持�
 
 ## 使用与下载
 
-最新便携包为 **0.5.14**，修复了目录扫描、公用素材缓存和预览资源释放。[下载 Windows x64 便携包](https://github.com/RollingL/HDR_preview/releases/download/v0.5.14/HDRShelf-0.5.14-windows-x64.zip) · [发布说明](https://github.com/RollingL/HDR_preview/releases/tag/v0.5.14)
+当前发布版为 **0.5.14**，包含目录扫描、公用素材缓存和预览资源释放修复。[下载 Windows x64 便携包](https://github.com/RollingL/HDR_preview/releases/download/v0.5.14/HDRShelf-0.5.14-windows-x64.zip) · [发布说明](https://github.com/RollingL/HDR_preview/releases/tag/v0.5.14)
 
 退出旧版，将便携 ZIP 完整解压到新目录后运行 `HDRShelf.exe`。构建提交、校验值和实机验收进度见 [当前项目状态](docs/PROJECT_STATUS.md)。
 
@@ -13,15 +13,10 @@ Windows 11 x64 中文 HDR/EXR 素材预览与管理工具。本地图库支持�
 
 ## 开发与交接
 
-以 GitHub `main` 为开发基线。[交接文档](docs/HANDOFF.md) 提供首轮提示、源码地图和验证入口。Claude Code 在仓库根目录通过 [CLAUDE.md](CLAUDE.md) 加载共享约定。新 Apple Silicon Mac 按 [环境初始化](docs/NEW_MAC_SETUP.md) 恢复依赖。
+以 GitHub `main` 为开发基线。首次接手从 [交接文档](docs/HANDOFF.md) 开始，里面有工作区核对命令、源码入口和可复制给 Claude Code 的首条消息。
 
-```sh
-./scripts/bootstrap-macos.sh  # Apple Silicon，先安装 Xcode Command Line Tools
-./scripts/build-macos.sh     # 配置、编译、CTest
-./scripts/run-macos.sh
-```
-
-Windows 构建使用 [GitHub Actions](.github/workflows/windows.yml) 中固定的 Qt 和 vcpkg 工具链。
+- Apple Silicon Mac 的依赖恢复、构建和启动命令见 [新 Mac 环境初始化](docs/NEW_MAC_SETUP.md)。
+- Windows 使用锁定的 Qt 和 vcpkg 工具链构建。[Windows CI](.github/workflows/windows.yml) · [回归清单](docs/REGRESSION_CHECKLIST.md)
 
 ## 功能与保护
 
