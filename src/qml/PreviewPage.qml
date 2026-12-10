@@ -215,80 +215,64 @@ FocusScope {
         }
     }
 
-    // Right edge: the light the image gives, and which way a 360° view is looking.
-    Column {
-        anchors.right: parent.right
-        anchors.top: topBar.bottom
-        anchors.rightMargin: 14
-        anchors.topMargin: 10
-        spacing: 10
+    // Bottom left: the light the image gives, as a mirror ball and a matte ball.
+    // They are drawn from the library's thumbnail, so a file opened from outside
+    // the library has none.
+    Row {
+        id: lighting
 
-        Plate {
-            id: lighting
+        readonly property string thumbnail: (root.revision, root.assetId !== 0 && app.current.id === root.assetId
+                                             ? app.current.thumbnail : "")
+        // The thumbnail was made at the automatic exposure.
+        readonly property real gain: Math.pow(2, preview.exposure - preview.autoExposureValue)
+        readonly property real yaw: preview.panorama ? preview.yaw * Math.PI / 180 : 0
 
-            // The balls are drawn from the library's thumbnail, so a file
-            // opened from outside the library has none.
-            readonly property string thumbnail: (root.revision, root.assetId !== 0 && app.current.id === root.assetId
-                                                 ? app.current.thumbnail : "")
-            // The thumbnail was made at the automatic exposure.
-            readonly property real gain: Math.pow(2, preview.exposure - preview.autoExposureValue)
-            readonly property real yaw: preview.panorama ? preview.yaw * Math.PI / 180 : 0
+        anchors.left: parent.left
+        anchors.bottom: controls.top
+        anchors.leftMargin: 18
+        anchors.bottomMargin: 14
+        spacing: 12
+        visible: thumbnail !== "" && preview.status === PreviewItem.Ready
 
-            anchors.right: parent.right
-            visible: thumbnail !== "" && preview.status === PreviewItem.Ready
-            implicitWidth: 208
-            implicitHeight: 128
-
-            Image {
-                id: lightSource
-                source: lighting.thumbnail
-                mipmap: true
-                visible: false
-            }
-            Column {
-                anchors.centerIn: parent
-                spacing: 8
-                Text {
-                    text: "照明预览"
-                    color: Theme.textBody
-                    font.pixelSize: 12
-                }
-                Row {
-                    spacing: 12
-                    LightBall {
-                        source: lightSource
-                        gain: lighting.gain
-                        yaw: lighting.yaw
-                        mirror: 1
-                    }
-                    LightBall {
-                        source: lightSource
-                        gain: lighting.gain
-                        yaw: lighting.yaw
-                        mirror: 0
-                    }
-                }
-            }
+        Image {
+            id: lightSource
+            source: lighting.thumbnail
+            mipmap: true
+            visible: false
         }
-        Plate {
-            anchors.right: parent.right
-            visible: preview.panorama && preview.status === PreviewItem.Ready
-            implicitWidth: 76
-            implicitHeight: 92
+        LightBall {
+            source: lightSource
+            gain: lighting.gain
+            yaw: lighting.yaw
+            mirror: 1
+        }
+        LightBall {
+            source: lightSource
+            gain: lighting.gain
+            yaw: lighting.yaw
+            mirror: 0
+        }
+    }
 
-            Column {
-                anchors.centerIn: parent
-                spacing: 5
-                Compass {
-                    yaw: preview.yaw
-                    fieldOfView: preview.fieldOfView
-                }
-                Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: "视角 " + Math.round(preview.fieldOfView) + "°"
-                    color: Theme.textBody
-                    font.pixelSize: 11
-                }
+    // Top right: which way a 360° view is looking.
+    Plate {
+        anchors.right: parent.right
+        visible: preview.panorama && preview.status === PreviewItem.Ready
+        implicitWidth: 76
+        implicitHeight: 92
+
+        Column {
+            anchors.centerIn: parent
+            spacing: 5
+            Compass {
+                yaw: preview.yaw
+                fieldOfView: preview.fieldOfView
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "视角 " + Math.round(preview.fieldOfView) + "°"
+                color: Theme.textBody
+                font.pixelSize: 11
             }
         }
     }
