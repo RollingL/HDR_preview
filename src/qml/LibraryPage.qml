@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Dialogs
 import QtQuick.Layouts
 
 // The main screen: sidebar, toolbar with search and filters, the asset grid,
@@ -19,6 +20,40 @@ Item {
         }
     }
 
+    FolderDialog {
+        id: copyTarget
+        title: "选择要复制到的文件夹"
+        onAccepted: files.copySelectionTo(selectedFolder)
+    }
+
+    MessageDialog {
+        id: confirmTrash
+        title: "移到回收站"
+        text: "把选中的 " + app.assets.selectionCount + " 个文件移到回收站？"
+        informativeText: "文件可以从系统回收站里恢复，但它们在图库里的标签、备注和收藏记录会被清除。"
+        buttons: MessageDialog.Ok | MessageDialog.Cancel
+        onAccepted: files.trashSelection()
+    }
+
+    MessageDialog {
+        id: resultDialog
+        title: "HDR Shelf"
+        buttons: MessageDialog.Ok
+    }
+
+    Connections {
+        target: files
+        function onFinished(summary, details) {
+            resultDialog.text = summary
+            resultDialog.detailedText = details
+            resultDialog.open()
+        }
+    }
+
+    DuplicatesDialog {
+        id: duplicatesDialog
+    }
+
     RowLayout {
         anchors.fill: parent
         spacing: 0
@@ -26,6 +61,7 @@ Item {
         Sidebar {
             Layout.preferredWidth: 230
             Layout.fillHeight: true
+            onDuplicatesRequested: duplicatesDialog.open()
         }
         Rectangle {
             Layout.fillHeight: true
@@ -113,6 +149,8 @@ Item {
                 focus: true
                 tileSize: sizeSlider.value
                 onOpenRequested: assetId => root.openRequested(assetId)
+                onCopyToRequested: copyTarget.open()
+                onTrashRequested: confirmTrash.open()
                 onNewCollectionRequested: {
                     newCollection.text = ""
                     newCollection.open()
@@ -138,10 +176,21 @@ Item {
 
                     Label {
                         Layout.fillWidth: true
-                        text: app.errorText !== "" ? app.errorText : app.statusText
+                        text: app.errorText !== "" ? app.errorText : files.busy ? files.busyText : app.statusText
                         color: app.errorText !== "" ? Theme.danger : Theme.textSecondary
                         font.pixelSize: 12
                         elide: Text.ElideRight
+                    }
+                    ProgressBar {
+                        visible: files.busy
+                        implicitWidth: 140
+                        value: files.progress
+                    }
+                    Button {
+                        visible: files.busy
+                        implicitHeight: 24
+                        text: "取消"
+                        onClicked: files.cancel()
                     }
                     Label {
                         text: "缩略图大小"

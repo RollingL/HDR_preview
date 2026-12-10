@@ -7,6 +7,8 @@ import QtQuick.Layouts
 Rectangle {
     id: root
 
+    signal duplicatesRequested()
+
     color: Theme.surface
 
     function isScope(kind, value) {
@@ -40,6 +42,24 @@ Rectangle {
         id: folderDialog
         title: "选择要加入图库的文件夹"
         onAccepted: app.addFolder(selectedFolder)
+    }
+
+    FolderDialog {
+        id: sharedDialog
+        title: "选择公用素材文件夹"
+        onAccepted: files.setSharedFolder(selectedFolder)
+    }
+
+    Menu {
+        id: sharedMenu
+        MenuItem {
+            text: "更换位置…"
+            onTriggered: sharedDialog.open()
+        }
+        MenuItem {
+            text: "不再作为公用素材"
+            onTriggered: files.clearSharedFolder()
+        }
     }
 
     NameDialog {
@@ -141,6 +161,23 @@ Rectangle {
                 text: "最近预览"
                 selected: root.isScope("recent")
                 onClicked: app.showScope("recent")
+            }
+
+            SidebarItem {
+                Layout.fillWidth: true
+                text: "公用素材"
+                trailing: files.sharedFolder === "" ? "设置…" : ""
+                selected: files.sharedFolder !== "" && root.isScope("folder", files.sharedFolder)
+                onClicked: files.sharedFolder === "" ? sharedDialog.open() : app.showScope("folder", files.sharedFolder)
+                onContextRequested: {
+                    if (files.sharedFolder !== "")
+                        sharedMenu.popup()
+                }
+            }
+            SidebarItem {
+                Layout.fillWidth: true
+                text: "查找重复文件…"
+                onClicked: root.duplicatesRequested()
             }
 
             SectionHeader {

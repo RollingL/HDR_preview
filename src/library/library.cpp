@@ -10,7 +10,7 @@ namespace hdr {
 
 namespace {
 
-constexpr int SchemaVersion = 1;
+constexpr int SchemaVersion = 2;
 
 qint64 now()
 {
@@ -103,27 +103,32 @@ bool Library::migrate()
         return true;
 
     database_.transaction();
-    const bool ok = run("CREATE TABLE folders (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE COLLATE NOCASE)")
-        && run("CREATE TABLE assets ("
-               " id INTEGER PRIMARY KEY,"
-               " folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,"
-               " path TEXT NOT NULL UNIQUE COLLATE NOCASE,"
-               " size INTEGER NOT NULL, modified INTEGER NOT NULL,"
-               " width INTEGER NOT NULL DEFAULT 0, height INTEGER NOT NULL DEFAULT 0,"
-               " format TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '',"
-               " missing INTEGER NOT NULL DEFAULT 0, favorite INTEGER NOT NULL DEFAULT 0,"
-               " note TEXT NOT NULL DEFAULT '', added INTEGER NOT NULL, previewed INTEGER NOT NULL DEFAULT 0)")
-        && run("CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)")
-        && run("CREATE TABLE asset_tags ("
-               " asset_id INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,"
-               " tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,"
-               " PRIMARY KEY (asset_id, tag_id))")
-        && run("CREATE TABLE collections (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)")
-        && run("CREATE TABLE collection_assets ("
-               " collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,"
-               " asset_id INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,"
-               " PRIMARY KEY (collection_id, asset_id))")
-        && run(QString("PRAGMA user_version = %1").arg(SchemaVersion));
+    bool ok = true;
+    if (current < 1) {
+        ok = run("CREATE TABLE folders (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE COLLATE NOCASE)")
+            && run("CREATE TABLE assets ("
+                   " id INTEGER PRIMARY KEY,"
+                   " folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,"
+                   " path TEXT NOT NULL UNIQUE COLLATE NOCASE,"
+                   " size INTEGER NOT NULL, modified INTEGER NOT NULL,"
+                   " width INTEGER NOT NULL DEFAULT 0, height INTEGER NOT NULL DEFAULT 0,"
+                   " format TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '',"
+                   " missing INTEGER NOT NULL DEFAULT 0, favorite INTEGER NOT NULL DEFAULT 0,"
+                   " note TEXT NOT NULL DEFAULT '', added INTEGER NOT NULL, previewed INTEGER NOT NULL DEFAULT 0)")
+            && run("CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)")
+            && run("CREATE TABLE asset_tags ("
+                   " asset_id INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,"
+                   " tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,"
+                   " PRIMARY KEY (asset_id, tag_id))")
+            && run("CREATE TABLE collections (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)")
+            && run("CREATE TABLE collection_assets ("
+                   " collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,"
+                   " asset_id INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,"
+                   " PRIMARY KEY (collection_id, asset_id))");
+    }
+    if (ok && current < 2)
+        ok = run("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    ok = ok && run(QString("PRAGMA user_version = %1").arg(SchemaVersion));
     if (!ok) {
         database_.rollback();
         return false;
@@ -188,6 +193,21 @@ const Asset *Library::asset(qint64 id) const
 {
     const auto it = indexById_.constFind(id);
     return it == indexById_.constEnd() ? nullptr : &assets_[*it];
+}
+
+QString Library::setting(const QString &key) const
+{
+    QSqlQuery query(database_);
+    query.prepare("SELECT value FROM settings WHERE key = ?");
+    query.addBindValue(key);
+    query.exec();
+    return query.next() ? query.value(0).toString() : QString();
+}
+
+void Library::setSetting(const QString &key, const QString &value)
+{
+    run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        {key, value});
 }
 
 // --- Folders -----------------------------------------------------------------

@@ -39,6 +39,7 @@ public:
     explicit AppController(const QString &dataDirectory, QObject *parent = nullptr);
 
     AssetListModel *assets() { return model_; }
+    Library *library() { return &library_; }
     QVariantList folders() const;
     QVariantList collections() const;
     QVariantList tags() const;

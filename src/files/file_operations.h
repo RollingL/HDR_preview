@@ -1,0 +1,36 @@
+#pragma once
+#include <QString>
+#include <atomic>
+
+// Things the app does to the user's files. Deliberately few and careful:
+// nothing here overwrites a file or deletes one permanently.
+namespace hdr {
+
+// Moves the file to the system's recycle bin. Never falls back to deleting.
+bool moveToTrash(const QString &path, QString *error);
+
+// Opens the system file manager with the file selected.
+bool revealInFileManager(const QString &path);
+
+// True when both files exist and hold exactly the same bytes.
+bool filesIdentical(const QString &a, const QString &b, const std::atomic_bool &cancelled);
+
+enum class CopyOutcome {
+    Copied,        // a new file was written
+    AlreadyThere,  // an identical file with that name already exists
+    Failed,
+    Cancelled,
+};
+
+struct CopyResult {
+    CopyOutcome outcome = CopyOutcome::Failed;
+    QString target;  // the resulting (or already present) file
+    QString error;
+};
+
+// Copies `source` into `directory`. The data goes to a ".part" file first and
+// is renamed once complete, so a half-written copy never looks finished. An
+// existing different file of the same name is kept; the copy gets " (2)" etc.
+CopyResult copyInto(const QString &source, const QString &directory, const std::atomic_bool &cancelled);
+
+} // namespace hdr

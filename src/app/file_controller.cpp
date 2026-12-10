@@ -1,0 +1,325 @@
+#include "file_controller.h"
+#include "app_controller.h"
+#include "file_operations.h"
+#include <QClipboard>
+#include <QDir>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QPointer>
+#include <QThreadPool>
+
+namespace hdr {
+
+namespace {
+const QString SharedFolderKey = QStringLiteral("shared_folder");
+}
+
+FileController::FileController(AppController *app)
+    : app_(app), cancelled_(std::make_shared<std::atomic_bool>(false))
+{
+}
+
+FileController::~FileController()
+{
+    *cancelled_ = true;
+}
+
+bool FileController::begin(const QString &text)
+{
+    if (busy_)
+        return false;
+    busy_ = true;
+    busyText_ = text;
+    progress_ = 0;
+    cancelled_ = std::make_shared<std::atomic_bool>(false);
+    emit busyChanged();
+    emit progressChanged();
+    return true;
+}
+
+void FileController::end(const QString &summary, const QStringList &details)
+{
+    busy_ = false;
+    busyText_.clear();
+    emit busyChanged();
+    if (!summary.isEmpty())
+        emit finished(summary, details.join('\n'));
+}
+
+void FileController::setProgress(double value)
+{
+    progress_ = value;
+    emit progressChanged();
+}
+
+void FileController::cancel()
+{
+    *cancelled_ = true;
+}
+
+// --- Shared assets and copying -------------------------------------------------------
+
+QString FileController::sharedFolder() const
+{
+    return app_->library()->setting(SharedFolderKey);
+}
+
+void FileController::setSharedFolder(const QUrl &folder)
+{
+    const QString path = normalizedPath(folder.isLocalFile() ? folder.toLocalFile() : folder.toString());
+    if (path.isEmpty())
+        return;
+    app_->library()->setSetting(SharedFolderKey, path);
+    app_->addFolder(QUrl::fromLocalFile(path)); // No effect when the library already covers it.
+    emit sharedFolderChanged();
+}
+
+void FileController::clearSharedFolder()
+{
+    // The folder stays in the library; only its role as the copy target ends.
+    app_->library()->setSetting(SharedFolderKey, {});
+    emit sharedFolderChanged();
+}
+
+void FileController::copySelectionToShared()
+{
+    const QString folder = sharedFolder();
+    if (!folder.isEmpty())
+        copySelection(folder);
+}
+
+void FileController::copySelectionTo(const QUrl &folder)
+{
+    copySelection(folder.isLocalFile() ? folder.toLocalFile() : folder.toString());
+}
+
+void FileController::copySelection(const QString &directory)
+{
+    QStringList sources;
+    for (qint64 id : app_->assets()->selectedIds()) {
+        const Asset *asset = app_->library()->asset(id);
+        if (asset && !asset->missing)
+            sources.append(asset->path);
+    }
+    if (sources.isEmpty() || !begin(QString("正在复制 %1 个文件…").arg(sources.size())))
+        return;
+    const QPointer<FileController> self(this);
+    const auto cancelled = cancelled_;
+    QThreadPool::globalInstance()->start([=] {
+        int copied = 0, present = 0;
+        QStringList problems;
+        for (qsizetype index = 0; index < sources.size() && !cancelled->load(); ++index) {
+            const CopyResult result = copyInto(sources[index], directory, *cancelled);
+            if (result.outcome == CopyOutcome::Copied)
+                ++copied;
+            else if (result.outcome == CopyOutcome::AlreadyThere)
+                ++present;
+            else if (result.outcome == CopyOutcome::Failed)
+                problems.append(QDir::toNativeSeparators(sources[index]) + "：" + result.error);
+            const double done = double(index + 1) / double(sources.size());
+            QMetaObject::invokeMethod(qApp, [=] {
+                if (self)
+                    self->setProgress(done);
+            });
+        }
+        const bool stopped = cancelled->load();
+        QMetaObject::invokeMethod(qApp, [=] {
+            if (!self)
+                return;
+            QString summary = QString("已复制 %1 个文件到 %2").arg(copied).arg(QDir::toNativeSeparators(directory));
+            if (present > 0)
+                summary += QString("，%1 个目标里已有相同文件").arg(present);
+            if (!problems.isEmpty())
+                summary += QString("，%1 个失败").arg(problems.size());
+            if (stopped)
+                summary += "（已取消，剩余的没有复制）";
+            self->app_->rescanAll(); // The target may be a library folder.
+            self->end(summary, problems);
+        });
+    });
+}
+
+// --- Single-file actions ------------------------------------------------------------
+
+void FileController::reveal(qint64 assetId)
+{
+    const Asset *asset = app_->library()->asset(assetId);
+    if (asset && !asset->missing)
+        revealInFileManager(asset->path);
+}
+
+void FileController::copyPath(qint64 assetId)
+{
+    const Asset *asset = app_->library()->asset(assetId);
+    if (asset)
+        QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(asset->path));
+}
+
+void FileController::trashSelection()
+{
+    if (busy_)
+        return;
+    QVector<qint64> removed;
+    QStringList problems;
+    int trashed = 0, forgotten = 0;
+    for (qint64 id : app_->assets()->selectedIds()) {
+        const Asset *asset = app_->library()->asset(id);
+        if (!asset)
+            continue;
+        if (!QFileInfo::exists(asset->path)) {
+            removed.append(id); // Nothing on disk to delete.
+            ++forgotten;
+            continue;
+        }
+        QString error;
+        if (moveToTrash(asset->path, &error)) {
+            removed.append(id);
+            ++trashed;
+        } else {
+            problems.append(QDir::toNativeSeparators(asset->path) + "：" + error);
+        }
+    }
+    app_->library()->removeAssets(removed);
+    QString summary = QString("已把 %1 个文件移到回收站").arg(trashed);
+    if (forgotten > 0)
+        summary += QString("，清除了 %1 条文件已不在的记录").arg(forgotten);
+    if (!problems.isEmpty())
+        summary += QString("，%1 个失败（文件原样保留）").arg(problems.size());
+    emit finished(summary, problems.join('\n'));
+}
+
+// --- Duplicates -----------------------------------------------------------------------
+
+QVariantList FileController::duplicateGroups() const
+{
+    QVariantList groups;
+    for (const MarkedGroup &entry : duplicates_) {
+        QVariantList files;
+        for (qsizetype index = 0; index < entry.group.files.size(); ++index) {
+            const FileEntry &file = entry.group.files[index];
+            files.append(QVariantMap{
+                {"path", QDir::toNativeSeparators(file.path)},
+                {"marked", entry.marked[index]},
+            });
+        }
+        groups.append(QVariantMap{{"size", humanSize(entry.group.size)}, {"files", files}});
+    }
+    return groups;
+}
+
+void FileController::findDuplicates()
+{
+    QVector<FileEntry> files;
+    for (const Asset &asset : app_->library()->assets()) {
+        if (!asset.missing)
+            files.append({asset.id, asset.path, asset.size});
+    }
+    if (!begin("正在查找重复文件…"))
+        return;
+    duplicates_.clear();
+    duplicateSummary_.clear();
+    emit duplicatesChanged();
+    const QPointer<FileController> self(this);
+    const auto cancelled = cancelled_;
+    QThreadPool::globalInstance()->start([=] {
+        const DuplicateReport report = hdr::findDuplicates(files, *cancelled, [=](double done) {
+            QMetaObject::invokeMethod(qApp, [=] {
+                if (self)
+                    self->setProgress(done);
+            });
+        });
+        QMetaObject::invokeMethod(qApp, [=] {
+            if (!self)
+                return;
+            qint64 wasted = 0;
+            for (const DuplicateGroup &group : report.groups) {
+                self->duplicates_.append({group, QVector<bool>(group.files.size(), false)});
+                wasted += group.size * (group.files.size() - 1);
+            }
+            self->duplicateSummary_ = report.cancelled ? QStringLiteral("已取消")
+                : report.groups.isEmpty() ? QStringLiteral("没有发现重复文件")
+                : QString("发现 %1 组重复文件，多占用 %2").arg(report.groups.size()).arg(humanSize(wasted));
+            if (!report.unreadable.isEmpty())
+                self->duplicateSummary_ += QString("；%1 个文件读不了，没有参与比较").arg(report.unreadable.size());
+            emit self->duplicatesChanged();
+            self->end({});
+        });
+    });
+}
+
+void FileController::clearDuplicates()
+{
+    duplicates_.clear();
+    duplicateSummary_.clear();
+    emit duplicatesChanged();
+}
+
+void FileController::markDuplicate(int group, int file, bool marked)
+{
+    if (group < 0 || group >= duplicates_.size())
+        return;
+    MarkedGroup &entry = duplicates_[group];
+    if (file < 0 || file >= entry.marked.size())
+        return;
+    // At least one copy of every group always stays.
+    if (marked && entry.marked.count(false) <= 1 && !entry.marked[file])
+        return emit duplicatesChanged(); // Resets the checkbox in the view.
+    entry.marked[file] = marked;
+    emit duplicatesChanged();
+}
+
+int FileController::markedCount() const
+{
+    int count = 0;
+    for (const MarkedGroup &entry : duplicates_)
+        count += int(entry.marked.count(true));
+    return count;
+}
+
+void FileController::trashMarkedDuplicates()
+{
+    if (!begin("正在清理重复文件…"))
+        return;
+    const QVector<MarkedGroup> groups = duplicates_;
+    const QPointer<FileController> self(this);
+    const auto cancelled = cancelled_;
+    QThreadPool::globalInstance()->start([=] {
+        QVector<qint64> removed;
+        QStringList problems;
+        for (const MarkedGroup &entry : groups) {
+            const qsizetype keep = entry.marked.indexOf(false);
+            if (keep < 0)
+                continue; // Never happens: markDuplicate keeps one. Checked anyway.
+            const QString kept = entry.group.files[keep].path;
+            for (qsizetype index = 0; index < entry.marked.size() && !cancelled->load(); ++index) {
+                if (!entry.marked[index])
+                    continue;
+                const FileEntry &file = entry.group.files[index];
+                // Files may have changed since the search: compare again right before deleting.
+                if (!filesIdentical(kept, file.path, *cancelled)) {
+                    problems.append(QDir::toNativeSeparators(file.path) + "：和保留的那份已经不一样了，没有删除");
+                    continue;
+                }
+                QString error;
+                if (moveToTrash(file.path, &error))
+                    removed.append(file.id);
+                else
+                    problems.append(QDir::toNativeSeparators(file.path) + "：" + error);
+            }
+        }
+        QMetaObject::invokeMethod(qApp, [=] {
+            if (!self)
+                return;
+            self->app_->library()->removeAssets(removed);
+            self->duplicates_.clear();
+            self->duplicateSummary_.clear();
+            emit self->duplicatesChanged();
+            QString summary = QString("已把 %1 个重复文件移到回收站").arg(removed.size());
+            if (!problems.isEmpty())
+                summary += QString("，%1 个没有处理").arg(problems.size());
+            self->end(summary, problems);
+        });
+    });
+}
+
+} // namespace hdr
