@@ -96,7 +96,7 @@ mkdir -p build-download-0514
 
 Mac 通过不代表 Windows 通过。Windows 构建依据 [.github/workflows/windows.yml](../.github/workflows/windows.yml)：MSVC 2022、官方 Qt 6.11.2、固定 vcpkg 基线。执行入口为 [build-windows.ps1](../scripts/build-windows.ps1) 和 [package-windows.ps1](../scripts/package-windows.ps1)。
 
-获得新需求并完成代码修改后，按影响范围执行 Windows CI、便携启动/解码及实机验收；记录对应提交。源码变更的 `main` 推送会触发当前 workflow，也支持手动运行：
+改动程序后，在对应提交的 Windows CI 中核对构建、CTest 和便携包启动、解码及扫描自检。实机项目按 [回归清单](REGRESSION_CHECKLIST.md) 选用。源码变更推送到 `main` 会触发 Windows 工作流，也可用以下命令手动运行。
 
 ```sh
 .tools/env/bin/gh workflow run windows.yml --repo RollingL/HDR_preview --ref main
