@@ -4,6 +4,8 @@
 
 ## 下载使用
 
+> 1.0 正在完全重写中（界面换成 Qt Quick，加载大图更快，新增标签、备注、合集）。进度见 [项目状态](docs/STATUS.md)。下面是仍可使用的旧版。
+
 当前版本 **0.5.14**。[下载 Windows x64 便携包](https://github.com/RollingL/HDR_preview/releases/download/v0.5.14/HDRShelf-0.5.14-windows-x64.zip) · [所有版本](https://github.com/RollingL/HDR_preview/releases)
 
 先退出旧版，把 ZIP 完整解压到一个新文件夹，双击 `HDRShelf.exe`。不需要安装。
@@ -32,6 +34,6 @@
 
 ## 技术栈
 
-C++20、Qt 6 Widgets、OpenImageIO、SQLite，用 CMake + Ninja 构建。发布平台是 Windows 11 x64，日常开发和自动化测试在 Apple Silicon Mac 上进行，Windows 包由 GitHub Actions 构建。
+C++20、Qt 6 Quick、OpenImageIO、SQLite，用 CMake + Ninja 构建。发布平台是 Windows 11 x64，日常开发和自动化测试在 Apple Silicon Mac 上进行，Windows 包由 GitHub Actions 构建。
 
 本仓库供个人和内部使用，尚未指定开源许可。

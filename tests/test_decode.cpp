@@ -1,0 +1,207 @@
+#include "decode_client.h"
+#include "decode_worker.h"
+#include "image_reader.h"
+#include <OpenImageIO/imageio.h>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace hdr;
+
+namespace {
+
+// A horizontal ramp in red, constant green, vertical ramp in blue.
+std::vector<float> rampImage(int width, int height, int channels)
+{
+    std::vector<float> pixels(size_t(width) * height * channels);
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            float *p = pixels.data() + (size_t(y) * width + x) * channels;
+            if (channels == 1) {
+                p[0] = float(x) / width;
+                continue;
+            }
+            p[0] = float(x) / width * 8.f;
+            p[1] = 0.25f;
+            p[2] = float(y) / height;
+            if (channels == 4)
+                p[3] = 0.5f;
+        }
+    }
+    return pixels;
+}
+
+void writeImage(const QString &path, int width, int height, int channels, OIIO::TypeDesc type, int tile = 0)
+{
+    auto output = OIIO::ImageOutput::create(path.toStdString());
+    QVERIFY(output);
+    OIIO::ImageSpec spec(width, height, channels, type);
+    if (tile > 0) {
+        spec.tile_width = tile;
+        spec.tile_height = tile;
+    }
+    const auto pixels = rampImage(width, height, channels);
+    QVERIFY(output->open(path.toStdString(), spec));
+    QVERIFY(output->write_image(OIIO::TypeFloat, pixels.data()));
+    QVERIFY(output->close());
+}
+
+} // namespace
+
+class DecodeTest : public QObject {
+    Q_OBJECT
+private slots:
+    void initTestCase()
+    {
+        QVERIFY(directory.isValid());
+        DecodeClient::setWorkerProgram(QCoreApplication::applicationFilePath());
+    }
+
+    void readerDecodesHdr()
+    {
+        const QString path = directory.filePath("ramp.hdr");
+        writeImage(path, 96, 48, 3, OIIO::TypeFloat);
+        ImageReader reader;
+        ReadError error;
+        QVERIFY2(reader.open(path, 4, &error), qPrintable(error.message));
+        QCOMPARE(reader.info().width, 96);
+        QCOMPARE(reader.info().height, 48);
+        QCOMPARE(reader.info().format, QString("hdr"));
+        std::vector<float> pixels(96 * 48 * 4);
+        int reported = 0;
+        QVERIFY(reader.read(pixels.data(), [&](int rows) { reported = rows; return true; }, &error));
+        QCOMPARE(reported, 48);
+        const float *pixel = pixels.data() + (size_t(24) * 96 + 48) * 4;
+        QVERIFY(qAbs(pixel[0] - 4.f) < 0.05f);
+        QVERIFY(qAbs(pixel[1] - 0.25f) < 0.01f);
+        QVERIFY(qAbs(pixel[2] - 0.5f) < 0.01f);
+        QCOMPARE(pixel[3], 1.f);
+    }
+
+    void readerDecodesExrVariants_data()
+    {
+        QTest::addColumn<int>("channels");
+        QTest::addColumn<int>("tile");
+        QTest::newRow("rgb scanline") << 3 << 0;
+        QTest::newRow("rgba scanline") << 4 << 0;
+        QTest::newRow("grey scanline") << 1 << 0;
+        QTest::newRow("rgba tiled") << 4 << 32;
+    }
+
+    void readerDecodesExrVariants()
+    {
+        QFETCH(int, channels);
+        QFETCH(int, tile);
+        const QString path = directory.filePath(QString("variant-%1-%2.exr").arg(channels).arg(tile));
+        writeImage(path, 100, 70, channels, OIIO::TypeHalf, tile);
+        ImageReader reader;
+        ReadError error;
+        QVERIFY2(reader.open(path, 4, &error), qPrintable(error.message));
+        std::vector<float> pixels(100 * 70 * 4);
+        QVERIFY2(reader.read(pixels.data(), {}, &error), qPrintable(error.message));
+        const float *pixel = pixels.data() + (size_t(35) * 100 + 50) * 4;
+        if (channels == 1) {
+            QVERIFY(qAbs(pixel[0] - 0.5f) < 0.001f);
+            QCOMPARE(pixel[1], pixel[0]);
+            QCOMPARE(pixel[2], pixel[0]);
+        } else {
+            QVERIFY(qAbs(pixel[0] - 4.f) < 0.005f);
+            QVERIFY(qAbs(pixel[2] - 0.5f) < 0.001f);
+        }
+        QVERIFY(qAbs(pixel[3] - (channels == 4 ? 0.5f : 1.f)) < 0.001f);
+    }
+
+    void readerRejectsMissingAndCorruptFiles()
+    {
+        ImageReader reader;
+        ReadError error;
+        QVERIFY(!reader.open(directory.filePath("nothing.exr"), 1, &error));
+        QCOMPARE(error.code, QString("missing"));
+
+        const QString text = directory.filePath("text.hdr");
+        QFile file(text);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("this is not an image");
+        file.close();
+        QVERIFY(!reader.open(text, 1, &error));
+        QCOMPARE(error.code, QString("corrupt"));
+    }
+
+    void readerStopsWhenProgressSaysSo()
+    {
+        const QString path = directory.filePath("cancel.exr");
+        writeImage(path, 64, 64, 3, OIIO::TypeHalf);
+        ImageReader reader;
+        ReadError error;
+        QVERIFY(reader.open(path, 1, &error));
+        std::vector<float> pixels(64 * 64 * 4);
+        QVERIFY(!reader.read(pixels.data(), [](int) { return false; }, &error));
+        QCOMPARE(error.code, QString("cancelled"));
+    }
+
+    void clientDecodesThroughWorkerProcess()
+    {
+        const QString path = directory.filePath("中文 路径.exr");
+        writeImage(path, 128, 64, 4, OIIO::TypeHalf);
+        DecodeClient client;
+        QSignalSpy finished(&client, &DecodeClient::finished);
+        QSignalSpy failed(&client, &DecodeClient::failed);
+        QSignalSpy header(&client, &DecodeClient::headerReceived);
+        client.start(path);
+        QVERIFY(client.busy());
+        QTRY_VERIFY_WITH_TIMEOUT(finished.count() + failed.count() == 1, 20000);
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
+        QCOMPARE(header.count(), 1);
+        QVERIFY(!client.busy());
+        const auto image = finished[0][0].value<std::shared_ptr<DecodedImage>>();
+        QVERIFY(image);
+        QCOMPARE(image->info.width, 128);
+        const float *pixel = image->pixels() + (size_t(32) * 128 + 64) * 4;
+        QVERIFY(qAbs(pixel[0] - 4.f) < 0.005f);
+        QVERIFY(qAbs(pixel[3] - 0.5f) < 0.001f);
+    }
+
+    void clientReportsBrokenFiles()
+    {
+        const QString path = directory.filePath("truncated.exr");
+        writeImage(path, 256, 256, 3, OIIO::TypeHalf);
+        QFile file(path);
+        QVERIFY(file.resize(file.size() / 2));
+        DecodeClient client;
+        QSignalSpy finished(&client, &DecodeClient::finished);
+        QSignalSpy failed(&client, &DecodeClient::failed);
+        client.start(path);
+        QTRY_VERIFY_WITH_TIMEOUT(finished.count() + failed.count() == 1, 20000);
+        QCOMPARE(failed.count(), 1);
+        QVERIFY(!failed[0][1].toString().isEmpty());
+        QVERIFY(!client.busy());
+    }
+
+    void clientCancelsQuietlyAndCanBeReused()
+    {
+        const QString path = directory.filePath("reuse.hdr");
+        writeImage(path, 512, 256, 3, OIIO::TypeFloat);
+        DecodeClient client;
+        QSignalSpy finished(&client, &DecodeClient::finished);
+        QSignalSpy failed(&client, &DecodeClient::failed);
+        client.start(path);
+        client.cancel();
+        QVERIFY(!client.busy());
+        client.start(path); // starting again replaces the cancelled job
+        QTRY_VERIFY_WITH_TIMEOUT(finished.count() == 1, 20000);
+        QCOMPARE(failed.count(), 0);
+    }
+
+private:
+    QTemporaryDir directory;
+};
+
+int main(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+    if (app.arguments().size() == 3 && app.arguments().at(1) == DecodeWorkerSwitch)
+        return runDecodeWorker(app.arguments().at(2));
+    DecodeTest test;
+    return QTest::qExec(&test, argc, argv);
+}
+#include "test_decode.moc"

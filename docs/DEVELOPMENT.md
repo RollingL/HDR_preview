@@ -26,16 +26,16 @@ cd HDR_preview
 只跑某几组测试：
 
 ```sh
-QT_PLUGIN_PATH="$PWD/.tools/env/plugins" .tools/env/bin/ctest --test-dir build -R 'gallery|file_operations' --output-on-failure
+QT_PLUGIN_PATH="$PWD/.tools/env/plugins" .tools/env/bin/ctest --test-dir build -R 'decode|gpu_image' --output-on-failure
 ```
 
-用临时数据生成真实界面截图（要在正常桌面会话里运行）：
+常用的自检和测量（都要在正常桌面会话里运行）：
 
 ```sh
-HDRSHELF_VISUAL_CAPTURE_DIR="$PWD/build/visual-review" ./scripts/run-macos.sh --smoke-test
+./scripts/run-macos.sh --render-test                      # 屏幕渲染结果与 CPU 参照对比
+./scripts/run-macos.sh --load-test 某张图.exr              # 打印各加载阶段耗时
+./scripts/run-macos.sh 某张图.exr --screenshot 窗口.png     # 保存界面截图后退出
 ```
-
-Mac 上有些测试会自动跳过（Windows junction 相关，以及无显示环境下的 GPU 用例），这是正常的。
 
 ## Windows 构建
 
@@ -62,8 +62,9 @@ gh workflow run windows.yml --ref <分支名>
 ## 目录结构
 
 ```
-src/        程序源码
-tests/      自动化测试、截图夹具、性能测量程序
+src/        程序源码（core、decode、app、qml、shaders）
+tests/      自动化测试
+legacy/     0.5.x 旧版源码和测试，只作移植参考，不构建
 assets/     Lucide 图标（ISC 许可）
 scripts/    构建、打包脚本和 Mac 依赖锁
 docs/       文档

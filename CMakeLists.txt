@@ -1,112 +1,88 @@
 cmake_minimum_required(VERSION 3.24)
-project(HDRShelf VERSION 0.5.14 LANGUAGES CXX)
+project(HDRShelf VERSION 0.9.0 LANGUAGES CXX)
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_AUTOMOC ON)
-set(CMAKE_AUTORCC ON)
-find_package(Qt6 6.10 REQUIRED COMPONENTS Core Network Gui Widgets Svg OpenGL OpenGLWidgets Sql Concurrent Test)
+
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui GuiPrivate Qml Quick QuickControls2 ShaderTools Test)
 find_package(OpenImageIO CONFIG REQUIRED)
-add_library(hdr_core src/types.cpp src/diagnostics.cpp src/single_instance.cpp src/duplicates.cpp src/file_operations.cpp src/cache_store.cpp src/reset_store.cpp src/catalog.cpp src/scan.cpp src/decode.cpp src/worker.cpp)
-target_include_directories(hdr_core PUBLIC src)
-target_link_libraries(hdr_core PUBLIC Qt6::Core Qt6::Network Qt6::Gui Qt6::Sql Qt6::Concurrent OpenImageIO::OpenImageIO)
-add_library(hdr_gallery src/gallery.cpp src/gallery_shell.cpp src/asset_widgets.cpp src/ui_icons.cpp assets/icons.qrc src/duplicate_dialog.cpp src/preview.cpp src/gpu_view.cpp src/theme.cpp src/combo_popup.cpp src/cache_settings.cpp)
-target_link_libraries(hdr_gallery PUBLIC hdr_core Qt6::Svg Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets)
-add_executable(HDRShelf WIN32 src/main.cpp)
-target_link_libraries(HDRShelf PRIVATE hdr_gallery)
-target_compile_definitions(HDRShelf PRIVATE HDRSHELF_VERSION="${PROJECT_VERSION}")
+qt_standard_project_setup(REQUIRES 6.8)
+
+# --- Core library: image maths and decoding. No user interface. ------------
+add_library(hdr_core STATIC
+  src/core/gpu_image.cpp
+  src/core/pixel_math.cpp
+  src/decode/decode_client.cpp
+  src/decode/decode_worker.cpp
+  src/decode/image_reader.cpp
+  src/decode/shared_buffer.cpp
+)
+target_include_directories(hdr_core PUBLIC src/core src/decode)
+target_link_libraries(hdr_core PUBLIC Qt6::Core Qt6::Gui OpenImageIO::OpenImageIO)
 if(MSVC)
   target_compile_options(hdr_core PUBLIC /utf-8 /W4)
   target_compile_definitions(hdr_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
 else()
-  target_compile_options(hdr_core PRIVATE -Wall -Wextra -Wpedantic)
+  target_compile_options(hdr_core PUBLIC -Wall -Wextra -Wpedantic)
 endif()
+
+# --- Application ------------------------------------------------------------
+qt_add_executable(HDRShelf WIN32
+  src/app/main.cpp
+  src/app/preview_renderer.cpp
+  src/app/preview_renderer.h
+  src/app/self_test.cpp
+  src/app/self_test.h
+)
+set_source_files_properties(src/qml/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
+qt_add_qml_module(HDRShelf
+  URI HDRShelf
+  VERSION 1.0
+  OUTPUT_DIRECTORY qml/HDRShelf
+  QML_FILES src/qml/Main.qml
+  SOURCES src/app/preview_item.cpp src/app/preview_item.h
+)
+qt_add_shaders(HDRShelf "preview_shaders"
+  PREFIX "/shaders"
+  BASE "src/shaders"
+  FILES src/shaders/preview.vert src/shaders/preview.frag
+)
+target_include_directories(HDRShelf PRIVATE src/app)
+target_link_libraries(HDRShelf PRIVATE hdr_core Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2)
+target_compile_definitions(HDRShelf PRIVATE HDRSHELF_VERSION="${PROJECT_VERSION}")
 if(WIN32)
-  target_link_libraries(hdr_core PRIVATE shell32 ole32)
-  target_sources(HDRShelf PRIVATE src/windows.rc)
+  target_sources(HDRShelf PRIVATE src/app/windows.rc)
   if(MSVC)
     target_link_options(HDRShelf PRIVATE /MANIFEST:NO)
   endif()
 endif()
+install(TARGETS HDRShelf RUNTIME DESTINATION .)
+
+# --- Tests --------------------------------------------------------------------
 include(CTest)
 if(BUILD_TESTING)
-  if(WIN32)
-    add_executable(hdr_worker_memory_tests tests/test_worker_memory.cpp)
-    target_link_libraries(hdr_worker_memory_tests PRIVATE hdr_core)
-    add_test(NAME worker_memory COMMAND hdr_worker_memory_tests)
-    set_tests_properties(worker_memory PROPERTIES TIMEOUT 45 ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1")
-    add_executable(hdr_reveal_file_tests tests/test_reveal_file.cpp)
-    target_link_libraries(hdr_reveal_file_tests PRIVATE hdr_gallery Qt6::Test shell32 ole32)
-    add_test(NAME reveal_file COMMAND hdr_reveal_file_tests -o -,txt -o Testing/Temporary/reveal_file-results.txt,txt)
-    set_tests_properties(reveal_file PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1")
-  endif()
-  add_executable(hdr_reset_store_tests tests/test_reset_store.cpp)
-  target_link_libraries(hdr_reset_store_tests PRIVATE hdr_core Qt6::Test)
-  add_test(NAME reset_store COMMAND hdr_reset_store_tests -o -,txt -o Testing/Temporary/reset_store-results.txt,txt)
-  set_tests_properties(reset_store PROPERTIES TIMEOUT 60)
-  add_test(NAME gui_reset_smoke COMMAND HDRShelf --smoke-test --reset-smoke-test)
-  set_tests_properties(gui_reset_smoke PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-  target_sources(HDRShelf PRIVATE tests/visual_capture.cpp)
-  target_include_directories(HDRShelf PRIVATE tests)
-  target_compile_definitions(HDRShelf PRIVATE HDRSHELF_VISUAL_CAPTURE)
-  file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/Testing/Temporary")
-  add_executable(hdr_tests tests/test_core.cpp)
-  target_link_libraries(hdr_tests PRIVATE hdr_core Qt6::Test)
-  add_dependencies(hdr_tests HDRShelf)
-  add_test(NAME core COMMAND hdr_tests -o -,txt -o Testing/Temporary/core-results.txt,txt)
-  set_tests_properties(core PROPERTIES TIMEOUT 180 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-  add_executable(hdr_catalog_tests tests/test_catalog.cpp)
-  target_link_libraries(hdr_catalog_tests PRIVATE hdr_core Qt6::Test)
-  add_dependencies(hdr_catalog_tests HDRShelf)
-  add_test(NAME catalog COMMAND hdr_catalog_tests -o -,txt -o Testing/Temporary/catalog-results.txt,txt)
-  set_tests_properties(catalog PROPERTIES TIMEOUT 180 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-  add_executable(hdr_gallery_tests tests/test_gallery.cpp)
-  target_link_libraries(hdr_gallery_tests PRIVATE hdr_gallery Qt6::Test)
-  add_dependencies(hdr_gallery_tests HDRShelf)
-  add_test(NAME gallery COMMAND hdr_gallery_tests -o -,txt -o Testing/Temporary/gallery-results.txt,txt)
-  set_tests_properties(gallery PROPERTIES TIMEOUT 180 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-  add_executable(hdr_scan_process_tests tests/test_scan_process.cpp)
-  target_link_libraries(hdr_scan_process_tests PRIVATE hdr_core Qt6::Test)
-  add_dependencies(hdr_scan_process_tests HDRShelf)
-  add_test(NAME scan_process COMMAND hdr_scan_process_tests -o -,txt -o Testing/Temporary/scan_process-results.txt,txt)
-  set_tests_properties(scan_process PROPERTIES TIMEOUT 30)
-  add_executable(hdr_preview_math_tests tests/test_preview_math.cpp)
-  target_link_libraries(hdr_preview_math_tests PRIVATE hdr_core Qt6::Test)
-  add_test(NAME preview_math COMMAND hdr_preview_math_tests -o -,txt -o Testing/Temporary/preview_math-results.txt,txt)
-  set_tests_properties(preview_math PROPERTIES TIMEOUT 180 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-  add_executable(hdr_preview_tests tests/test_preview.cpp)
-  target_link_libraries(hdr_preview_tests PRIVATE hdr_gallery Qt6::Test)
-  add_test(NAME preview COMMAND hdr_preview_tests -o -,txt -o Testing/Temporary/preview-results.txt,txt)
-  set_tests_properties(preview PROPERTIES TIMEOUT 180 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-  add_executable(hdr_full_decode_tests tests/test_full_decode.cpp)
-  target_link_libraries(hdr_full_decode_tests PRIVATE hdr_core Qt6::Test)
-  add_test(NAME full_decode COMMAND hdr_full_decode_tests -o -,txt -o Testing/Temporary/full_decode-results.txt,txt)
-  set_tests_properties(full_decode PROPERTIES TIMEOUT 180 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-  add_executable(hdr_cache_store_tests tests/test_cache_store.cpp)
-  target_link_libraries(hdr_cache_store_tests PRIVATE hdr_core Qt6::Test)
-  add_test(NAME cache_store COMMAND hdr_cache_store_tests -o -,txt -o Testing/Temporary/cache_store-results.txt,txt)
-  set_tests_properties(cache_store PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-  foreach(suite IN ITEMS theme combo_popup panorama diagnostics single_instance duplicates file_operations duplicate_dialog)
-    add_executable(hdr_${suite}_tests tests/test_${suite}.cpp)
-    target_link_libraries(hdr_${suite}_tests PRIVATE hdr_gallery Qt6::Test)
-    add_test(NAME ${suite} COMMAND hdr_${suite}_tests -o -,txt -o Testing/Temporary/${suite}-results.txt,txt)
-    set_tests_properties(${suite} PROPERTIES TIMEOUT 180 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  foreach(suite IN ITEMS pixel_math gpu_image decode)
+    add_executable(test_${suite} tests/test_${suite}.cpp)
+    target_link_libraries(test_${suite} PRIVATE hdr_core Qt6::Test)
+    add_test(NAME ${suite} COMMAND test_${suite})
+    set_tests_properties(${suite} PROPERTIES TIMEOUT 120)
   endforeach()
-  add_test(NAME packaged_decode COMMAND HDRShelf --self-test)
-  set_tests_properties(packaged_decode PROPERTIES TIMEOUT 60)
-  add_test(NAME gui_duplicate_smoke COMMAND HDRShelf --smoke-test --duplicates-smoke-test)
-  set_tests_properties(gui_duplicate_smoke PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-  add_test(NAME gui_duplicate_close_smoke COMMAND HDRShelf --smoke-test --duplicates-smoke-test --close-mainwindow)
-  set_tests_properties(gui_duplicate_close_smoke PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-  add_test(NAME gui_smoke COMMAND HDRShelf --smoke-test)
-  set_tests_properties(gui_smoke PROPERTIES TIMEOUT 180 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-  add_test(NAME gui_visual_capture COMMAND HDRShelf --smoke-test)
-  set_tests_properties(gui_visual_capture PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HDRSHELF_VISUAL_CAPTURE_DIR=${CMAKE_BINARY_DIR}/Testing/Temporary/visual-capture")
+
+  # The packaged executable decodes through its own worker process.
+  add_test(NAME app_decode COMMAND HDRShelf --self-test)
+  set_tests_properties(app_decode PROPERTIES TIMEOUT 60)
+
+  # The QML interface loads without errors (no display needed).
+  add_test(NAME app_smoke COMMAND HDRShelf --smoke-test)
+  set_tests_properties(app_smoke PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+  # Real GPU rendering compared with the CPU reference. Windows CI machines
+  # have no graphics card, so Direct3D's software device stands in there.
+  add_test(NAME app_render COMMAND HDRShelf --render-test)
+  if(WIN32)
+    set_tests_properties(app_render PROPERTIES TIMEOUT 120
+      ENVIRONMENT "QT_QPA_PLATFORM=windows;QSG_RHI_PREFER_SOFTWARE_RENDERER=1")
+  else()
+    set_tests_properties(app_render PROPERTIES TIMEOUT 120)
+  endif()
 endif()
-install(TARGETS HDRShelf RUNTIME DESTINATION .)
-add_executable(hdr_pipeline_benchmark EXCLUDE_FROM_ALL tests/benchmark_pipeline.cpp)
-target_link_libraries(hdr_pipeline_benchmark PRIVATE hdr_core Qt6::Widgets)
-add_dependencies(hdr_pipeline_benchmark HDRShelf)
-add_executable(hdr_gallery_benchmark EXCLUDE_FROM_ALL tests/benchmark_gallery.cpp)
-target_link_libraries(hdr_gallery_benchmark PRIVATE hdr_gallery)
-add_executable(hdr_preview_benchmark EXCLUDE_FROM_ALL tests/benchmark_preview.cpp)
-target_link_libraries(hdr_preview_benchmark PRIVATE hdr_gallery)
