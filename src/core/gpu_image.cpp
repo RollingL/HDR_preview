@@ -67,6 +67,25 @@ std::vector<float> downsample(const float *rgba, int width, int height, int fact
     return result;
 }
 
+void packValues(const float *values, qsizetype count, TexelFormat format, char *target)
+{
+    const float limit = format == TexelFormat::Half ? MaxHalf : std::numeric_limits<float>::max();
+    float clean[1024];
+    for (qsizetype done = 0; done < count;) {
+        const qsizetype chunk = std::min<qsizetype>(count - done, 1024);
+        for (qsizetype i = 0; i < chunk; ++i) {
+            const float value = values[done + i];
+            clean[i] = std::isfinite(value) ? std::clamp(value, -limit, limit) : 0.f;
+        }
+        if (format == TexelFormat::Half) {
+            qFloatToFloat16(reinterpret_cast<qfloat16 *>(target + done * 2), clean, chunk);
+        } else {
+            std::memcpy(target + done * 4, clean, size_t(chunk) * sizeof(float));
+        }
+        done += chunk;
+    }
+}
+
 QByteArray packTexels(const float *rgba, int width, int height, TexelFormat format)
 {
     const qsizetype rowValues = qsizetype(width) * 4;
@@ -74,18 +93,8 @@ QByteArray packTexels(const float *rgba, int width, int height, TexelFormat form
     QByteArray texels(rowValues * height * valueBytes, Qt::Uninitialized);
     char *out = texels.data();
     parallelRows(height, [&](int first, int last) {
-        std::vector<float> clean(static_cast<size_t>(rowValues));
-        for (int y = first; y < last; ++y) {
-            const float *source = rgba + rowValues * y;
-            const float limit = format == TexelFormat::Half ? MaxHalf : std::numeric_limits<float>::max();
-            for (qsizetype i = 0; i < rowValues; ++i)
-                clean[size_t(i)] = std::isfinite(source[i]) ? std::clamp(source[i], -limit, limit) : 0.f;
-            char *target = out + rowValues * y * valueBytes;
-            if (format == TexelFormat::Half)
-                qFloatToFloat16(reinterpret_cast<qfloat16 *>(target), clean.data(), rowValues);
-            else
-                std::memcpy(target, clean.data(), size_t(rowValues) * sizeof(float));
-        }
+        for (int y = first; y < last; ++y)
+            packValues(rgba + rowValues * y, rowValues, format, out + rowValues * y * valueBytes);
     });
     return texels;
 }

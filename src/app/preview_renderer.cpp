@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QQuickWindow>
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace hdr {
@@ -41,7 +42,9 @@ void PreviewRenderer::initialize(QRhiCommandBuffer *)
         panoramaBindings_.reset();
         proxyTexture_.reset();
         fullTexture_.reset();
+        tileTexture_.reset();
         placeholder_.reset();
+        placeholderTiles_.reset();
         clampSampler_.reset();
         wrapSampler_.reset();
         vertexBuffer_.reset();
@@ -49,13 +52,12 @@ void PreviewRenderer::initialize(QRhiCommandBuffer *)
         proxyData_.reset();
         fullData_.reset();
         finishedData_.reset();
+        tileData_.reset();
+        retired_.clear();
         hasImage_ = false;
+        tilesShown_ = false;
         verticesUploaded_ = false;
-        const int maximumEdge = rhi_->resourceLimit(QRhi::TextureSizeMax);
-        QMetaObject::invokeMethod(qApp, [item = item_, maximumEdge] {
-            if (item)
-                item->deviceChanged(maximumEdge);
-        });
+        limitsReported_ = false;
     }
     if (sampleCount_ != renderTarget()->sampleCount()) {
         sampleCount_ = renderTarget()->sampleCount();
@@ -81,6 +83,8 @@ void PreviewRenderer::createDeviceResources()
         wrapSampler_->create();
         placeholder_.reset(rhi_->newTexture(QRhiTexture::RGBA8, QSize(1, 1)));
         placeholder_->create();
+        placeholderTiles_.reset(rhi_->newTextureArray(QRhiTexture::RGBA8, 1, QSize(1, 1)));
+        placeholderTiles_->create();
         showTexture(placeholder_.get());
     }
 
@@ -99,14 +103,18 @@ void PreviewRenderer::createDeviceResources()
     pipeline_->create();
 }
 
-void PreviewRenderer::showTexture(QRhiTexture *texture)
+void PreviewRenderer::showTexture(QRhiTexture *texture, QRhiTexture *tiles)
 {
+    tilesShown_ = tiles != nullptr;
+    QRhiTexture *tileTexture = tiles ? tiles : placeholderTiles_.get();
     const auto stages = QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage;
     const auto build = [&](std::unique_ptr<QRhiShaderResourceBindings> &bindings, QRhiSampler *sampler) {
         bindings.reset(rhi_->newShaderResourceBindings());
         bindings->setBindings({
             QRhiShaderResourceBinding::uniformBuffer(0, stages, uniformBuffer_.get()),
             QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage, texture, sampler),
+            QRhiShaderResourceBinding::sampledTexture(2, QRhiShaderResourceBinding::FragmentStage, tileTexture,
+                                                      clampSampler_.get()),
         });
         bindings->create();
     };
@@ -120,10 +128,13 @@ void PreviewRenderer::releaseImage()
         showTexture(placeholder_.get());
     proxyTexture_.reset();
     fullTexture_.reset();
+    tileTexture_.reset();
     proxyData_.reset();
     fullData_.reset();
     finishedData_.reset();
+    tileData_.reset();
     uploadedRows_ = 0;
+    tileLayer_ = tileRows_ = 0;
     hasImage_ = false;
 }
 
@@ -131,6 +142,18 @@ void PreviewRenderer::synchronize(QQuickRhiItem *rhiItem)
 {
     auto *item = static_cast<PreviewItem *>(rhiItem);
     item_ = item;
+    if (!limitsReported_ && rhi_) {
+        // Tell the item what this graphics device can take. initialize() cannot
+        // do it: on the very first frame it runs before the item is known.
+        limitsReported_ = true;
+        const int maximumEdge = rhi_->resourceLimit(QRhi::TextureSizeMax);
+        const int maximumLayers = rhi_->isFeatureSupported(QRhi::TextureArrays)
+            ? rhi_->resourceLimit(QRhi::TextureArraySizeMax) : 0;
+        QMetaObject::invokeMethod(qApp, [item = item_, maximumEdge, maximumLayers] {
+            if (item)
+                item->deviceChanged(maximumEdge, maximumLayers);
+        });
+    }
     if (item->clearPending_) {
         item->clearPending_ = false;
         releaseImage();
@@ -144,6 +167,8 @@ void PreviewRenderer::synchronize(QQuickRhiItem *rhiItem)
         item->fullPending_ = false;
         fullData_ = item->full_;
         uploadedRows_ = 0;
+        tileData_.reset();
+        tileLayer_ = tileRows_ = 0;
     }
     imageSize_ = item->imageSize_;
     center_ = item->center_;
@@ -210,34 +235,99 @@ void PreviewRenderer::uploadFullRows(QRhiResourceUpdateBatch *updates)
     showTexture(fullTexture_.get());
     proxyTexture_.reset();
     hasImage_ = true;
-    QString description16 = QString("%1 × %2 · %3").arg(image.size.width()).arg(image.size.height())
-                                .arg(image.format == TexelFormat::Half ? "RGBA16F" : "RGBA32F");
-    if (image.reduced())
-        description16 += " · 已缩小";
-    QMetaObject::invokeMethod(qApp, [item = item_, generation = generation_, description16] {
-        if (item)
-            item->textureReady(generation, description16);
-    });
     // Keep the pixels until this frame has been handed to the GPU.
     finishedData_ = std::move(fullData_);
     fullData_.reset();
+    tileData_ = finishedData_->tiles;
+    if (tileData_) {
+        const TileSet &tiles = *tileData_;
+        tileTexture_.reset(rhi_->newTextureArray(textureFormat(tiles.format), tiles.layerCount(), tiles.layerSize()));
+        if (!tileTexture_->create()) {
+            // Not enough video memory for the pieces: stay with the overview.
+            tileTexture_.reset();
+            tileData_.reset();
+        }
+    }
+    if (!tileData_)
+        finishImage(*finishedData_, nullptr);
     update();
+}
+
+void PreviewRenderer::uploadTileRows(QRhiResourceUpdateBatch *updates)
+{
+    TileSet &tiles = *tileData_;
+    const QSize layer = tiles.layerSize();
+    const qint64 rowBytes = qint64(layer.width()) * tiles.bytesPerPixel();
+    qint64 budget = UploadBytesPerFrame;
+    while (budget > 0 && tileLayer_ < tiles.layerCount()) {
+        QByteArray &texels = tiles.layers[size_t(tileLayer_)];
+        const int rows = int(std::clamp<qint64>(budget / rowBytes, 1, layer.height() - tileRows_));
+        QRhiTextureSubresourceUploadDescription description(
+            QByteArray::fromRawData(texels.constData() + rowBytes * tileRows_, rowBytes * rows));
+        description.setSourceSize(QSize(layer.width(), rows));
+        description.setDestinationTopLeft(QPoint(0, tileRows_));
+        updates->uploadTexture(tileTexture_.get(), QRhiTextureUploadDescription({tileLayer_, 0, description}));
+        budget -= rowBytes * rows;
+        tileRows_ += rows;
+        if (tileRows_ == layer.height()) {
+            // This piece is done: free its memory once the frame is submitted.
+            retired_.push_back(std::move(texels));
+            ++tileLayer_;
+            tileRows_ = 0;
+        }
+    }
+    if (tileLayer_ < tiles.layerCount()) {
+        update();
+        return;
+    }
+    tileGrid_[0] = float(tiles.columns);
+    tileGrid_[1] = float(tiles.rows);
+    tileGrid_[2] = float(tiles.tileSize.width());
+    tileGrid_[3] = float(tiles.tileSize.height());
+    overviewLevel_ = std::max(1.f, std::log2(float(tiles.overviewFactor)));
+    showTexture(fullTexture_.get(), tileTexture_.get());
+    GpuImage summary;
+    summary.size = summary.sourceSize = tiles.sourceSize;
+    summary.format = tiles.format;
+    finishImage(summary, &tiles);
+    tileData_.reset();
+    update();
+}
+
+void PreviewRenderer::finishImage(const GpuImage &image, const TileSet *tiles)
+{
+    QString text = QString("%1 × %2 · %3").arg(image.size.width()).arg(image.size.height())
+                       .arg(image.format == TexelFormat::Half ? "RGBA16F" : "RGBA32F");
+    if (tiles)
+        text += QString(" · 分 %1 块").arg(tiles->layerCount());
+    else if (image.reduced())
+        text += " · 已缩小";
+    QMetaObject::invokeMethod(qApp, [item = item_, generation = generation_, text] {
+        if (item)
+            item->textureReady(generation, text);
+    });
 }
 
 void PreviewRenderer::render(QRhiCommandBuffer *commands)
 {
     QRhiResourceUpdateBatch *updates = rhi_->nextResourceUpdateBatch();
     finishedData_.reset();
+    retired_.clear();
     if (!verticesUploaded_) {
         static const float triangle[] = {-1.f, -1.f, 3.f, -1.f, -1.f, 3.f};
         updates->uploadStaticBuffer(vertexBuffer_.get(), triangle);
-        updates->uploadTexture(placeholder_.get(), QImage(1, 1, QImage::Format_RGBA8888));
+        const QImage blank(1, 1, QImage::Format_RGBA8888);
+        updates->uploadTexture(placeholder_.get(), blank);
+        updates->uploadTexture(placeholderTiles_.get(), QRhiTextureUploadDescription(
+            QRhiTextureUploadEntry(0, 0, QRhiTextureSubresourceUploadDescription(blank))));
         verticesUploaded_ = true;
     }
     if (proxyData_)
         uploadProxy(updates);
     if (fullData_)
         uploadFullRows(updates);
+    else if (tileData_ && tileTexture_)
+        uploadTileRows(updates);
 
     const QSize viewport = renderTarget()->pixelSize();
     Uniforms uniforms{};
@@ -257,6 +347,9 @@ void PreviewRenderer::render(QRhiCommandBuffer *commands)
     uniforms.flags[0] = reinhard_;
     uniforms.flags[1] = panorama_;
     uniforms.flags[2] = hasImage_ && !imageSize_.isEmpty();
+    uniforms.flags[3] = tilesShown_;
+    std::memcpy(uniforms.tileGrid, tileGrid_, sizeof(tileGrid_));
+    uniforms.tileExtra[0] = overviewLevel_;
     updates->updateDynamicBuffer(uniformBuffer_.get(), 0, sizeof(Uniforms), &uniforms);
 
     commands->beginPass(renderTarget(), QColor(19, 19, 19), {1.0f, 0}, updates);

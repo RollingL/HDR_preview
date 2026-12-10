@@ -10,10 +10,14 @@ layout(std140, binding = 0) uniform Params {
     vec4 camera;
     vec4 background;
     ivec4 flags;
+    vec4 tileGrid;  // columns, rows, tile width, tile height (image pixels)
+    vec4 tileExtra; // mip level of `image` that matches the tiles' resolution
 } u;
 
 // Linear Rec.709 colour with premultiplied alpha.
 layout(binding = 1) uniform sampler2D image;
+// Full-resolution pieces of images too large for one texture (see TileSet).
+layout(binding = 2) uniform sampler2DArray tiles;
 
 const float PI = 3.14159265358979;
 
@@ -22,6 +26,29 @@ vec3 encodeSrgb(vec3 linear)
     vec3 low = 12.92 * linear;
     vec3 high = 1.055 * pow(linear, vec3(1.0 / 2.4)) - 0.055;
     return mix(high, low, lessThanEqual(linear, vec3(0.0031308)));
+}
+
+// `image` covers every zoom level except the closest ones when the picture
+// had to be reduced to fit one texture. There the pieces take over, blending
+// in the same way two neighbouring mip levels would.
+vec4 sampleImage(vec2 uv, vec2 dx, vec2 dy, vec2 imageSize, bool panorama)
+{
+    vec4 base = textureGrad(image, uv, dx, dy);
+    if (u.flags.w == 0)
+        return base;
+    float footprint = max(length(dx * imageSize), length(dy * imageSize));
+    float level = log2(max(footprint, 1e-6));
+    float overviewLevel = u.tileExtra.x;
+    if (level >= overviewLevel)
+        return base;
+    vec2 pixel = uv * imageSize;
+    pixel.x = panorama ? mod(pixel.x, imageSize.x) : clamp(pixel.x, 0.5, imageSize.x - 0.5);
+    pixel.y = clamp(pixel.y, 0.5, imageSize.y - 0.5);
+    vec2 tile = min(floor(pixel / u.tileGrid.zw), u.tileGrid.xy - 1.0);
+    vec2 local = pixel - tile * u.tileGrid.zw + 1.0; // +1 skips the border texel
+    float layer = tile.y * u.tileGrid.x + tile.x;
+    vec4 sharp = textureLod(tiles, vec3(local / (u.tileGrid.zw + 2.0), layer), 0.0);
+    return mix(sharp, base, clamp(level / overviewLevel, 0.0, 1.0));
 }
 
 void main()
@@ -57,14 +84,17 @@ void main()
         vec2 dy = dFdy(uv);
         dx.x -= round(dx.x);
         dy.x -= round(dy.x);
-        texel = textureGrad(image, uv, dx, dy);
+        texel = sampleImage(uv, dx, dy, imageSize, true);
     } else {
         vec2 pixel = (screen - viewport * 0.5) / u.view2d.z + u.view2d.xy;
+        vec2 uv = pixel / imageSize;
+        vec2 dx = dFdx(uv);
+        vec2 dy = dFdy(uv);
         if (any(lessThan(pixel, vec2(0.0))) || any(greaterThanEqual(pixel, imageSize))) {
             fragColor = vec4(outside, 1.0);
             return;
         }
-        texel = texture(image, pixel / imageSize);
+        texel = sampleImage(uv, dx, dy, imageSize, false);
     }
 
     float alpha = clamp(texel.a, 0.0, 1.0);
