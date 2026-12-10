@@ -4,14 +4,16 @@ import QtQuick.Layouts
 
 // Finds files with identical contents and lets the user send the extra
 // copies to the recycle bin. One copy of each group always stays.
-Dialog {
+HsDialog {
     id: root
 
-    anchors.centerIn: Overlay.overlay
     width: Math.min(900, Overlay.overlay.width - 80)
     height: Math.min(640, Overlay.overlay.height - 80)
-    modal: true
     title: "查找重复文件"
+    // The buttons live in the content, next to what they act on.
+    footer: Item {
+        implicitHeight: 4
+    }
     onClosed: {
         files.cancel()
         files.clearDuplicates()
@@ -38,7 +40,7 @@ Dialog {
                 text: files.busy ? "取消" : "开始查找"
                 onClicked: files.busy ? files.cancel() : files.findDuplicates()
             }
-            ProgressBar {
+            HsProgressBar {
                 Layout.fillWidth: true
                 visible: files.busy
                 value: files.progress
@@ -57,7 +59,7 @@ Dialog {
             clip: true
             spacing: 10
             model: files.duplicateGroups
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: HsScrollBar {}
 
             delegate: Rectangle {
                 id: groupItem
@@ -101,6 +103,7 @@ Dialog {
                 Layout.fillWidth: true
             }
             HsButton {
+                kind: "primary"
                 text: "把勾选的 " + root.marked + " 个移到回收站"
                 enabled: root.marked > 0 && !files.busy
                 onClicked: files.trashMarkedDuplicates()

@@ -8,6 +8,7 @@ Rectangle {
     id: root
 
     signal duplicatesRequested()
+    signal settingsRequested()
 
     color: Theme.panel
 
@@ -63,13 +64,13 @@ Rectangle {
         onAccepted: files.setSharedFolder(selectedFolder)
     }
 
-    Menu {
+    HsMenu {
         id: sharedMenu
-        MenuItem {
+        HsMenuItem {
             text: "更换位置…"
             onTriggered: sharedDialog.open()
         }
-        MenuItem {
+        HsMenuItem {
             text: "不再作为公用素材"
             onTriggered: files.clearSharedFolder()
         }
@@ -108,11 +109,11 @@ Rectangle {
         onAccepted: app.deleteCollection(collectionId)
     }
 
-    Menu {
+    HsMenu {
         id: collectionMenu
         property var collectionId: 0
         property string collectionName
-        MenuItem {
+        HsMenuItem {
             text: "重命名…"
             onTriggered: {
                 renameCollection.collectionId = collectionMenu.collectionId
@@ -120,8 +121,9 @@ Rectangle {
                 renameCollection.open()
             }
         }
-        MenuItem {
+        HsMenuItem {
             text: "删除合集"
+            danger: true
             onTriggered: {
                 confirmDeleteCollection.collectionId = collectionMenu.collectionId
                 confirmDeleteCollection.open()
@@ -129,15 +131,16 @@ Rectangle {
         }
     }
 
-    Menu {
+    HsMenu {
         id: folderMenu
         property var folderId: 0
-        MenuItem {
+        HsMenuItem {
             text: "重新扫描"
             onTriggered: app.rescanAll()
         }
-        MenuItem {
+        HsMenuItem {
             text: "从图库移除…"
+            danger: true
             onTriggered: {
                 confirmRemoveFolder.folderId = folderMenu.folderId
                 confirmRemoveFolder.open()
@@ -331,6 +334,12 @@ Rectangle {
             iconName: "copies"
             text: "查找重复文件"
             onClicked: root.duplicatesRequested()
+        }
+        SidebarItem {
+            Layout.fillWidth: true
+            iconName: "settings"
+            text: "设置"
+            onClicked: root.settingsRequested()
         }
     }
 }

@@ -88,6 +88,13 @@ public:
     Q_INVOKABLE void deleteCollection(qint64 collectionId);
     Q_INVOKABLE void clearRecent();
 
+    // Small interface choices that should survive a restart (view mode,
+    // thumbnail size, tone mapping). Stored in the catalogue's settings table.
+    Q_INVOKABLE QString preference(const QString &key, const QString &fallback = {}) const;
+    Q_INVOKABLE void setPreference(const QString &key, const QString &value);
+    // Where the catalogue and the thumbnail cache are kept.
+    Q_INVOKABLE QString dataFolder() const { return dataDirectory_; }
+
     // Preview support.
     Q_INVOKABLE QUrl fileUrl(qint64 assetId) const;
     Q_INVOKABLE QString assetName(qint64 assetId) const;
@@ -103,6 +110,7 @@ private:
     void scanFinished(qint64 folderId, const ScanResult &result);
     void requestThumbnails(qint64 folderId);
 
+    QString dataDirectory_;
     Library library_;
     FolderScanner scanner_;
     FolderWatcher watcher_;

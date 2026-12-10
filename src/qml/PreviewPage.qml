@@ -114,7 +114,7 @@ FocusScope {
                     : preview.status === PreviewItem.Loading ? "正在读取…"
                     : ""
             }
-            ProgressBar {
+            HsProgressBar {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 260
                 visible: preview.status === PreviewItem.Loading
@@ -215,15 +215,12 @@ FocusScope {
         }
     }
 
-    // Bottom left: the light the image gives, as a mirror ball and a matte ball.
-    // They are drawn from the library's thumbnail, so a file opened from outside
-    // the library has none.
+    // Bottom left: the light the image gives, as a mirror ball and a matte ball,
+    // computed from the file's own pixels (see hdr::makeLightProbe).
     Row {
         id: lighting
 
-        readonly property string thumbnail: (root.revision, root.assetId !== 0 && app.current.id === root.assetId
-                                             ? app.current.thumbnail : "")
-        // The thumbnail was made at the automatic exposure.
+        // The probe pictures were made at the automatic exposure.
         readonly property real gain: Math.pow(2, preview.exposure - preview.autoExposureValue)
         readonly property real yaw: preview.panorama ? preview.yaw * Math.PI / 180 : 0
 
@@ -232,22 +229,28 @@ FocusScope {
         anchors.leftMargin: 18
         anchors.bottomMargin: 14
         spacing: 12
-        visible: thumbnail !== "" && preview.status === PreviewItem.Ready
+        visible: preview.environmentProbe !== "" && preview.status === PreviewItem.Ready
 
         Image {
-            id: lightSource
-            source: lighting.thumbnail
-            mipmap: true
+            id: environmentPicture
+            source: preview.environmentProbe
+            visible: false
+        }
+        Image {
+            id: irradiancePicture
+            source: preview.irradianceProbe
             visible: false
         }
         LightBall {
-            source: lightSource
+            environment: environmentPicture
+            irradiance: irradiancePicture
             gain: lighting.gain
             yaw: lighting.yaw
             mirror: 1
         }
         LightBall {
-            source: lightSource
+            environment: environmentPicture
+            irradiance: irradiancePicture
             gain: lighting.gain
             yaw: lighting.yaw
             mirror: 0
@@ -381,6 +384,9 @@ FocusScope {
             CheckBox {
                 id: autoExposure
                 text: "自动"
+                // Remembered across restarts, like the tone mapping.
+                checked: app.preference("autoExposure", "0") === "1"
+                onCheckedChanged: app.setPreference("autoExposure", checked ? "1" : "0")
                 spacing: 7
                 indicator: Rectangle {
                     x: autoExposure.leftPadding
@@ -412,7 +418,11 @@ FocusScope {
                 implicitHeight: 40
                 model: ["Reinhard", "线性截断"]
                 currentIndex: preview.toneMapping
-                onActivated: index => preview.toneMapping = index
+                onActivated: index => {
+                    preview.toneMapping = index
+                    app.setPreference("toneMapping", String(index))
+                }
+                Component.onCompleted: preview.toneMapping = Number(app.preference("toneMapping", "0"))
             }
             HsButton {
                 implicitHeight: 40

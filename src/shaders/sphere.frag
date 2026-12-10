@@ -1,9 +1,8 @@
 #version 440
 
 // A ball lit by a lat-long panorama, for judging what kind of light an image
-// gives: either a mirror ball or a matte grey one. The panorama here is the
-// asset's thumbnail, which is tone mapped; undoing that brings back most of
-// the highlights, enough for a preview but not exact.
+// gives: either a mirror ball or a matte grey one. Both textures come from
+// hdr::makeLightProbe and hold values stored as sqrt(x / (1 + x)).
 
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
@@ -11,25 +10,41 @@ layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
-    float gain;   // linear brightness scale
+    float gain;   // linear brightness scale on top of the probe's own exposure
     float yaw;    // radians; the direction the viewer faces
     float mirror; // 1 = mirror ball, 0 = matte ball
 };
-layout(binding = 1) uniform sampler2D source;
+layout(binding = 1) uniform sampler2D environment; // the surroundings
+layout(binding = 2) uniform sampler2D irradiance;  // light on a matte white surface, per direction
 
 const float PI = 3.14159265358979;
 
-vec3 environment(vec3 direction, float lod)
+// Lat-long position of a direction given in the viewer's frame (x right, y up,
+// -z ahead). Matches hdr::latLongDirection.
+vec2 latLong(vec3 direction)
 {
     float c = cos(yaw);
     float s = sin(yaw);
     vec3 world = vec3(direction.x * c - direction.z * s, direction.y, direction.x * s + direction.z * c);
-    vec2 uv = vec2(fract(atan(world.x, -world.z) / (2.0 * PI) + 0.5),
-                   clamp(0.5 - asin(clamp(world.y, -1.0, 1.0)) / PI, 0.002, 0.998));
-    vec3 encoded = textureLod(source, uv, lod).rgb;
-    vec3 shown = pow(encoded, vec3(2.2));
-    // Undo the thumbnail's Reinhard curve.
-    return shown / max(vec3(0.02), 1.0 - shown);
+    return vec2(fract(atan(world.x, -world.z) / (2.0 * PI) + 0.5),
+                clamp(0.5 - asin(clamp(world.y, -1.0, 1.0)) / PI, 0.0, 1.0));
+}
+
+// The pictures have a repeated column on each side, so the seam needs no
+// wrapping. `columns` is the width without them (hdr::ProbeEnvironmentWidth and
+// hdr::ProbeIrradianceWidth).
+vec3 lookUp(sampler2D picture, vec2 uv, float columns)
+{
+    float rows = columns * 0.5;
+    float u = (uv.x * columns + 1.0) / (columns + 2.0);
+    float v = clamp(uv.y, 0.5 / rows, 1.0 - 0.5 / rows);
+    return texture(picture, vec2(u, v)).rgb;
+}
+
+vec3 decode(vec3 stored)
+{
+    vec3 e = stored * stored;
+    return e / max(vec3(0.004), 1.0 - e);
 }
 
 void main()
@@ -45,21 +60,10 @@ void main()
     vec3 colour;
     if (mirror > 0.5) {
         vec3 reflected = reflect(vec3(0.0, 0.0, -1.0), normal);
-        colour = environment(reflected, 0.0) * 0.92;
+        colour = decode(lookUp(environment, latLong(reflected), 256.0)) * 0.92;
     } else {
-        // Cosine-weighted light from the hemisphere around the normal.
-        vec3 tangent = normalize(abs(normal.y) < 0.99 ? cross(normal, vec3(0.0, 1.0, 0.0)) : cross(normal, vec3(1.0, 0.0, 0.0)));
-        vec3 bitangent = cross(normal, tangent);
-        vec3 sum = vec3(0.0);
-        const int taps = 32;
-        for (int i = 0; i < taps; ++i) {
-            float u = (float(i) + 0.5) / float(taps);
-            float radius = sqrt(u);
-            float angle = float(i) * 2.39996323;
-            vec3 direction = tangent * (radius * cos(angle)) + bitangent * (radius * sin(angle)) + normal * sqrt(1.0 - u);
-            sum += environment(direction, 5.0);
-        }
-        colour = sum / float(taps) * 0.5;
+        // A mid-grey matte surface: half of the light that falls on it comes back.
+        colour = decode(lookUp(irradiance, latLong(normal), 32.0)) * 0.5;
     }
     colour *= gain;
     colour = colour / (1.0 + colour);

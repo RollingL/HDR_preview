@@ -10,6 +10,21 @@ Item {
 
     signal openRequested(var assetId)
     property real tileSize: 280
+    property bool listMode: false
+
+    // Both are remembered across restarts.
+    onTileSizeChanged: saveTileSize.restart()
+    onListModeChanged: app.setPreference("listMode", listMode ? "1" : "0")
+    Component.onCompleted: {
+        tileSize = Math.max(140, Math.min(420, Number(app.preference("tileSize", "280"))))
+        listMode = app.preference("listMode", "0") === "1"
+    }
+    // Dragging the slider changes the size many times a second.
+    Timer {
+        id: saveTileSize
+        interval: 400
+        onTriggered: app.setPreference("tileSize", String(Math.round(root.tileSize)))
+    }
 
     NameDialog {
         id: newCollection
@@ -51,6 +66,9 @@ Item {
         }
     }
 
+    SettingsDialog {
+        id: settingsDialog
+    }
     DuplicatesDialog {
         id: duplicatesDialog
     }
@@ -64,6 +82,19 @@ Item {
         color: Theme.line
     }
 
+    function showForReview(what) {
+        if (what === "menu")
+            grid.showMenuForReview()
+        else if (what === "name")
+            newCollection.open()
+        else if (what === "duplicates")
+            duplicatesDialog.open()
+        else if (what === "list")
+            root.listMode = true
+        else if (what === "settings")
+            settingsDialog.open()
+    }
+
     RowLayout {
         anchors.fill: parent
         spacing: 0
@@ -72,6 +103,7 @@ Item {
             Layout.preferredWidth: 236
             Layout.fillHeight: true
             onDuplicatesRequested: duplicatesDialog.open()
+            onSettingsRequested: settingsDialog.open()
         }
         Separator {
             vertical: true
@@ -130,6 +162,7 @@ Item {
                 // Thumbnail size. Ctrl + wheel over the grid does the same.
                 RowLayout {
                     spacing: 6
+                    visible: !root.listMode
                     Icon {
                         name: "zoomOut"
                         size: 15
@@ -152,10 +185,38 @@ Item {
                         color: Theme.textSecondary
                     }
                 }
+                // Large thumbnails or one asset per line.
+                Rectangle {
+                    implicitWidth: viewToggle.implicitWidth + 6
+                    implicitHeight: Theme.controlHeight
+                    radius: Theme.radius
+                    color: Theme.field
+                    Row {
+                        id: viewToggle
+                        anchors.centerIn: parent
+                        spacing: 2
+                        Repeater {
+                            model: [{ icon: "grid", list: false, tip: "网格" }, { icon: "list", list: true, tip: "列表" }]
+                            HsButton {
+                                required property var modelData
+                                kind: "ghost"
+                                implicitHeight: Theme.controlHeight - 6
+                                implicitWidth: Theme.controlHeight
+                                iconName: modelData.icon
+                                iconColor: root.listMode === modelData.list ? Theme.accent : Theme.textSecondary
+                                Accessible.name: modelData.tip
+                                ToolTip.visible: hovered
+                                ToolTip.text: modelData.tip
+                                onClicked: root.listMode = modelData.list
+                            }
+                        }
+                    }
+                }
             }
 
             AssetGrid {
                 id: grid
+                listMode: root.listMode
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 focus: true
@@ -191,7 +252,7 @@ Item {
                     font.pixelSize: 12
                     elide: Text.ElideRight
                 }
-                ProgressBar {
+                HsProgressBar {
                     visible: files.busy
                     implicitWidth: 140
                     value: files.progress

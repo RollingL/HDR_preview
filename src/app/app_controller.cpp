@@ -5,7 +5,7 @@
 namespace hdr {
 
 AppController::AppController(const QString &dataDirectory, QObject *parent)
-    : QObject(parent), thumbnails_(QDir(dataDirectory).filePath("thumbnails-v1"))
+    : QObject(parent), dataDirectory_(dataDirectory), thumbnails_(QDir(dataDirectory).filePath("thumbnails-v1"))
 {
     if (!library_.open(dataDirectory))
         error_ = "无法打开图库数据：" + library_.errorString();
@@ -346,6 +346,18 @@ QString AppController::assetName(qint64 assetId) const
 void AppController::recordPreview(qint64 assetId)
 {
     library_.recordPreview(assetId);
+}
+
+QString AppController::preference(const QString &key, const QString &fallback) const
+{
+    const QString value = library_.setting("ui." + key);
+    return value.isEmpty() ? fallback : value;
+}
+
+void AppController::setPreference(const QString &key, const QString &value)
+{
+    if (library_.setting("ui." + key) != value)
+        library_.setSetting("ui." + key, value);
 }
 
 } // namespace hdr

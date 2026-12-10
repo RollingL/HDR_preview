@@ -1,7 +1,9 @@
 #include "preview_item.h"
+#include "light_probe.h"
 #include "panorama_math.h"
 #include "pixel_math.h"
 #include "preview_renderer.h"
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QPointer>
 #include <QQuickWindow>
@@ -11,6 +13,16 @@
 namespace hdr {
 
 namespace {
+
+// QML's Image can load a picture straight from such an address.
+QString pngDataUrl(const QImage &image)
+{
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return QStringLiteral("data:image/png;base64,") + QString::fromLatin1(bytes.toBase64());
+}
 
 constexpr int ProxyEdge = 2048;
 // Pieces of an image too large for one texture are at most this wide and tall.
@@ -101,6 +113,11 @@ void PreviewItem::clearImage()
         sharp_ = false;
         emit sharpChanged();
     }
+    if (!environmentProbe_.isEmpty()) {
+        environmentProbe_.clear();
+        irradianceProbe_.clear();
+        emit lightProbeChanged();
+    }
     if (!imageSize_.isEmpty()) {
         imageSize_ = {};
         imageDescription_.clear();
@@ -140,6 +157,16 @@ void PreviewItem::prepare(std::shared_ptr<DecodedImage> decoded, std::vector<flo
             if (self && self->generation_ == generation)
                 self->proxyPrepared(proxy, exposure);
         });
+        // Only a 2:1 image is a panorama that can light something.
+        if (width == height * 2) {
+            const LightProbe probe = makeLightProbe(pixels, width, height, exposure);
+            const QString environment = pngDataUrl(probe.environment);
+            const QString irradiance = pngDataUrl(probe.irradiance);
+            QMetaObject::invokeMethod(qApp, [=] {
+                if (self && self->generation_ == generation)
+                    self->lightProbePrepared(environment, irradiance);
+            });
+        }
         auto full = makeGpuImage(pixels, width, height, maximumEdge);
         if (full->reduced() && planTiles(width, height, tileEdge).layerCount() <= maximumLayers) {
             full->tiles = makeTileSet(pixels, width, height, tileEdge);
@@ -165,6 +192,13 @@ void PreviewItem::proxyPrepared(std::shared_ptr<GpuImage> proxy, double autoExpo
     proxyPending_ = true;
     setStatus(Ready);
     update();
+}
+
+void PreviewItem::lightProbePrepared(const QString &environment, const QString &irradiance)
+{
+    environmentProbe_ = environment;
+    irradianceProbe_ = irradiance;
+    emit lightProbeChanged();
 }
 
 void PreviewItem::fullPrepared(std::shared_ptr<GpuImage> full)
