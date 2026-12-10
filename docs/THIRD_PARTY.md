@@ -16,4 +16,4 @@ The Mac development environment is conda-forge based and includes extra codecs. 
 
 ## Lucide icons
 
-本轮界面使用 [Lucide](https://github.com/lucide-icons/lucide) 官方 SVG 子集，ISC License。来源与版本见 `assets/icons/README.md`；原许可证在 `assets/icons/LICENSE`，便携包 `licenses/Lucide-ISC.txt`。Qt Svg 用于本地渲染，不请求网络。
+界面使用 [Lucide](https://github.com/lucide-icons/lucide) 官方 SVG 子集，ISC License。来源与版本见 `assets/icons/README.md`；原许可证在 `assets/icons/LICENSE`，便携包 `licenses/Lucide-ISC.txt`。Qt Svg 用于本地渲染，不请求网络。
