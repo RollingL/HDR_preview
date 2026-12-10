@@ -95,6 +95,12 @@ public:
     // Where the catalogue and the thumbnail cache are kept.
     Q_INVOKABLE QString dataFolder() const { return dataDirectory_; }
 
+    // Once per library: brings over the folders, favourites and recent
+    // previews of HDR Shelf 0.5.x found in `directory`. The old data is not changed.
+    void importLegacy(const QString &directory);
+    // One line about what was brought over, empty if nothing was.
+    Q_INVOKABLE QString legacySummary() const;
+
     // Preview support.
     Q_INVOKABLE QUrl fileUrl(qint64 assetId) const;
     Q_INVOKABLE QString assetName(qint64 assetId) const;

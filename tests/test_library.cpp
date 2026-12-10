@@ -1,8 +1,11 @@
 #include "asset_list_model.h"
 #include "folder_scanner.h"
 #include "folder_watcher.h"
+#include "legacy_import.h"
 #include "library.h"
 #include <QSignalSpy>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -277,6 +280,67 @@ private slots:
         QCOMPARE(spy.size(), 1);
         QCOMPARE(spy.first().at(1).value<ScanResult>().files.size(), 1);
         QVERIFY(!scanner.busy());
+    }
+
+    void legacyDataIsReadWithoutChangingIt()
+    {
+        QTemporaryDir old;
+        {
+            QSqlDatabase database = QSqlDatabase::addDatabase("QSQLITE", "legacy-fixture");
+            database.setDatabaseName(old.filePath("catalog.sqlite"));
+            QVERIFY(database.open());
+            QSqlQuery query(database);
+            QVERIFY(query.exec("CREATE TABLE roots(path TEXT PRIMARY KEY)"));
+            QVERIFY(query.exec("INSERT INTO roots VALUES('D:/HDRI')"));
+        }
+        QSqlDatabase::removeDatabase("legacy-fixture");
+        touch(old.filePath("favorites.json"), R"({"d:/hdri/a.hdr": true, "d:/hdri/b.hdr": false})");
+        touch(old.filePath("recent-previews.json"), R"(["d:/hdri/b.hdr", "d:/hdri/a.hdr"])");
+        const QDateTime before = QFileInfo(old.filePath("catalog.sqlite")).lastModified();
+
+        const LegacyData data = readLegacyData(old.path());
+        QCOMPARE(data.folders, QStringList{"D:/HDRI"});
+        QCOMPARE(data.favorites, QStringList{"d:/hdri/a.hdr"});
+        QCOMPARE(data.recent, (QStringList{"d:/hdri/b.hdr", "d:/hdri/a.hdr"}));
+        QCOMPARE(QFileInfo(old.filePath("catalog.sqlite")).lastModified(), before);
+
+        QTemporaryDir nothing;
+        QVERIFY(readLegacyData(nothing.path()).isEmpty());
+        touch(nothing.filePath("favorites.json"), "not json");
+        QVERIFY(readLegacyData(nothing.path()).isEmpty());
+    }
+
+    void legacyMarksWaitUntilTheFilesAreScanned()
+    {
+        QTemporaryDir data;
+        QTemporaryDir files;
+        touch(files.filePath("A.hdr"));
+        touch(files.filePath("b.hdr"));
+        touch(files.filePath("c.hdr"));
+        Library library;
+        QVERIFY(library.open(data.path()));
+
+        LegacyData old;
+        // The old version stored paths in folded case on Windows.
+        old.favorites = {files.filePath("a.hdr"), "/gone/elsewhere.hdr"};
+        old.recent = {files.filePath("b.hdr"), files.filePath("c.hdr")}; // b was previewed last
+        storeLegacyMarks(library, old);
+        QCOMPARE(applyLegacyMarks(library), 0); // nothing scanned yet
+
+        const qint64 folder = library.addFolder(files.path());
+        library.applyScan(folder, scan(files.path()), true);
+        QCOMPARE(applyLegacyMarks(library), 3);
+        QVERIFY(library.asset(idOf(library, "A.hdr"))->favorite);
+        QVERIFY(!library.asset(idOf(library, "b.hdr"))->favorite);
+        QVERIFY(library.asset(idOf(library, "b.hdr"))->previewed > library.asset(idOf(library, "c.hdr"))->previewed);
+        QCOMPARE(library.asset(idOf(library, "A.hdr"))->previewed, 0);
+
+        // Applied marks are forgotten; the one whose file was not found stays for later.
+        library.setFavorite({idOf(library, "A.hdr")}, false);
+        QCOMPARE(applyLegacyMarks(library), 0);
+        QVERIFY(!library.asset(idOf(library, "A.hdr"))->favorite);
+        QVERIFY(library.setting("legacy.favorites").contains("elsewhere"));
+        QVERIFY(library.setting("legacy.recent").isEmpty());
     }
 };
 

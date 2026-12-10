@@ -427,12 +427,12 @@ void Library::setNote(qint64 id, const QString &note)
     emit assetsUpdated({id});
 }
 
-void Library::recordPreview(qint64 id)
+void Library::recordPreview(qint64 id, qint64 when)
 {
     Asset *asset = find(id);
     if (!asset)
         return;
-    asset->previewed = now();
+    asset->previewed = when > 0 ? when : now();
     run("UPDATE assets SET previewed = ? WHERE id = ?", {asset->previewed, id});
     emit assetsUpdated({id});
 }

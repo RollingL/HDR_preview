@@ -45,7 +45,8 @@ public:
     void setImageInfo(qint64 id, int width, int height, const QString &format, const QString &error);
     void setFavorite(const QVector<qint64> &ids, bool favorite);
     void setNote(qint64 id, const QString &note);
-    void recordPreview(qint64 id);
+    // `when` is milliseconds since 1970; 0 means now.
+    void recordPreview(qint64 id, qint64 when = 0);
     void clearRecent();
     // Removes entries from the catalogue only.
     void removeAssets(const QVector<qint64> &ids);

@@ -1,4 +1,5 @@
 #include "app_controller.h"
+#include "legacy_import.h"
 #include <QDir>
 #include <QGuiApplication>
 
@@ -256,6 +257,7 @@ void AppController::scanFinished(qint64 folderId, const ScanResult &result)
     library_.applyScan(folderId, result.files, result.reachable);
     if (!result.reachable)
         return;
+    applyLegacyMarks(library_);
     watcher_.watch(folderId, result.directories);
     requestThumbnails(folderId);
 }
@@ -358,6 +360,29 @@ void AppController::setPreference(const QString &key, const QString &value)
 {
     if (library_.setting("ui." + key) != value)
         library_.setSetting("ui." + key, value);
+}
+
+void AppController::importLegacy(const QString &directory)
+{
+    // Only a library that is still empty takes over old data, and only once.
+    if (!error_.isEmpty() || !library_.setting("legacy.state").isEmpty())
+        return;
+    library_.setSetting("legacy.state", "done");
+    if (!library_.folders().isEmpty())
+        return;
+    const LegacyData data = readLegacyData(directory);
+    if (data.isEmpty())
+        return;
+    storeLegacyMarks(library_, data);
+    library_.setSetting("legacy.summary", QString("已从旧版带过来：%1 个文件夹、%2 个收藏、%3 条最近预览")
+                                              .arg(data.folders.size()).arg(data.favorites.size()).arg(data.recent.size()));
+    for (const QString &folder : data.folders)
+        addFolder(QUrl::fromLocalFile(folder));
+}
+
+QString AppController::legacySummary() const
+{
+    return library_.setting("legacy.summary");
 }
 
 } // namespace hdr

@@ -78,7 +78,16 @@ int main(int argc, char **argv)
         dataDirectory = app.arguments().at(index + 1);
     else if (app.arguments().contains("--smoke-test"))
         dataDirectory = scratch.path();
+    // HDR Shelf 0.5.x kept its data one level up. --import-legacy <dir> names
+    // another place, for trying the import with scratch data.
+    QString legacyDirectory;
+    if (const qsizetype index = app.arguments().indexOf("--import-legacy"); index > 0 && index + 1 < app.arguments().size())
+        legacyDirectory = app.arguments().at(index + 1);
+    else if (!app.arguments().contains("--data-dir") && !app.arguments().contains("--smoke-test"))
+        legacyDirectory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     hdr::AppController controller(dataDirectory);
+    if (!legacyDirectory.isEmpty())
+        controller.importLegacy(legacyDirectory);
     hdr::FileController files(&controller);
     // --add-folder <dir>: used by scripted runs to fill a scratch library.
     if (const qsizetype index = app.arguments().indexOf("--add-folder"); index > 0 && index + 1 < app.arguments().size())

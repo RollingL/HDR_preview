@@ -38,6 +38,8 @@ add_library(hdr_library STATIC
   src/library/folder_scanner.h
   src/library/folder_watcher.cpp
   src/library/folder_watcher.h
+  src/library/legacy_import.cpp
+  src/library/legacy_import.h
   src/library/library.cpp
   src/library/library.h
   src/library/thumbnail_service.cpp
