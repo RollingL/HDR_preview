@@ -1,0 +1,41 @@
+#pragma once
+#include "asset.h"
+#include <QObject>
+#include <QSet>
+#include <atomic>
+#include <memory>
+
+namespace hdr {
+
+struct ScanResult {
+    bool reachable = false;        // false when the folder itself could not be opened
+    QVector<ScannedFile> files;    // every .hdr / .exr below the folder
+    QStringList directories;       // the folder and all of its sub-folders
+};
+
+// Walks a folder tree. Blocking; call it from a background thread.
+ScanResult scanFolder(const QString &path, const std::atomic_bool &cancelled);
+
+// Runs scans in the background and reports each result on the caller's thread.
+class FolderScanner : public QObject {
+    Q_OBJECT
+public:
+    explicit FolderScanner(QObject *parent = nullptr);
+    ~FolderScanner() override;
+
+    // Starts a scan unless one for the same folder is already running.
+    void scan(qint64 folderId, const QString &path);
+    bool busy() const { return !running_.isEmpty(); }
+
+signals:
+    void finished(qint64 folderId, const hdr::ScanResult &result);
+    void busyChanged();
+
+private:
+    QSet<qint64> running_;
+    std::shared_ptr<std::atomic_bool> cancelled_;
+};
+
+} // namespace hdr
+
+Q_DECLARE_METATYPE(hdr::ScanResult)

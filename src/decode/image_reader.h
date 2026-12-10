@@ -2,6 +2,7 @@
 #include <QString>
 #include <functional>
 #include <memory>
+#include <vector>
 
 namespace hdr {
 
@@ -37,7 +38,15 @@ public:
     // `progress` receives the number of finished rows and returns false to stop.
     bool read(float *rgba, const std::function<bool(int rows)> &progress, ReadError *error);
 
+    // Decodes straight into a smaller picture, at most `maximumWidth` wide, by
+    // averaging whole blocks of pixels. Never holds the full image in memory,
+    // so it suits thumbnails of very large files.
+    bool readReduced(int maximumWidth, std::vector<float> *rgba, int *width, int *height, ReadError *error);
+
 private:
+    // Hands out the image band by band in the file's own channel layout.
+    bool readBands(const std::function<bool(const float *band, int firstRow, int lastRow)> &consume, ReadError *error);
+
     struct Private;
     std::unique_ptr<Private> d;
     SourceInfo info_;

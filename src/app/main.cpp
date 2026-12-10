@@ -1,12 +1,17 @@
+#include "app_controller.h"
 #include "decode_worker.h"
 #include "preview_item.h"
 #include "self_test.h"
+#include "thumbnail_worker.h"
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
+#include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QUrl>
 #include <cstring>
@@ -35,6 +40,10 @@ int main(int argc, char **argv)
         QCoreApplication app(argc, argv);
         return hdr::runDecodeWorker(app.arguments().at(2));
     }
+    if (hasSwitch(argc, argv, hdr::ThumbnailWorkerSwitch)) {
+        QCoreApplication app(argc, argv);
+        return hdr::runThumbnailWorker();
+    }
     if (hasSwitch(argc, argv, "--self-test")) {
         QCoreApplication app(argc, argv);
         return hdr::runDecodeSelfTest();
@@ -52,7 +61,18 @@ int main(int argc, char **argv)
     if (const qsizetype index = app.arguments().indexOf("--load-test"); index > 0 && index + 1 < app.arguments().size())
         return hdr::runLoadTest(app, app.arguments().at(index + 1), app.arguments().value(index + 2));
 
+    // The catalogue lives in the user's local app data. Automated runs and
+    // --data-dir keep away from it.
+    QTemporaryDir scratch;
+    QString dataDirectory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/library-v1";
+    if (const qsizetype index = app.arguments().indexOf("--data-dir"); index > 0 && index + 1 < app.arguments().size())
+        dataDirectory = app.arguments().at(index + 1);
+    else if (app.arguments().contains("--smoke-test"))
+        dataDirectory = scratch.path();
+    hdr::AppController controller(dataDirectory);
+
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("app", &controller);
     QUrl initialSource;
     for (const QString &argument : app.arguments().mid(1)) {
         if (!argument.startsWith("--") && !argument.endsWith(".png") && QFileInfo(argument).isFile())

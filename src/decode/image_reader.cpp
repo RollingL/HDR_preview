@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace hdr {
@@ -89,14 +90,14 @@ bool ImageReader::open(const QString &path, int threads, ReadError *error)
     return true;
 }
 
-bool ImageReader::read(float *rgba, const std::function<bool(int)> &progress, ReadError *error)
+bool ImageReader::readBands(const std::function<bool(const float *, int, int)> &consume, ReadError *error)
 {
     const auto &spec = d->spec;
     const int width = spec.width;
     const int height = spec.height;
     const int channels = spec.nchannels;
 
-    // Read bands of roughly 64 MiB so progress is reported and cancelling is quick.
+    // Bands of roughly 64 MiB keep progress reports and cancelling responsive.
     const qint64 rowBytes = qint64(width) * channels * qint64(sizeof(float));
     int bandRows = int(std::clamp<qint64>(64LL * 1024 * 1024 / rowBytes, 1, 1024));
     if (spec.tile_height > 0)
@@ -113,11 +114,21 @@ bool ImageReader::read(float *rgba, const std::function<bool(int)> &progress, Re
             : d->input->read_scanlines(0, 0, yBegin, yEnd, spec.z, 0, channels, OIIO::TypeFloat, band.data());
         if (!ok)
             return fail(error, "corrupt", QString::fromStdString(d->input->geterror()));
+        if (!consume(band.data(), first, last))
+            return fail(error, "cancelled", "已取消");
+    }
+    return true;
+}
 
-        const int red = d->red, green = d->green, blue = d->blue, alpha = d->alpha;
+bool ImageReader::read(float *rgba, const std::function<bool(int)> &progress, ReadError *error)
+{
+    const int width = d->spec.width;
+    const int channels = d->spec.nchannels;
+    const int red = d->red, green = d->green, blue = d->blue, alpha = d->alpha;
+    return readBands([&](const float *band, int first, int last) {
         parallelRows(last - first, [&](int rowBegin, int rowEnd) {
             for (int row = rowBegin; row < rowEnd; ++row) {
-                const float *source = band.data() + size_t(row) * size_t(width) * size_t(channels);
+                const float *source = band + size_t(row) * size_t(width) * size_t(channels);
                 float *target = rgba + (qsizetype(first) + row) * width * 4;
                 for (int x = 0; x < width; ++x, source += channels, target += 4) {
                     target[0] = source[red];
@@ -127,9 +138,63 @@ bool ImageReader::read(float *rgba, const std::function<bool(int)> &progress, Re
                 }
             }
         });
-        if (progress && !progress(last))
-            return fail(error, "cancelled", "已取消");
+        return !progress || progress(last);
+    }, error);
+}
+
+bool ImageReader::readReduced(int maximumWidth, std::vector<float> *rgba, int *outWidth, int *outHeight,
+                              ReadError *error)
+{
+    const int width = d->spec.width;
+    const int height = d->spec.height;
+    const int channels = d->spec.nchannels;
+    const int red = d->red, green = d->green, blue = d->blue, alpha = d->alpha;
+    const int factor = std::max(1, (width + maximumWidth - 1) / std::max(1, maximumWidth));
+    const int reducedWidth = (width + factor - 1) / factor;
+    const int reducedHeight = (height + factor - 1) / factor;
+
+    std::vector<double> sums(size_t(reducedWidth) * size_t(reducedHeight) * 4, 0.0);
+    const bool ok = readBands([&](const float *band, int first, int last) {
+        // Each output row is filled by exactly one thread.
+        const int firstOut = first / factor;
+        const int lastOut = (last - 1) / factor + 1;
+        parallelRows(lastOut - firstOut, [&](int outBegin, int outEnd) {
+            for (int outY = firstOut + outBegin; outY < firstOut + outEnd; ++outY) {
+                const int y0 = std::max(first, outY * factor);
+                const int y1 = std::min(last, (outY + 1) * factor);
+                double *row = sums.data() + size_t(outY) * size_t(reducedWidth) * 4;
+                for (int y = y0; y < y1; ++y) {
+                    const float *source = band + size_t(y - first) * size_t(width) * size_t(channels);
+                    for (int x = 0; x < width; ++x, source += channels) {
+                        double *sum = row + size_t(x / factor) * 4;
+                        const float r = source[red], g = source[green], b = source[blue];
+                        const float a = alpha >= 0 ? source[alpha] : 1.f;
+                        sum[0] += std::isfinite(r) ? r : 0.f;
+                        sum[1] += std::isfinite(g) ? g : 0.f;
+                        sum[2] += std::isfinite(b) ? b : 0.f;
+                        sum[3] += std::isfinite(a) ? a : 0.f;
+                    }
+                }
+            }
+        }, 1);
+        return true;
+    }, error);
+    if (!ok)
+        return false;
+
+    rgba->resize(sums.size());
+    for (int outY = 0; outY < reducedHeight; ++outY) {
+        const int rows = std::min(height, (outY + 1) * factor) - outY * factor;
+        for (int outX = 0; outX < reducedWidth; ++outX) {
+            const int columns = std::min(width, (outX + 1) * factor) - outX * factor;
+            const double scale = 1.0 / (double(rows) * columns);
+            const size_t index = (size_t(outY) * size_t(reducedWidth) + size_t(outX)) * 4;
+            for (int c = 0; c < 4; ++c)
+                (*rgba)[index + size_t(c)] = float(sums[index + size_t(c)] * scale);
+        }
     }
+    *outWidth = reducedWidth;
+    *outHeight = reducedHeight;
     return true;
 }
 

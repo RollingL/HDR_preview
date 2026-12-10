@@ -4,7 +4,7 @@ project(HDRShelf VERSION 0.9.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui GuiPrivate Qml Quick QuickControls2 ShaderTools Test)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui GuiPrivate Sql Qml Quick QuickControls2 ShaderTools Test)
 find_package(OpenImageIO CONFIG REQUIRED)
 qt_standard_project_setup(REQUIRES 6.8)
 
@@ -16,6 +16,7 @@ add_library(hdr_core STATIC
   src/decode/decode_worker.cpp
   src/decode/image_reader.cpp
   src/decode/shared_buffer.cpp
+  src/decode/thumbnail_worker.cpp
 )
 target_include_directories(hdr_core PUBLIC src/core src/decode)
 target_link_libraries(hdr_core PUBLIC Qt6::Core Qt6::Gui OpenImageIO::OpenImageIO)
@@ -26,8 +27,27 @@ else()
   target_compile_options(hdr_core PUBLIC -Wall -Wextra -Wpedantic)
 endif()
 
+# --- Library: the catalogue of folders, assets, tags and collections. ---------
+add_library(hdr_library STATIC
+  src/library/asset.h
+  src/library/asset_list_model.cpp
+  src/library/asset_list_model.h
+  src/library/folder_scanner.cpp
+  src/library/folder_scanner.h
+  src/library/folder_watcher.cpp
+  src/library/folder_watcher.h
+  src/library/library.cpp
+  src/library/library.h
+  src/library/thumbnail_service.cpp
+  src/library/thumbnail_service.h
+)
+target_include_directories(hdr_library PUBLIC src/library)
+target_link_libraries(hdr_library PUBLIC hdr_core Qt6::Sql)
+
 # --- Application ------------------------------------------------------------
 qt_add_executable(HDRShelf WIN32
+  src/app/app_controller.cpp
+  src/app/app_controller.h
   src/app/main.cpp
   src/app/preview_renderer.cpp
   src/app/preview_renderer.h
@@ -48,7 +68,7 @@ qt_add_shaders(HDRShelf "preview_shaders"
   FILES src/shaders/preview.vert src/shaders/preview.frag
 )
 target_include_directories(HDRShelf PRIVATE src/app)
-target_link_libraries(HDRShelf PRIVATE hdr_core Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(HDRShelf PRIVATE hdr_library Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 target_compile_definitions(HDRShelf PRIVATE HDRSHELF_VERSION="${PROJECT_VERSION}")
 if(MSVC)
   # CMake merges .manifest sources into the executable (long paths, per-monitor DPI).
@@ -61,9 +81,9 @@ install(TARGETS HDRShelf RUNTIME DESTINATION .)
 # --- Tests --------------------------------------------------------------------
 include(CTest)
 if(BUILD_TESTING)
-  foreach(suite IN ITEMS pixel_math gpu_image decode)
+  foreach(suite IN ITEMS pixel_math gpu_image decode library thumbnails)
     add_executable(test_${suite} tests/test_${suite}.cpp)
-    target_link_libraries(test_${suite} PRIVATE hdr_core Qt6::Test)
+    target_link_libraries(test_${suite} PRIVATE hdr_library Qt6::Test)
     add_test(NAME ${suite} COMMAND test_${suite})
     set_tests_properties(${suite} PROPERTIES TIMEOUT 120)
   endforeach()
