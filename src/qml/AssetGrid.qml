@@ -95,13 +95,14 @@ FocusScope {
         readonly property int columns: Math.max(1, Math.floor(width / root.tileSize))
 
         anchors.fill: parent
-        anchors.margins: 12
+        anchors.margins: 15
+        anchors.topMargin: 11
         anchors.bottomMargin: 0
         clip: true
         focus: true
         model: app.assets
         cellWidth: Math.floor(width / columns)
-        cellHeight: Math.round((cellWidth - 16) / 2) + 46
+        cellHeight: Math.round((cellWidth - 10) / 2) + 40
         cacheBuffer: 600
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
@@ -159,9 +160,9 @@ FocusScope {
             // The picture, bare: no card behind it. Selection is an amber ring.
             Rectangle {
                 id: picture
-                x: 8
-                y: 8
-                width: parent.width - 16
+                x: 5
+                y: 5
+                width: parent.width - 10
                 height: Math.round(width / 2)
                 color: Theme.imageWell
 
@@ -177,10 +178,10 @@ FocusScope {
                 Rectangle {
                     anchors.fill: parent
                     anchors.margins: -3
-                    radius: 3
+                    radius: 1
                     color: "transparent"
                     border.width: 2
-                    border.color: tile.selected ? Theme.accent : tileMouse.containsMouse ? "#5a5a5a" : "transparent"
+                    border.color: tile.selected ? Theme.accent : tileMouse.containsMouse ? "#6a6a6a" : "transparent"
                 }
                 Text {
                     anchors.centerIn: parent
@@ -205,7 +206,7 @@ FocusScope {
                         anchors.centerIn: parent
                         name: "star"
                         filled: true
-                        color: Theme.accent
+                        color: Theme.sun
                         size: 13
                     }
                 }
@@ -216,8 +217,8 @@ FocusScope {
                     visible: tile.sizeBadge !== "" || tile.missing
                     width: badgeText.implicitWidth + 12
                     height: 18
-                    radius: 4
-                    color: "#a0000000"
+                    radius: 2
+                    color: "#b0000000"
                     Text {
                         id: badgeText
                         anchors.centerIn: parent
@@ -229,15 +230,16 @@ FocusScope {
                 }
             }
             RowLayout {
-                x: 8
-                y: picture.y + picture.height + 7
-                width: parent.width - 16
+                x: 5
+                y: picture.y + picture.height + 6
+                width: parent.width - 10
                 spacing: 8
                 Text {
                     Layout.fillWidth: true
                     text: tile.name
                     elide: Text.ElideMiddle
-                    color: tile.selected ? Theme.accentInk : Theme.textPrimary
+                    color: tile.selected ? Theme.textPrimary : Theme.textBody
+                    font.weight: tile.selected ? Font.DemiBold : Font.Normal
                 }
                 Text {
                     visible: parent.width > 190

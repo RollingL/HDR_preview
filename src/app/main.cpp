@@ -6,6 +6,7 @@
 #include "thumbnail_worker.h"
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QFont>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -52,6 +53,16 @@ int main(int argc, char **argv)
 
     QGuiApplication app(argc, argv);
     QQuickStyle::setStyle("Basic");
+    // A DIN-style face for Latin text and figures: file names and numbers are
+    // most of what this app shows. Chinese falls back to the system font.
+#ifdef Q_OS_WIN
+    QFont font("Bahnschrift");
+    font.setPixelSize(13);
+#else
+    QFont font("Avenir Next Condensed");
+    font.setPixelSize(14);
+#endif
+    app.setFont(font);
     // Automated checks run without a display or GPU; draw with the CPU there.
     if (QGuiApplication::platformName() == "offscreen")
         QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);

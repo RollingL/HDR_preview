@@ -148,7 +148,7 @@ Rectangle {
             spacing: 9
             Icon {
                 name: "globe"
-                color: Theme.accent
+                color: Theme.sun
                 size: 20
             }
             Text {

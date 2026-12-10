@@ -29,6 +29,6 @@ Slider {
         width: 13
         height: 13
         radius: 7
-        color: root.pressed ? Theme.accentInk : Theme.textPrimary
+        color: Theme.textPrimary
     }
 }

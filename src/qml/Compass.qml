@@ -35,9 +35,9 @@ Item {
         preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
-            strokeColor: Theme.accent
+            strokeColor: Theme.sun
             strokeWidth: 1.2
-            fillColor: "#47f2b84b"
+            fillColor: "#47ffb84d"
             joinStyle: ShapePath.RoundJoin
             startX: 28
             startY: 28
@@ -62,6 +62,6 @@ Item {
         width: 4.5
         height: 4.5
         radius: 3
-        color: Theme.accent
+        color: Theme.sun
     }
 }

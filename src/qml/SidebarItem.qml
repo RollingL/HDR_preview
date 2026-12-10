@@ -18,7 +18,7 @@ Rectangle {
     readonly property color ink: selected ? Theme.accentInk : dimmed ? Theme.textSecondary : Theme.textBody
 
     implicitHeight: 32
-    radius: 6
+    radius: Theme.radius
     color: selected ? Theme.accentSoft : mouse.containsMouse ? Theme.hover : "transparent"
 
     RowLayout {

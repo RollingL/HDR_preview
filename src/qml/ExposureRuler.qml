@@ -52,7 +52,7 @@ Item {
         width: 3
         height: 20
         radius: 2
-        color: Theme.accent
+        color: Theme.sun
     }
     MouseArea {
         anchors.fill: parent

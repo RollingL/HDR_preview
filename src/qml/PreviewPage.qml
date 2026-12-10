@@ -75,7 +75,7 @@ FocusScope {
 
     // Panels float over the image; this is their shared backdrop.
     component Plate: Rectangle {
-        radius: 8
+        radius: 4
         color: Theme.overlay
         // Clicks on a panel must not reach the image underneath.
         MouseArea {
@@ -183,7 +183,7 @@ FocusScope {
             implicitWidth: 44
             iconName: "star"
             iconFilled: root.favorite
-            iconColor: root.favorite ? Theme.accent : Theme.textBody
+            iconColor: root.favorite ? Theme.sun : Theme.textBody
             Accessible.name: root.favorite ? "取消收藏" : "收藏"
             ToolTip.visible: hovered
             ToolTip.text: root.favorite ? "取消收藏" : "收藏"
@@ -270,7 +270,7 @@ FocusScope {
         anchors.bottomMargin: 16
         width: Math.min(1040, parent.width - 28)
         implicitHeight: 64
-        radius: 12
+        radius: 6
 
         RowLayout {
             anchors.fill: parent
@@ -281,7 +281,7 @@ FocusScope {
             Rectangle {
                 implicitWidth: 130
                 implicitHeight: 40
-                radius: 8
+                radius: 4
                 color: Theme.imageWell
 
                 Row {
@@ -317,8 +317,8 @@ FocusScope {
                     }
                     Text {
                         text: (preview.exposure >= 0 ? "+" : "−") + Math.abs(preview.exposure).toFixed(2) + " EV"
-                        color: Theme.accentInk
-                        font.pixelSize: 14
+                        color: Theme.sun
+                        font.pixelSize: 15
                         font.weight: Font.DemiBold
                     }
                     Item {

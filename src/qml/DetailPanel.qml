@@ -173,7 +173,7 @@ Rectangle {
                     kind: on ? "tinted" : "plain"
                     iconName: "star"
                     iconFilled: on
-                    iconColor: on ? Theme.accent : contentColor
+                    iconColor: on ? Theme.sun : contentColor
                     text: root.many ? "全部收藏" : on ? "已收藏" : "收藏"
                     onClicked: app.setSelectionFavorite(root.many ? true : !root.asset.favorite)
                 }

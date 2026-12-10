@@ -12,9 +12,9 @@ Rectangle {
     signal clicked()
     signal removed()
 
-    implicitHeight: 24
+    implicitHeight: 22
     implicitWidth: row.implicitWidth + 18
-    radius: round ? 12 : 6
+    radius: Theme.radius
     color: area.containsMouse ? Theme.pressed : Theme.raised
 
     MouseArea {

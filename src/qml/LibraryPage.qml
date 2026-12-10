@@ -9,7 +9,7 @@ Item {
     id: root
 
     signal openRequested(var assetId)
-    property real tileSize: 280
+    property real tileSize: 236
 
     NameDialog {
         id: newCollection
@@ -94,7 +94,7 @@ Item {
                 Text {
                     text: app.scopeTitle
                     color: Theme.textPrimary
-                    font.pixelSize: 17
+                    font.pixelSize: 20
                     font.weight: Font.DemiBold
                     elide: Text.ElideMiddle
                     Layout.maximumWidth: 360
@@ -220,7 +220,7 @@ Item {
                     implicitWidth: 7
                     implicitHeight: 7
                     radius: 4
-                    color: app.errorText !== "" ? Theme.danger : files.busy ? Theme.accent : Theme.good
+                    color: app.errorText !== "" ? Theme.danger : files.busy ? Theme.textPrimary : Theme.textSecondary
                 }
                 Text {
                     Layout.fillWidth: true
