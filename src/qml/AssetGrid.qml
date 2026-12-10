@@ -22,27 +22,31 @@ FocusScope {
         grid.positionViewAtIndex(target, GridView.Contain)
     }
 
-    Menu {
+    function showMenuForReview() {
+        contextMenu.popup(root, 420, 160)
+    }
+
+    HsMenu {
         id: contextMenu
-        MenuItem {
+        HsMenuItem {
             text: "打开预览"
             enabled: app.assets.selectionCount === 1
             onTriggered: root.openRequested(app.assets.currentId)
         }
-        MenuItem {
+        HsMenuItem {
             text: "加入收藏"
             onTriggered: app.setSelectionFavorite(true)
         }
-        MenuItem {
+        HsMenuItem {
             text: "取消收藏"
             onTriggered: app.setSelectionFavorite(false)
         }
-        Menu {
+        HsMenu {
             id: collectionSubmenu
             title: "加入合集"
             Instantiator {
                 model: app.collections
-                delegate: MenuItem {
+                delegate: HsMenuItem {
                     required property var modelData
                     text: modelData.name
                     onTriggered: app.addSelectionToCollection(modelData.id)
@@ -50,38 +54,45 @@ FocusScope {
                 onObjectAdded: (index, object) => collectionSubmenu.insertItem(index, object)
                 onObjectRemoved: (index, object) => collectionSubmenu.removeItem(object)
             }
-            MenuItem {
+            HsMenuItem {
                 text: "新建合集…"
                 onTriggered: root.newCollectionRequested()
             }
         }
-        MenuSeparator {}
-        MenuItem {
+        MenuSeparator {
+            padding: 4
+            contentItem: Rectangle {
+                implicitHeight: 1
+                color: Theme.fieldLine
+            }
+        }
+        HsMenuItem {
             text: "打开所在文件夹"
             enabled: app.assets.selectionCount === 1
             onTriggered: files.reveal(app.assets.currentId)
         }
-        MenuItem {
+        HsMenuItem {
             text: "复制文件路径"
             enabled: app.assets.selectionCount === 1
             onTriggered: files.copyPath(app.assets.currentId)
         }
-        MenuItem {
+        HsMenuItem {
             text: "复制到公用素材"
             enabled: files.sharedFolder !== "" && !files.busy
             onTriggered: files.copySelectionToShared()
         }
-        MenuItem {
+        HsMenuItem {
             text: "复制到文件夹…"
             enabled: !files.busy
             onTriggered: root.copyToRequested()
         }
-        MenuItem {
+        HsMenuItem {
             text: "移到回收站…"
+            danger: true
             enabled: !files.busy
             onTriggered: root.trashRequested()
         }
-        MenuItem {
+        HsMenuItem {
             text: "从这个合集移出"
             visible: app.scopeKind === "collection"
             height: visible ? implicitHeight : 0
@@ -105,7 +116,7 @@ FocusScope {
         cellHeight: Math.round((cellWidth - 16) / 2) + 50
         cacheBuffer: 600
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar {}
+        ScrollBar.vertical: HsScrollBar {}
 
         WheelHandler {
             acceptedModifiers: Qt.ControlModifier

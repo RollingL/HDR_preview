@@ -21,6 +21,10 @@ ApplicationWindow {
         pages.currentIndex = 1
         previewPage.forceActiveFocus()
     }
+    // For --screenshot --show <what>: opens a menu or dialog so it can be reviewed.
+    function showForReview(what) {
+        libraryPage.showForReview(what)
+    }
     function closePreview() {
         pages.currentIndex = 0
         previewPage.clear() // frees the image's memory

@@ -105,10 +105,13 @@ int main(int argc, char **argv)
         if (!window || !preview)
             return 1;
         const QString target = app.arguments().at(index + 1);
-        // Optional: --select <row> picks an asset first, --open shows it in the preview.
+        // Optional: --select <row> picks an asset first, --open shows it in the preview,
+        // --show menu|name|duplicates opens that menu or dialog before the picture is taken.
         const qsizetype selectIndex = app.arguments().indexOf("--select");
         const int row = selectIndex > 0 ? app.arguments().value(selectIndex + 1).toInt() : 0;
         const bool open = app.arguments().contains("--open");
+        const qsizetype showIndex = app.arguments().indexOf("--show");
+        const QString show = showIndex > 0 ? app.arguments().value(showIndex + 1) : QString();
         auto *poll = new QTimer(&app);
         auto *prepared = new bool(false);
         QObject::connect(poll, &QTimer::timeout, &app, [=, &app, &controller] {
@@ -126,7 +129,9 @@ int main(int argc, char **argv)
             }
             if (preview->source().isEmpty() || preview->sharp() || preview->status() == hdr::PreviewItem::Error) {
                 poll->stop();
-                QTimer::singleShot(400, &app, [=, &app] {
+                if (!show.isEmpty())
+                    QMetaObject::invokeMethod(window, "showForReview", Q_ARG(QVariant, show));
+                QTimer::singleShot(show.isEmpty() ? 400 : 900, &app, [=, &app] {
                     window->grabWindow().save(target);
                     delete prepared;
                     app.quit();

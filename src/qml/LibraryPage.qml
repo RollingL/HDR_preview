@@ -64,6 +64,15 @@ Item {
         color: Theme.line
     }
 
+    function showForReview(what) {
+        if (what === "menu")
+            grid.showMenuForReview()
+        else if (what === "name")
+            newCollection.open()
+        else if (what === "duplicates")
+            duplicatesDialog.open()
+    }
+
     RowLayout {
         anchors.fill: parent
         spacing: 0
@@ -191,7 +200,7 @@ Item {
                     font.pixelSize: 12
                     elide: Text.ElideRight
                 }
-                ProgressBar {
+                HsProgressBar {
                     visible: files.busy
                     implicitWidth: 140
                     value: files.progress

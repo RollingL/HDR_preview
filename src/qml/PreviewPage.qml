@@ -114,7 +114,7 @@ FocusScope {
                     : preview.status === PreviewItem.Loading ? "正在读取…"
                     : ""
             }
-            ProgressBar {
+            HsProgressBar {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 260
                 visible: preview.status === PreviewItem.Loading
