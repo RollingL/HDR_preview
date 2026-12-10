@@ -70,6 +70,9 @@ int main(int argc, char **argv)
     else if (app.arguments().contains("--smoke-test"))
         dataDirectory = scratch.path();
     hdr::AppController controller(dataDirectory);
+    // --add-folder <dir>: used by scripted runs to fill a scratch library.
+    if (const qsizetype index = app.arguments().indexOf("--add-folder"); index > 0 && index + 1 < app.arguments().size())
+        controller.addFolder(QUrl::fromLocalFile(app.arguments().at(index + 1)));
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("app", &controller);
@@ -91,12 +94,30 @@ int main(int argc, char **argv)
         if (!window || !preview)
             return 1;
         const QString target = app.arguments().at(index + 1);
+        // Optional: --select <row> picks an asset first, --open shows it in the preview.
+        const qsizetype selectIndex = app.arguments().indexOf("--select");
+        const int row = selectIndex > 0 ? app.arguments().value(selectIndex + 1).toInt() : 0;
+        const bool open = app.arguments().contains("--open");
         auto *poll = new QTimer(&app);
-        QObject::connect(poll, &QTimer::timeout, &app, [=, &app] {
+        auto *prepared = new bool(false);
+        QObject::connect(poll, &QTimer::timeout, &app, [=, &app, &controller] {
+            if (controller.busy())
+                return;
+            if (!*prepared) {
+                *prepared = true;
+                if (preview->source().isEmpty()) {
+                    controller.assets()->select(row);
+                    if (open)
+                        QMetaObject::invokeMethod(window, "openAsset",
+                                                  Q_ARG(QVariant, controller.assets()->currentId()));
+                }
+                return;
+            }
             if (preview->source().isEmpty() || preview->sharp() || preview->status() == hdr::PreviewItem::Error) {
                 poll->stop();
                 QTimer::singleShot(400, &app, [=, &app] {
                     window->grabWindow().save(target);
+                    delete prepared;
                     app.quit();
                 });
             }

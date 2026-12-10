@@ -253,14 +253,18 @@ void AssetListModel::rebuild()
         return byName(a, b);
     });
 
+    QVector<qint64> rows;
+    rows.reserve(shown.size());
+    for (const Asset *asset : std::as_const(shown))
+        rows.append(asset->id);
+    if (rows == rows_)
+        return; // Nothing moved: keep the view's scroll position.
+
     beginResetModel();
-    rows_.clear();
+    rows_ = rows;
     rowById_.clear();
-    rows_.reserve(shown.size());
-    for (const Asset *asset : std::as_const(shown)) {
-        rowById_.insert(asset->id, int(rows_.size()));
-        rows_.append(asset->id);
-    }
+    for (int row = 0; row < rows_.size(); ++row)
+        rowById_.insert(rows_[row], row);
     endResetModel();
 
     // Drop selected assets that are no longer listed.

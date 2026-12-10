@@ -62,6 +62,8 @@ public:
     QVariantMap current() const;
     QString statusText() const;
     QString errorText() const { return error_; }
+    // True while folders are being scanned or thumbnails are being made.
+    bool busy() const { return scanner_.busy() || thumbnails_.pending() > 0; }
 
     // kind: "all", "favorites", "recent", "collection" (value = id),
     // "folder" (value = path) or "tag" (value = name).

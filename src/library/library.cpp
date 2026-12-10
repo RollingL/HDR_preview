@@ -77,8 +77,11 @@ bool Library::run(const QString &sql, const QVariantList &values)
 {
     QSqlQuery query(database_);
     query.prepare(sql);
-    for (const QVariant &value : values)
-        query.addBindValue(value);
+    for (const QVariant &value : values) {
+        // A null QString would be stored as SQL NULL; the columns want "".
+        const bool nullText = value.typeId() == QMetaType::QString && value.toString().isNull();
+        query.addBindValue(nullText ? QVariant(QString("")) : value);
+    }
     if (!query.exec()) {
         error_ = query.lastError().text();
         qWarning("Library: %s (%s)", qPrintable(error_), qPrintable(sql));

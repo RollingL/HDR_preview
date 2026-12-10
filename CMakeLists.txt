@@ -54,12 +54,19 @@ qt_add_executable(HDRShelf WIN32
   src/app/self_test.cpp
   src/app/self_test.h
 )
-set_source_files_properties(src/qml/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
+set(qml_files AssetGrid DetailPanel LibraryPage Main NameDialog PreviewPage Sidebar SidebarItem Theme)
+list(TRANSFORM qml_files PREPEND src/qml/)
+list(TRANSFORM qml_files APPEND .qml)
+foreach(file IN LISTS qml_files)
+  get_filename_component(name ${file} NAME)
+  set_source_files_properties(${file} PROPERTIES QT_RESOURCE_ALIAS ${name})
+endforeach()
+set_source_files_properties(src/qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(HDRShelf
   URI HDRShelf
   VERSION 1.0
   OUTPUT_DIRECTORY qml/HDRShelf
-  QML_FILES src/qml/Main.qml
+  QML_FILES ${qml_files}
   SOURCES src/app/preview_item.cpp src/app/preview_item.h
 )
 qt_add_shaders(HDRShelf "preview_shaders"
