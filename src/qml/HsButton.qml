@@ -57,7 +57,8 @@ Button {
             : root.kind === "overlay" ? (root.hovered ? "#f0262626" : Theme.overlay)
             : root.kind === "ghost" ? (root.down ? Theme.pressed : root.hovered ? Theme.hover : "transparent")
             : root.down ? Theme.pressed : root.hovered ? Theme.raised : Theme.field
-        border.width: root.kind === "plain" || root.kind === "tinted" ? 1 : 0
+        // Frames are kept for states only: a plain button is just a filled shape.
+        border.width: root.visualFocus || root.kind === "tinted" ? 1 : 0
         border.color: root.visualFocus ? Theme.accent : root.kind === "tinted" ? Theme.accentLine : Theme.fieldLine
     }
 }

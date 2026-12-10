@@ -67,7 +67,7 @@ qt_add_executable(HDRShelf WIN32
   src/app/self_test.cpp
   src/app/self_test.h
 )
-set(qml_files AssetGrid Chip Compass DetailPanel DuplicatesDialog ExposureRuler HsButton HsComboBox HsSlider HsTextField Icon LibraryPage Main NameDialog PreviewPage Sidebar SidebarItem Theme)
+set(qml_files AssetGrid Chip Compass DetailPanel DuplicatesDialog ExposureRuler HsButton HsComboBox HsSlider HsTextField Icon LibraryPage LightBall Main NameDialog PreviewPage Sidebar SidebarItem Theme)
 list(TRANSFORM qml_files PREPEND src/qml/)
 list(TRANSFORM qml_files APPEND .qml)
 foreach(file IN LISTS qml_files)
@@ -85,7 +85,7 @@ qt_add_qml_module(HDRShelf
 qt_add_shaders(HDRShelf "preview_shaders"
   PREFIX "/shaders"
   BASE "src/shaders"
-  FILES src/shaders/preview.vert src/shaders/preview.frag
+  FILES src/shaders/preview.vert src/shaders/preview.frag src/shaders/sphere.frag
 )
 target_include_directories(HDRShelf PRIVATE src/app)
 target_link_libraries(HDRShelf PRIVATE hdr_library hdr_files Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2)

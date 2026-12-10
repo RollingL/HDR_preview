@@ -145,13 +145,6 @@ Rectangle {
                     border.width: Theme.radius
                     border.color: Theme.panel
                 }
-                Rectangle {
-                    anchors.fill: parent
-                    radius: Theme.radius
-                    color: "transparent"
-                    border.width: 1
-                    border.color: Theme.fieldLine
-                }
             }
             Fact {
                 visible: !root.many
@@ -260,8 +253,8 @@ Rectangle {
                 background: Rectangle {
                     radius: Theme.radius
                     color: Theme.field
-                    border.width: 1
-                    border.color: noteArea.activeFocus ? Theme.accent : Theme.fieldLine
+                    border.width: noteArea.activeFocus ? 1 : 0
+                    border.color: Theme.accent
                 }
                 onTextChanged: {
                     if (activeFocus)

@@ -167,12 +167,10 @@ Rectangle {
                 font.weight: Font.DemiBold
             }
         }
-        Rule {}
         HsTextField {
             id: searchField
             Layout.fillWidth: true
-            Layout.topMargin: 12
-            Layout.bottomMargin: 12
+            Layout.bottomMargin: 10
             implicitHeight: 34
             iconName: "search"
             placeholderText: "搜索素材、标签…"
@@ -191,10 +189,6 @@ Rectangle {
                 searchField.selectAll()
             }
         }
-        Rule {
-            Layout.bottomMargin: 8
-        }
-
         ScrollView {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -324,7 +318,7 @@ Rectangle {
                         Chip {
                             required property var modelData
                             text: modelData.name
-                            border.color: root.isScope("tag", modelData.name) ? Theme.accent : Theme.fieldLine
+                            border.width: root.isScope("tag", modelData.name) ? 1 : 0
                             onClicked: app.showScope("tag", modelData.name)
                         }
                     }

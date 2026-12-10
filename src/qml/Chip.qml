@@ -15,9 +15,9 @@ Rectangle {
     implicitHeight: 24
     implicitWidth: row.implicitWidth + 18
     radius: round ? height / 2 : 6
-    border.width: 1
-    border.color: Theme.fieldLine
-    color: area.containsMouse ? Theme.raised : Theme.field
+    border.width: 0
+    border.color: Theme.accent
+    color: area.containsMouse ? Theme.pressed : Theme.raised
 
     MouseArea {
         id: area

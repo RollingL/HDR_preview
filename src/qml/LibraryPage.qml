@@ -82,44 +82,12 @@ Item {
             Layout.fillHeight: true
             spacing: 0
 
-            // First row: what is shown and how many.
+            // Filters and sorting on the left, thumbnail size on the right. What is
+            // being shown is already marked in the sidebar, so there is no title.
             RowLayout {
                 Layout.fillWidth: true
                 Layout.topMargin: 14
-                Layout.leftMargin: 20
-                Layout.rightMargin: 20
-                spacing: 10
-
-                Text {
-                    text: app.scopeTitle
-                    color: Theme.textPrimary
-                    font.pixelSize: 18
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideMiddle
-                    Layout.maximumWidth: 480
-                }
-                Rectangle {
-                    implicitWidth: Math.max(24, countText.implicitWidth + 14)
-                    implicitHeight: 20
-                    radius: 10
-                    color: Theme.raised
-                    Text {
-                        id: countText
-                        anchors.centerIn: parent
-                        text: app.assets.count
-                        color: Theme.textSecondary
-                        font.pixelSize: 12
-                    }
-                }
-                Item {
-                    Layout.fillWidth: true
-                }
-            }
-            // Second row: filters and sorting on the left, thumbnail size on the right.
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.topMargin: 10
-                Layout.bottomMargin: 12
+                Layout.bottomMargin: 6
                 Layout.leftMargin: 20
                 Layout.rightMargin: 20
                 spacing: 10
@@ -185,7 +153,6 @@ Item {
                     }
                 }
             }
-            Separator {}
 
             AssetGrid {
                 id: grid
@@ -203,7 +170,6 @@ Item {
                 }
             }
 
-            Separator {}
             RowLayout {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 34
@@ -238,7 +204,7 @@ Item {
                 }
                 Text {
                     visible: !files.busy
-                    text: "双击素材打开预览"
+                    text: app.assets.count + " 个素材"
                     color: Theme.textSecondary
                     font.pixelSize: 12
                 }

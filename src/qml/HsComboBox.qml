@@ -29,7 +29,7 @@ ComboBox {
     background: Rectangle {
         radius: Theme.radius
         color: root.active ? Theme.accentSoft : root.hovered ? Theme.raised : Theme.field
-        border.width: 1
+        border.width: root.visualFocus || root.active ? 1 : 0
         border.color: root.visualFocus ? Theme.accent : root.active ? Theme.accentLine : Theme.fieldLine
     }
 }

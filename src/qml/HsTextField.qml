@@ -21,8 +21,8 @@ TextField {
     background: Rectangle {
         radius: Theme.radius
         color: Theme.field
-        border.width: 1
-        border.color: root.activeFocus ? Theme.accent : Theme.fieldLine
+        border.width: root.activeFocus ? 1 : 0
+        border.color: Theme.accent
 
         Icon {
             x: 9
@@ -40,9 +40,7 @@ TextField {
             width: hint.implicitWidth + 10
             height: 20
             radius: 5
-            color: Theme.raised
-            border.width: 1
-            border.color: Theme.fieldLine
+            color: Theme.pressed
             Text {
                 id: hint
                 anchors.centerIn: parent
