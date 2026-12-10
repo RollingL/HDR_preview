@@ -95,14 +95,14 @@ FocusScope {
         readonly property int columns: Math.max(1, Math.floor(width / root.tileSize))
 
         anchors.fill: parent
-        anchors.margins: 15
-        anchors.topMargin: 11
+        anchors.margins: 12
+        anchors.topMargin: 8
         anchors.bottomMargin: 0
         clip: true
         focus: true
         model: app.assets
         cellWidth: Math.floor(width / columns)
-        cellHeight: Math.round((cellWidth - 10) / 2) + 40
+        cellHeight: Math.round((cellWidth - 16) / 2) + 50
         cacheBuffer: 600
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
@@ -146,28 +146,34 @@ FocusScope {
             required property bool missing
             required property bool selected
 
-            // "16K" for a 16384-wide image; empty until the size is known.
-            readonly property string sizeBadge: {
+            readonly property bool broken: error !== "" && !missing
+            readonly property var parts: detail.split(" · ")
+            // "EXR · 16K" for a 16384-wide image; just the format until the size is known.
+            readonly property string badge: {
+                if (missing && thumbnail !== "")
+                    return "文件不见了"
+                if (broken || thumbnail === "")
+                    return ""
                 const width = parseInt(resolution)
-                return width >= 1536 ? Math.round(width / 1024) + "K" : ""
+                const format = parts[parts.length - 2]
+                return width >= 1536 ? format + " · " + Math.round(width / 1024) + "K" : format
             }
-            // The model's detail text is "size · FORMAT · bytes"; the size is on the badge.
-            readonly property string facts: detail.split(" · ").slice(-2).join("  ")
+            readonly property string facts: parts.slice(-2).join(" · ")
 
             width: grid.cellWidth
             height: grid.cellHeight
 
-            // The picture, bare: no card behind it. Selection is an amber ring.
+            // The picture with rounded corners. An Image cannot round itself, so a
+            // frame in the background colour is laid over its corners.
             Rectangle {
                 id: picture
-                x: 5
-                y: 5
-                width: parent.width - 10
+                x: 8
+                y: 8
+                width: parent.width - 16
                 height: Math.round(width / 2)
-                color: Theme.imageWell
+                color: tile.broken ? Theme.dangerSoft : Theme.imageWell
 
                 Image {
-                    id: thumb
                     anchors.fill: parent
                     source: tile.thumbnail
                     asynchronous: true
@@ -175,71 +181,112 @@ FocusScope {
                     sourceSize.width: 512
                     opacity: tile.missing ? 0.35 : 1
                 }
+                Column {
+                    anchors.centerIn: parent
+                    width: parent.width - 24
+                    spacing: 6
+                    visible: tile.thumbnail === ""
+
+                    Icon {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        visible: tile.broken
+                        name: "alert"
+                        size: 22
+                        color: Theme.danger
+                    }
+                    Text {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        color: tile.broken ? Theme.textPrimary : Theme.textSecondary
+                        font.weight: tile.broken ? Font.DemiBold : Font.Normal
+                        text: tile.missing ? "文件不见了" : tile.broken ? "文件损坏或格式不支持" : "正在生成缩略图…"
+                    }
+                    Text {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                        visible: tile.broken && picture.height > 110
+                        color: Theme.danger
+                        font.pixelSize: 12
+                        text: tile.error
+                    }
+                }
                 Rectangle {
                     anchors.fill: parent
-                    anchors.margins: -3
-                    radius: 1
+                    anchors.margins: -Theme.radius
+                    radius: Theme.radius * 2
                     color: "transparent"
-                    border.width: 2
-                    border.color: tile.selected ? Theme.accent : tileMouse.containsMouse ? "#6a6a6a" : "transparent"
+                    border.width: Theme.radius
+                    border.color: Theme.window
                 }
-                Text {
-                    anchors.centerIn: parent
-                    width: parent.width - 16
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
-                    visible: tile.thumbnail === ""
-                    color: tile.error !== "" ? Theme.danger : Theme.textSecondary
-                    font.pixelSize: 12
-                    text: tile.missing ? "文件不见了" : tile.error !== "" ? tile.error : "正在生成缩略图…"
+                // Soft glow, then the ring, when selected.
+                Rectangle {
+                    visible: tile.selected
+                    anchors.fill: parent
+                    anchors.margins: -5
+                    radius: Theme.radius + 5
+                    color: "transparent"
+                    border.width: 3
+                    border.color: "#40f0b449"
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: tile.selected ? -2 : 0
+                    radius: Theme.radius + (tile.selected ? 2 : 0)
+                    color: "transparent"
+                    border.width: tile.selected ? 2 : 1
+                    border.color: tile.selected ? Theme.accent : tile.broken ? "#5a2f2d"
+                        : tileMouse.containsMouse ? "#4a4c54" : Theme.fieldLine
                 }
                 Rectangle {
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    anchors.margins: 6
+                    anchors.margins: 8
                     visible: tile.favorite
                     width: 22
                     height: 22
                     radius: 11
-                    color: "#99000000"
+                    color: "#b017181b"
                     Icon {
                         anchors.centerIn: parent
                         name: "star"
                         filled: true
-                        color: Theme.sun
+                        color: Theme.accent
                         size: 13
                     }
                 }
                 Rectangle {
-                    anchors.left: parent.left
+                    anchors.right: parent.right
                     anchors.bottom: parent.bottom
-                    anchors.margins: 6
-                    visible: tile.sizeBadge !== "" || tile.missing
-                    width: badgeText.implicitWidth + 12
-                    height: 18
-                    radius: 2
-                    color: "#b0000000"
+                    anchors.margins: 8
+                    visible: tile.badge !== ""
+                    width: badgeText.implicitWidth + 14
+                    height: 20
+                    radius: 5
+                    color: "#c817181b"
                     Text {
                         id: badgeText
                         anchors.centerIn: parent
-                        text: tile.missing && tile.thumbnail !== "" ? "文件不见了" : tile.sizeBadge
-                        color: tile.missing ? Theme.warning : "#f4f4f4"
+                        text: tile.badge
+                        color: tile.missing ? Theme.warning : Theme.textPrimary
                         font.pixelSize: 11
                         font.weight: Font.DemiBold
                     }
                 }
             }
             RowLayout {
-                x: 5
-                y: picture.y + picture.height + 6
-                width: parent.width - 10
+                x: 8
+                y: picture.y + picture.height + 9
+                width: parent.width - 16
                 spacing: 8
                 Text {
                     Layout.fillWidth: true
                     text: tile.name
                     elide: Text.ElideMiddle
-                    color: tile.selected ? Theme.textPrimary : Theme.textBody
-                    font.weight: tile.selected ? Font.DemiBold : Font.Normal
+                    color: Theme.textPrimary
+                    font.weight: Font.Medium
                 }
                 Text {
                     visible: parent.width > 190

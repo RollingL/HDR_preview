@@ -57,14 +57,13 @@ Rectangle {
             Layout.preferredWidth: 64
             text: label
             color: Theme.textSecondary
-            font.pixelSize: 12
         }
         Text {
             Layout.fillWidth: true
             text: value
             color: Theme.textPrimary
-            font.pixelSize: 12
-            elide: Text.ElideRight
+            horizontalAlignment: Text.AlignRight
+            elide: Text.ElideLeft
         }
     }
 
@@ -106,22 +105,9 @@ Rectangle {
             }
 
             // --- One asset ---
-            Rectangle {
-                visible: !root.many
-                Layout.fillWidth: true
-                implicitHeight: width / 2
-                color: Theme.imageWell
-                Image {
-                    anchors.fill: parent
-                    source: root.hasAsset ? root.asset.thumbnail : ""
-                    asynchronous: true
-                    fillMode: Image.PreserveAspectFit
-                }
-            }
             Text {
                 visible: !root.many
                 Layout.fillWidth: true
-                Layout.topMargin: 6
                 wrapMode: Text.WrapAnywhere
                 color: Theme.textPrimary
                 font.pixelSize: 15
@@ -132,16 +118,50 @@ Rectangle {
                 visible: !root.many
                 Layout.fillWidth: true
                 Layout.topMargin: -4
-                Layout.bottomMargin: 4
                 wrapMode: Text.WrapAnywhere
                 color: Theme.textSecondary
                 font.pixelSize: 12
                 text: root.hasAsset ? root.asset.directory : ""
             }
+            Rectangle {
+                visible: !root.many
+                Layout.fillWidth: true
+                Layout.topMargin: 6
+                Layout.bottomMargin: 10
+                implicitHeight: width / 2
+                color: Theme.imageWell
+                Image {
+                    anchors.fill: parent
+                    source: root.hasAsset ? root.asset.thumbnail : ""
+                    asynchronous: true
+                    fillMode: Image.PreserveAspectCrop
+                }
+                // Rounds the picture's corners (see AssetGrid).
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: -Theme.radius
+                    radius: Theme.radius * 2
+                    color: "transparent"
+                    border.width: Theme.radius
+                    border.color: Theme.panel
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Theme.radius
+                    color: "transparent"
+                    border.width: 1
+                    border.color: Theme.fieldLine
+                }
+            }
             Fact {
                 visible: !root.many
                 label: "分辨率"
-                value: root.hasAsset && root.asset.resolution !== "" ? root.asset.resolution.replace("×", " × ") : "还不知道"
+                value: {
+                    if (!root.hasAsset || root.asset.resolution === "")
+                        return "还不知道"
+                    const width = parseInt(root.asset.resolution)
+                    return root.asset.resolution.replace("×", " × ") + (width >= 1536 ? "（" + Math.round(width / 1024) + "K）" : "")
+                }
             }
             Fact {
                 visible: !root.many
@@ -173,7 +193,7 @@ Rectangle {
                     kind: on ? "tinted" : "plain"
                     iconName: "star"
                     iconFilled: on
-                    iconColor: on ? Theme.sun : contentColor
+                    iconColor: on ? Theme.accent : contentColor
                     text: root.many ? "全部收藏" : on ? "已收藏" : "收藏"
                     onClicked: app.setSelectionFavorite(root.many ? true : !root.asset.favorite)
                 }

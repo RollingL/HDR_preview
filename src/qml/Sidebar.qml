@@ -15,6 +15,15 @@ Rectangle {
         return app.scopeKind === kind && (value === undefined || app.scopeValue == value)
     }
 
+    // A full-width divider between the sidebar's groups.
+    component Rule: Rectangle {
+        Layout.fillWidth: true
+        Layout.leftMargin: -10
+        Layout.rightMargin: -10
+        implicitHeight: 1
+        color: Theme.line
+    }
+
     component SectionHeader: RowLayout {
         property string title
         property bool addable: false
@@ -143,25 +152,55 @@ Rectangle {
         spacing: 2
 
         RowLayout {
-            Layout.leftMargin: 10
-            Layout.bottomMargin: 12
-            spacing: 9
+            Layout.leftMargin: 8
+            Layout.bottomMargin: 14
+            spacing: 10
             Icon {
-                name: "globe"
-                color: Theme.sun
-                size: 20
+                name: "cube"
+                color: Theme.accent
+                size: 22
             }
             Text {
                 text: "HDR Shelf"
                 color: Theme.textPrimary
-                font.pixelSize: 15
+                font.pixelSize: 16
                 font.weight: Font.DemiBold
             }
+        }
+        Rule {}
+        HsTextField {
+            id: searchField
+            Layout.fillWidth: true
+            Layout.topMargin: 12
+            Layout.bottomMargin: 12
+            implicitHeight: 34
+            iconName: "search"
+            placeholderText: "搜索素材、标签…"
+            shortcutHint: Qt.platform.os === "osx" ? "⌘K" : "Ctrl+K"
+            text: app.search
+            onTextEdited: app.search = text
+            Keys.onEscapePressed: {
+                app.search = ""
+                focus = false
+            }
+        }
+        Shortcut {
+            sequence: "Ctrl+K"
+            onActivated: {
+                searchField.forceActiveFocus()
+                searchField.selectAll()
+            }
+        }
+        Rule {
+            Layout.bottomMargin: 8
         }
 
         ScrollView {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            // Room on the left for the selected row's marker, which sits at the sidebar's edge.
+            Layout.leftMargin: -10
+            leftPadding: 10
             contentWidth: availableWidth
             clip: true
 
@@ -194,7 +233,7 @@ Rectangle {
                 }
                 SidebarItem {
                     Layout.fillWidth: true
-                    iconName: "people"
+                    iconName: "globe"
                     text: "公用素材"
                     trailing: files.sharedFolder === "" ? "设置…" : ""
                     selected: files.sharedFolder !== "" && root.isScope("folder", files.sharedFolder)
@@ -285,7 +324,7 @@ Rectangle {
                         Chip {
                             required property var modelData
                             text: modelData.name
-                            color: root.isScope("tag", modelData.name) ? Theme.accentSoft : Theme.raised
+                            border.color: root.isScope("tag", modelData.name) ? Theme.accent : Theme.fieldLine
                             onClicked: app.showScope("tag", modelData.name)
                         }
                     }

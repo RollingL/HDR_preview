@@ -9,7 +9,7 @@ Item {
     id: root
 
     signal openRequested(var assetId)
-    property real tileSize: 236
+    property real tileSize: 280
 
     NameDialog {
         id: newCollection
@@ -69,7 +69,7 @@ Item {
         spacing: 0
 
         Sidebar {
-            Layout.preferredWidth: 224
+            Layout.preferredWidth: 236
             Layout.fillHeight: true
             onDuplicatesRequested: duplicatesDialog.open()
         }
@@ -82,11 +82,10 @@ Item {
             Layout.fillHeight: true
             spacing: 0
 
-            // First row: what is shown, and search.
+            // First row: what is shown and how many.
             RowLayout {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 52
-                Layout.maximumHeight: 52
+                Layout.topMargin: 14
                 Layout.leftMargin: 20
                 Layout.rightMargin: 20
                 spacing: 10
@@ -94,37 +93,35 @@ Item {
                 Text {
                     text: app.scopeTitle
                     color: Theme.textPrimary
-                    font.pixelSize: 20
+                    font.pixelSize: 18
                     font.weight: Font.DemiBold
                     elide: Text.ElideMiddle
-                    Layout.maximumWidth: 360
+                    Layout.maximumWidth: 480
                 }
-                Text {
-                    text: app.assets.count + " 个"
-                    color: Theme.textSecondary
+                Rectangle {
+                    implicitWidth: Math.max(24, countText.implicitWidth + 14)
+                    implicitHeight: 20
+                    radius: 10
+                    color: Theme.raised
+                    Text {
+                        id: countText
+                        anchors.centerIn: parent
+                        text: app.assets.count
+                        color: Theme.textSecondary
+                        font.pixelSize: 12
+                    }
                 }
                 Item {
                     Layout.fillWidth: true
-                }
-                HsTextField {
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 320
-                    Layout.minimumWidth: 140
-                    Layout.maximumWidth: 320
-                    iconName: "search"
-                    placeholderText: "搜索名称、标签、备注"
-                    text: app.search
-                    onTextEdited: app.search = text
                 }
             }
             // Second row: filters and sorting on the left, thumbnail size on the right.
             RowLayout {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 44
-                Layout.maximumHeight: 44
+                Layout.topMargin: 10
+                Layout.bottomMargin: 12
                 Layout.leftMargin: 20
                 Layout.rightMargin: 20
-                Layout.bottomMargin: 8
                 spacing: 10
 
                 HsComboBox {
@@ -153,8 +150,7 @@ Item {
                 }
                 HsButton {
                     enabled: app.scopeKind !== "recent"
-                    iconName: "forward"
-                    iconRotation: app.sortDescending ? 90 : -90
+                    iconName: "sort"
                     Accessible.name: "排序方向"
                     ToolTip.visible: hovered
                     ToolTip.text: app.sortDescending ? "现在从大到小，点一下反过来" : "现在从小到大，点一下反过来"
@@ -167,13 +163,13 @@ Item {
                 RowLayout {
                     spacing: 6
                     Icon {
-                        name: "small"
-                        size: 13
+                        name: "zoomOut"
+                        size: 15
                         color: Theme.textSecondary
                     }
                     HsSlider {
                         id: sizeSlider
-                        implicitWidth: 96
+                        implicitWidth: 120
                         from: 140
                         to: 420
                         value: root.tileSize
@@ -183,8 +179,8 @@ Item {
                         onMoved: root.tileSize = value
                     }
                     Icon {
-                        name: "large"
-                        size: 17
+                        name: "zoomIn"
+                        size: 15
                         color: Theme.textSecondary
                     }
                 }
@@ -220,7 +216,7 @@ Item {
                     implicitWidth: 7
                     implicitHeight: 7
                     radius: 4
-                    color: app.errorText !== "" ? Theme.danger : files.busy ? Theme.textPrimary : Theme.textSecondary
+                    color: app.errorText !== "" ? Theme.danger : files.busy ? Theme.accent : Theme.good
                 }
                 Text {
                     Layout.fillWidth: true
@@ -253,7 +249,7 @@ Item {
             vertical: true
         }
         DetailPanel {
-            Layout.preferredWidth: 304
+            Layout.preferredWidth: 300
             Layout.fillHeight: true
         }
     }

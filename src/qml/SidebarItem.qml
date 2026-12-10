@@ -15,11 +15,22 @@ Rectangle {
     signal clicked()
     signal contextRequested()
 
-    readonly property color ink: selected ? Theme.accentInk : dimmed ? Theme.textSecondary : Theme.textBody
+    readonly property color ink: selected ? Theme.textPrimary : dimmed ? Theme.textSecondary : Theme.textBody
 
-    implicitHeight: 32
+    implicitHeight: 34
     radius: Theme.radius
-    color: selected ? Theme.accentSoft : mouse.containsMouse ? Theme.hover : "transparent"
+    color: selected ? Theme.raised : mouse.containsMouse ? Theme.hover : "transparent"
+
+    // Marks the current place, at the sidebar's very edge.
+    Rectangle {
+        visible: root.selected
+        x: -10
+        anchors.verticalCenter: parent.verticalCenter
+        width: 3
+        height: parent.height - 10
+        radius: 2
+        color: Theme.accent
+    }
 
     RowLayout {
         anchors.fill: parent
@@ -30,14 +41,19 @@ Rectangle {
         Icon {
             visible: root.iconName !== ""
             name: root.iconName
-            color: root.ink
+            color: root.selected ? Theme.accent : root.ink
         }
-        Rectangle {
+        Item {
             visible: root.swatch.a > 0
             implicitWidth: 16
-            implicitHeight: 12
-            radius: 3
-            color: root.swatch
+            implicitHeight: 16
+            Rectangle {
+                anchors.centerIn: parent
+                width: 10
+                height: 10
+                radius: 3
+                color: root.swatch
+            }
         }
         Text {
             Layout.fillWidth: true
@@ -48,7 +64,7 @@ Rectangle {
         }
         Text {
             text: root.trailing
-            color: root.selected ? Theme.accentInk : Theme.textSecondary
+            color: Theme.textSecondary
         }
     }
 

@@ -53,15 +53,12 @@ int main(int argc, char **argv)
 
     QGuiApplication app(argc, argv);
     QQuickStyle::setStyle("Basic");
-    // A DIN-style face for Latin text and figures: file names and numbers are
-    // most of what this app shows. Chinese falls back to the system font.
+    // The system's interface font at a fixed size, so layouts match everywhere.
+    QFont font = app.font();
 #ifdef Q_OS_WIN
-    QFont font("Bahnschrift");
-    font.setPixelSize(13);
-#else
-    QFont font("Avenir Next Condensed");
-    font.setPixelSize(14);
+    font.setFamilies({"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI"});
 #endif
+    font.setPixelSize(13);
     app.setFont(font);
     // Automated checks run without a display or GPU; draw with the CPU there.
     if (QGuiApplication::platformName() == "offscreen")

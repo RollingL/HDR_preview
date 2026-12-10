@@ -75,7 +75,7 @@ FocusScope {
 
     // Panels float over the image; this is their shared backdrop.
     component Plate: Rectangle {
-        radius: 4
+        radius: 8
         color: Theme.overlay
         // Clicks on a panel must not reach the image underneath.
         MouseArea {
@@ -247,7 +247,7 @@ FocusScope {
         anchors.bottom: parent.bottom
         anchors.leftMargin: 14
         anchors.bottomMargin: 22
-        visible: stateText.text !== "" && root.width > 1380
+        visible: stateText.text !== "" && root.width > 1560
         implicitWidth: stateText.implicitWidth + 20
         implicitHeight: 28
 
@@ -270,7 +270,7 @@ FocusScope {
         anchors.bottomMargin: 16
         width: Math.min(1040, parent.width - 28)
         implicitHeight: 64
-        radius: 6
+        radius: 12
 
         RowLayout {
             anchors.fill: parent
@@ -281,7 +281,7 @@ FocusScope {
             Rectangle {
                 implicitWidth: 130
                 implicitHeight: 40
-                radius: 4
+                radius: 8
                 color: Theme.imageWell
 
                 Row {
