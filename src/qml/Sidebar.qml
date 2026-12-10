@@ -200,12 +200,12 @@ Rectangle {
             Layout.fillHeight: true
             // Room on the left for the selected row's marker, which sits at the sidebar's edge.
             Layout.leftMargin: -10
-            leftPadding: 10
             contentWidth: availableWidth
             clip: true
 
             ColumnLayout {
-                width: parent.width
+                x: 10
+                width: parent.width - 10
                 spacing: 2
 
                 SidebarItem {
