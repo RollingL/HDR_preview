@@ -32,7 +32,8 @@
   | 16384×8192 EXR（半精度，ZIP） | 0.37 秒 | 0.93 秒 |
   | 16384×8192 HDR | 1.19 秒 | 2.10 秒 |
 
-- **Windows**：以 CI 结果为准，见对应 PR。尚无任何 Windows 实机验证。
+- **Windows 自动化**：CI 上同样 6 组测试通过，渲染对比在 Direct3D 软件设备上运行；便携包的启动和解码自检通过（[CI 记录](https://github.com/RollingL/HDR_preview/actions/runs/48535836259)）。
+- **Windows 实机**：尚无任何验证。真实显卡上的速度和大纹理表现要等用户试用。
 
 ## 旧版 0.5.x
 
