@@ -9,31 +9,44 @@ Rectangle {
 
     signal duplicatesRequested()
 
-    color: Theme.surface
+    color: Theme.panel
 
     function isScope(kind, value) {
         return app.scopeKind === kind && (value === undefined || app.scopeValue == value)
     }
 
+    // A full-width divider between the sidebar's groups.
+    component Rule: Rectangle {
+        Layout.fillWidth: true
+        Layout.leftMargin: -10
+        Layout.rightMargin: -10
+        implicitHeight: 1
+        color: Theme.line
+    }
+
     component SectionHeader: RowLayout {
         property string title
         property bool addable: false
+        property string addLabel
         signal add()
 
         Layout.fillWidth: true
-        Layout.topMargin: 14
-        Label {
+        Layout.topMargin: 16
+        Layout.bottomMargin: 2
+        Text {
             Layout.fillWidth: true
             Layout.leftMargin: 10
             text: title
             color: Theme.textSecondary
             font.pixelSize: 12
         }
-        ToolButton {
+        HsButton {
             visible: addable
-            text: "+"
-            implicitWidth: 26
+            kind: "ghost"
+            iconName: "plus"
+            implicitWidth: 24
             implicitHeight: 24
+            Accessible.name: addLabel
             onClicked: add()
         }
     }
@@ -132,130 +145,192 @@ Rectangle {
         }
     }
 
-    ScrollView {
+    ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 8
-        contentWidth: availableWidth
-        clip: true
+        anchors.margins: 10
+        anchors.topMargin: 16
+        spacing: 2
 
-        ColumnLayout {
-            width: parent.width
-            spacing: 2
+        RowLayout {
+            Layout.leftMargin: 8
+            Layout.bottomMargin: 14
+            spacing: 10
+            Icon {
+                name: "cube"
+                color: Theme.accent
+                size: 22
+            }
+            Text {
+                text: "HDR Shelf"
+                color: Theme.textPrimary
+                font.pixelSize: 16
+                font.weight: Font.DemiBold
+            }
+        }
+        HsTextField {
+            id: searchField
+            Layout.fillWidth: true
+            Layout.bottomMargin: 10
+            implicitHeight: 34
+            iconName: "search"
+            placeholderText: "搜索素材、标签…"
+            shortcutHint: Qt.platform.os === "osx" ? "⌘K" : "Ctrl+K"
+            text: app.search
+            onTextEdited: app.search = text
+            Keys.onEscapePressed: {
+                app.search = ""
+                focus = false
+            }
+        }
+        Shortcut {
+            sequence: "Ctrl+K"
+            onActivated: {
+                searchField.forceActiveFocus()
+                searchField.selectAll()
+            }
+        }
+        ScrollView {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            // Room on the left for the selected row's marker, which sits at the sidebar's edge.
+            Layout.leftMargin: -10
+            contentWidth: availableWidth
+            clip: true
 
-            SidebarItem {
-                Layout.fillWidth: true
-                text: "全部素材"
-                trailing: app.totalCount
-                selected: root.isScope("all")
-                onClicked: app.showScope("all")
-            }
-            SidebarItem {
-                Layout.fillWidth: true
-                text: "收藏"
-                trailing: app.favoriteCount
-                selected: root.isScope("favorites")
-                onClicked: app.showScope("favorites")
-            }
-            SidebarItem {
-                Layout.fillWidth: true
-                text: "最近预览"
-                selected: root.isScope("recent")
-                onClicked: app.showScope("recent")
-            }
+            ColumnLayout {
+                x: 10
+                width: parent.width - 10
+                spacing: 2
 
-            SidebarItem {
-                Layout.fillWidth: true
-                text: "公用素材"
-                trailing: files.sharedFolder === "" ? "设置…" : ""
-                selected: files.sharedFolder !== "" && root.isScope("folder", files.sharedFolder)
-                onClicked: files.sharedFolder === "" ? sharedDialog.open() : app.showScope("folder", files.sharedFolder)
-                onContextRequested: {
-                    if (files.sharedFolder !== "")
-                        sharedMenu.popup()
-                }
-            }
-            SidebarItem {
-                Layout.fillWidth: true
-                text: "查找重复文件…"
-                onClicked: root.duplicatesRequested()
-            }
-
-            SectionHeader {
-                title: "合集"
-                addable: true
-                onAdd: {
-                    newCollection.text = ""
-                    newCollection.open()
-                }
-            }
-            Repeater {
-                model: app.collections
                 SidebarItem {
-                    required property var modelData
                     Layout.fillWidth: true
-                    text: modelData.name
-                    trailing: modelData.count
-                    selected: root.isScope("collection", modelData.id)
-                    onClicked: app.showScope("collection", modelData.id)
+                    iconName: "grid"
+                    text: "全部素材"
+                    trailing: app.totalCount
+                    selected: root.isScope("all")
+                    onClicked: app.showScope("all")
+                }
+                SidebarItem {
+                    Layout.fillWidth: true
+                    iconName: "star"
+                    text: "收藏"
+                    trailing: app.favoriteCount
+                    selected: root.isScope("favorites")
+                    onClicked: app.showScope("favorites")
+                }
+                SidebarItem {
+                    Layout.fillWidth: true
+                    iconName: "clock"
+                    text: "最近预览"
+                    selected: root.isScope("recent")
+                    onClicked: app.showScope("recent")
+                }
+                SidebarItem {
+                    Layout.fillWidth: true
+                    iconName: "globe"
+                    text: "公用素材"
+                    trailing: files.sharedFolder === "" ? "设置…" : ""
+                    selected: files.sharedFolder !== "" && root.isScope("folder", files.sharedFolder)
+                    onClicked: files.sharedFolder === "" ? sharedDialog.open() : app.showScope("folder", files.sharedFolder)
                     onContextRequested: {
-                        collectionMenu.collectionId = modelData.id
-                        collectionMenu.collectionName = modelData.name
-                        collectionMenu.popup()
+                        if (files.sharedFolder !== "")
+                            sharedMenu.popup()
+                    }
+                }
+
+                SectionHeader {
+                    title: "合集"
+                    addable: true
+                    addLabel: "新建合集"
+                    onAdd: {
+                        newCollection.text = ""
+                        newCollection.open()
+                    }
+                }
+                Repeater {
+                    model: app.collections
+                    SidebarItem {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        swatch: Theme.swatch(modelData.id)
+                        text: modelData.name
+                        trailing: modelData.count
+                        selected: root.isScope("collection", modelData.id)
+                        onClicked: app.showScope("collection", modelData.id)
+                        onContextRequested: {
+                            collectionMenu.collectionId = modelData.id
+                            collectionMenu.collectionName = modelData.name
+                            collectionMenu.popup()
+                        }
+                    }
+                }
+                Text {
+                    visible: app.collections.length === 0
+                    Layout.leftMargin: 10
+                    text: "点 + 新建一个合集"
+                    color: Theme.textSecondary
+                    font.pixelSize: 12
+                }
+
+                SectionHeader {
+                    title: "文件夹"
+                    addable: true
+                    addLabel: "添加文件夹"
+                    onAdd: folderDialog.open()
+                }
+                Repeater {
+                    model: app.folders
+                    SidebarItem {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        iconName: "folder"
+                        text: modelData.name
+                        trailing: modelData.offline ? "离线" : modelData.count
+                        dimmed: modelData.offline
+                        selected: root.isScope("folder", modelData.path)
+                        onClicked: app.showScope("folder", modelData.path)
+                        onContextRequested: {
+                            folderMenu.folderId = modelData.id
+                            folderMenu.popup()
+                        }
+                    }
+                }
+                Text {
+                    visible: app.folders.length === 0
+                    Layout.leftMargin: 10
+                    text: "点 + 添加素材文件夹"
+                    color: Theme.textSecondary
+                    font.pixelSize: 12
+                }
+
+                SectionHeader {
+                    title: "标签"
+                    visible: app.tags.length > 0
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 10
+                    Layout.rightMargin: 6
+                    Layout.topMargin: 4
+                    spacing: 6
+                    Repeater {
+                        model: app.tags
+                        Chip {
+                            required property var modelData
+                            text: modelData.name
+                            border.width: root.isScope("tag", modelData.name) ? 1 : 0
+                            onClicked: app.showScope("tag", modelData.name)
+                        }
                     }
                 }
             }
-            Label {
-                visible: app.collections.length === 0
-                Layout.leftMargin: 10
-                text: "点 + 新建一个合集"
-                color: Theme.textSecondary
-                font.pixelSize: 12
-            }
+        }
 
-            SectionHeader {
-                title: "文件夹"
-                addable: true
-                onAdd: folderDialog.open()
-            }
-            Repeater {
-                model: app.folders
-                SidebarItem {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    text: modelData.name
-                    trailing: modelData.offline ? "离线" : modelData.count
-                    dimmed: modelData.offline
-                    selected: root.isScope("folder", modelData.path)
-                    onClicked: app.showScope("folder", modelData.path)
-                    onContextRequested: {
-                        folderMenu.folderId = modelData.id
-                        folderMenu.popup()
-                    }
-                }
-            }
-            Label {
-                visible: app.folders.length === 0
-                Layout.leftMargin: 10
-                text: "点 + 添加素材文件夹"
-                color: Theme.textSecondary
-                font.pixelSize: 12
-            }
-
-            SectionHeader {
-                title: "标签"
-                visible: app.tags.length > 0
-            }
-            Repeater {
-                model: app.tags
-                SidebarItem {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    text: modelData.name
-                    trailing: modelData.count
-                    selected: root.isScope("tag", modelData.name)
-                    onClicked: app.showScope("tag", modelData.name)
-                }
-            }
+        SidebarItem {
+            Layout.fillWidth: true
+            iconName: "copies"
+            text: "查找重复文件"
+            onClicked: root.duplicatesRequested()
         }
     }
 }

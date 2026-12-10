@@ -35,16 +35,20 @@ ApplicationWindow {
     color: Theme.window
     title: pages.currentIndex === 1 ? previewPage.title + " — HDR Shelf" : "HDR Shelf"
 
-    palette.window: Theme.surface
+    // Stock controls (menus, dialogs, tooltips) take their colours from here.
+    palette.window: Theme.panel
     palette.windowText: Theme.textPrimary
-    palette.base: "#232326"
+    palette.base: Theme.field
+    palette.alternateBase: Theme.raised
     palette.text: Theme.textPrimary
     palette.placeholderText: Theme.textSecondary
-    palette.button: "#2a2a2e"
-    palette.buttonText: Theme.textPrimary
+    palette.button: Theme.field
+    palette.buttonText: Theme.textBody
+    palette.light: Theme.raised
+    palette.midlight: Theme.hover
     palette.highlight: Theme.accent
-    palette.highlightedText: "#ffffff"
-    palette.mid: Theme.line
+    palette.highlightedText: Theme.inkOnAccent
+    palette.mid: Theme.fieldLine
     palette.dark: Theme.textSecondary
     palette.toolTipBase: Theme.raised
     palette.toolTipText: Theme.textPrimary

@@ -2,37 +2,69 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
-// One row in the sidebar: a label, an optional count, and a selected state.
+// One row in the sidebar: an icon or colour marker, a label, an optional count.
 Rectangle {
     id: root
 
     property string text
     property string trailing
+    property string iconName
+    property color swatch: "transparent"
     property bool selected: false
     property bool dimmed: false
     signal clicked()
     signal contextRequested()
 
-    implicitHeight: 30
+    readonly property color ink: selected ? Theme.textPrimary : dimmed ? Theme.textSecondary : Theme.textBody
+
+    implicitHeight: 34
     radius: Theme.radius
-    color: selected ? Theme.accentSoft : mouse.containsMouse ? Theme.hover : "transparent"
+    color: selected ? Theme.raised : mouse.containsMouse ? Theme.hover : "transparent"
+
+    // Marks the current place, at the sidebar's very edge.
+    Rectangle {
+        visible: root.selected
+        x: -10
+        anchors.verticalCenter: parent.verticalCenter
+        width: 3
+        height: parent.height - 10
+        radius: 2
+        color: Theme.accent
+    }
 
     RowLayout {
         anchors.fill: parent
         anchors.leftMargin: 10
         anchors.rightMargin: 10
-        spacing: 8
+        spacing: 10
 
-        Label {
+        Icon {
+            visible: root.iconName !== ""
+            name: root.iconName
+            color: root.selected ? Theme.accent : root.ink
+        }
+        Item {
+            visible: root.swatch.a > 0
+            implicitWidth: 16
+            implicitHeight: 16
+            Rectangle {
+                anchors.centerIn: parent
+                width: 10
+                height: 10
+                radius: 3
+                color: root.swatch
+            }
+        }
+        Text {
             Layout.fillWidth: true
             text: root.text
             elide: Text.ElideMiddle
-            color: root.dimmed ? Theme.textSecondary : Theme.textPrimary
+            color: root.ink
+            font.weight: root.selected ? Font.DemiBold : Font.Normal
         }
-        Label {
+        Text {
             text: root.trailing
             color: Theme.textSecondary
-            font.pixelSize: 12
         }
     }
 

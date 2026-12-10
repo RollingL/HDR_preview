@@ -11,9 +11,7 @@ Rectangle {
     readonly property var asset: app.current
     readonly property bool hasAsset: asset.id !== undefined
     readonly property bool many: app.assets.selectionCount > 1
-    signal openRequested(var assetId)
-
-    color: Theme.surface
+    color: Theme.panel
 
     // The note is saved a moment after typing stops, and always before the
     // panel switches to another asset.
@@ -45,43 +43,31 @@ Rectangle {
         onTriggered: app.setNote(root.noteAssetId, noteArea.text)
     }
 
-    component Heading: Label {
-        Layout.topMargin: 12
+    component Heading: Text {
+        Layout.topMargin: 10
         color: Theme.textSecondary
         font.pixelSize: 12
     }
-
-    component Chip: Rectangle {
-        property string text
-        signal removed()
-
-        implicitHeight: 24
-        implicitWidth: chipRow.implicitWidth + 14
-        radius: 12
-        color: Theme.raised
-
-        Row {
-            id: chipRow
-            anchors.centerIn: parent
-            spacing: 6
-            Label {
-                text: parent.parent.text
-                font.pixelSize: 12
-            }
-            Label {
-                text: "×"
-                color: Theme.textSecondary
-                font.pixelSize: 12
-                MouseArea {
-                    anchors.fill: parent
-                    anchors.margins: -4
-                    onClicked: parent.parent.parent.removed()
-                }
-            }
+    component Fact: RowLayout {
+        property string label
+        property string value
+        Layout.fillWidth: true
+        spacing: 0
+        Text {
+            Layout.preferredWidth: 64
+            text: label
+            color: Theme.textSecondary
+        }
+        Text {
+            Layout.fillWidth: true
+            text: value
+            color: Theme.textPrimary
+            horizontalAlignment: Text.AlignRight
+            elide: Text.ElideLeft
         }
     }
 
-    Label {
+    Text {
         anchors.centerIn: parent
         visible: !root.hasAsset && !root.many
         color: Theme.textSecondary
@@ -90,23 +76,26 @@ Rectangle {
 
     ScrollView {
         anchors.fill: parent
-        anchors.margins: 12
+        anchors.margins: 18
+        anchors.bottomMargin: 0
         contentWidth: availableWidth
         clip: true
         visible: root.hasAsset || root.many
 
         ColumnLayout {
             width: parent.width
-            spacing: 6
+            spacing: 8
 
             // --- Several assets selected ---
-            Label {
+            Text {
                 visible: root.many
                 Layout.fillWidth: true
+                color: Theme.textPrimary
                 font.pixelSize: 15
+                font.weight: Font.DemiBold
                 text: "已选中 " + app.assets.selectionCount + " 个素材"
             }
-            Label {
+            Text {
                 visible: root.many
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
@@ -116,47 +105,73 @@ Rectangle {
             }
 
             // --- One asset ---
-            Rectangle {
+            Text {
                 visible: !root.many
                 Layout.fillWidth: true
-                implicitHeight: width / 2
-                radius: 4
-                color: "#0c0c0d"
-                clip: true
-                Image {
-                    anchors.fill: parent
-                    source: root.hasAsset ? root.asset.thumbnail : ""
-                    asynchronous: true
-                    fillMode: Image.PreserveAspectFit
-                }
-            }
-            Label {
-                visible: !root.many
-                Layout.fillWidth: true
-                Layout.topMargin: 4
                 wrapMode: Text.WrapAnywhere
+                color: Theme.textPrimary
                 font.pixelSize: 15
+                font.weight: Font.DemiBold
                 text: root.hasAsset ? root.asset.name : ""
             }
-            Label {
+            Text {
                 visible: !root.many
                 Layout.fillWidth: true
-                color: Theme.textSecondary
-                text: root.hasAsset ? [root.asset.resolution, root.asset.format, root.asset.size].join("  ·  ") : ""
-            }
-            Label {
-                visible: !root.many
-                Layout.fillWidth: true
+                Layout.topMargin: -4
                 wrapMode: Text.WrapAnywhere
                 color: Theme.textSecondary
                 font.pixelSize: 12
                 text: root.hasAsset ? root.asset.directory : ""
             }
-            Label {
+            Rectangle {
+                visible: !root.many
+                Layout.fillWidth: true
+                Layout.topMargin: 6
+                Layout.bottomMargin: 10
+                implicitHeight: width / 2
+                color: Theme.imageWell
+                Image {
+                    anchors.fill: parent
+                    source: root.hasAsset ? root.asset.thumbnail : ""
+                    asynchronous: true
+                    fillMode: Image.PreserveAspectCrop
+                }
+                // Rounds the picture's corners (see AssetGrid).
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: -Theme.radius
+                    radius: Theme.radius * 2
+                    color: "transparent"
+                    border.width: Theme.radius
+                    border.color: Theme.panel
+                }
+            }
+            Fact {
+                visible: !root.many
+                label: "分辨率"
+                value: {
+                    if (!root.hasAsset || root.asset.resolution === "")
+                        return "还不知道"
+                    const width = parseInt(root.asset.resolution)
+                    return root.asset.resolution.replace("×", " × ") + (width >= 1536 ? "（" + Math.round(width / 1024) + "K）" : "")
+                }
+            }
+            Fact {
+                visible: !root.many
+                label: "格式"
+                value: root.hasAsset ? root.asset.format : ""
+            }
+            Fact {
+                visible: !root.many
+                label: "大小"
+                value: root.hasAsset ? root.asset.size : ""
+            }
+            Text {
                 visible: !root.many && root.hasAsset && (root.asset.missing || root.asset.error !== "")
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 color: Theme.warning
+                font.pixelSize: 12
                 text: !root.hasAsset ? "" : root.asset.missing ? "文件不在原来的位置了。标签和备注还保留着，文件回来后会自动恢复。"
                     : "无法读取：" + root.asset.error
             }
@@ -165,19 +180,17 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.topMargin: 6
                 spacing: 8
-                Button {
-                    visible: !root.many
+                HsButton {
+                    readonly property bool on: !root.many && root.hasAsset && root.asset.favorite
                     Layout.fillWidth: true
-                    text: "打开预览"
-                    enabled: root.hasAsset && !root.asset.missing
-                    onClicked: root.openRequested(root.asset.id)
-                }
-                Button {
-                    Layout.fillWidth: true
-                    text: root.many ? "★ 全部收藏" : root.hasAsset && root.asset.favorite ? "★ 已收藏" : "☆ 收藏"
+                    kind: on ? "tinted" : "plain"
+                    iconName: "star"
+                    iconFilled: on
+                    iconColor: on ? Theme.accent : contentColor
+                    text: root.many ? "全部收藏" : on ? "已收藏" : "收藏"
                     onClicked: app.setSelectionFavorite(root.many ? true : !root.asset.favorite)
                 }
-                Button {
+                HsButton {
                     visible: root.many
                     Layout.fillWidth: true
                     text: "取消收藏"
@@ -185,23 +198,31 @@ Rectangle {
                 }
             }
 
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.topMargin: 8
+                implicitHeight: 1
+                color: Theme.line
+            }
             Heading {
+                Layout.topMargin: 4
                 text: "标签"
             }
             Flow {
                 Layout.fillWidth: true
                 spacing: 6
-                visible: !root.many
+                visible: !root.many && root.hasAsset && root.asset.tags.length > 0
                 Repeater {
                     model: root.hasAsset ? root.asset.tags : []
                     Chip {
                         required property string modelData
                         text: modelData
+                        removable: true
                         onRemoved: app.removeTagFromSelection(modelData)
                     }
                 }
             }
-            TextField {
+            HsTextField {
                 id: tagField
                 Layout.fillWidth: true
                 placeholderText: root.many ? "给选中的素材加标签，回车确认" : "添加标签，回车确认"
@@ -219,9 +240,22 @@ Rectangle {
                 id: noteArea
                 visible: !root.many
                 Layout.fillWidth: true
-                Layout.preferredHeight: 96
+                Layout.preferredHeight: 92
                 wrapMode: TextEdit.Wrap
+                color: Theme.textPrimary
+                placeholderTextColor: Theme.textSecondary
+                selectionColor: Theme.accent
+                selectedTextColor: Theme.inkOnAccent
+                leftPadding: 10
+                rightPadding: 10
+                topPadding: 8
                 placeholderText: "写点什么，比如拍摄地点、适合的场景…"
+                background: Rectangle {
+                    radius: Theme.radius
+                    color: Theme.field
+                    border.width: noteArea.activeFocus ? 1 : 0
+                    border.color: Theme.accent
+                }
                 onTextChanged: {
                     if (activeFocus)
                         noteTimer.restart()
@@ -233,23 +267,27 @@ Rectangle {
             }
 
             Heading {
-                text: "合集"
+                text: "所在合集"
             }
             Flow {
                 Layout.fillWidth: true
                 spacing: 6
-                visible: !root.many
+                visible: !root.many && root.hasAsset && root.asset.collections.length > 0
                 Repeater {
                     model: root.hasAsset ? root.asset.collections : []
                     Chip {
                         required property var modelData
                         text: modelData.name
+                        round: false
+                        swatch: Theme.swatch(modelData.id)
+                        removable: true
                         onRemoved: app.removeSelectionFromCollection(modelData.id)
                     }
                 }
             }
-            ComboBox {
+            HsComboBox {
                 Layout.fillWidth: true
+                Layout.bottomMargin: 18
                 enabled: app.collections.length > 0
                 model: app.collections
                 textRole: "name"

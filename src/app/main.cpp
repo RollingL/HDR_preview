@@ -6,6 +6,7 @@
 #include "thumbnail_worker.h"
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QFont>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -52,6 +53,13 @@ int main(int argc, char **argv)
 
     QGuiApplication app(argc, argv);
     QQuickStyle::setStyle("Basic");
+    // The system's interface font at a fixed size, so layouts match everywhere.
+    QFont font = app.font();
+#ifdef Q_OS_WIN
+    font.setFamilies({"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI"});
+#endif
+    font.setPixelSize(13);
+    app.setFont(font);
     // Automated checks run without a display or GPU; draw with the CPU there.
     if (QGuiApplication::platformName() == "offscreen")
         QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);

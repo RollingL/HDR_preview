@@ -34,7 +34,7 @@ Dialog {
         RowLayout {
             Layout.fillWidth: true
             spacing: 10
-            Button {
+            HsButton {
                 text: files.busy ? "取消" : "开始查找"
                 onClicked: files.busy ? files.cancel() : files.findDuplicates()
             }
@@ -100,12 +100,12 @@ Dialog {
             Item {
                 Layout.fillWidth: true
             }
-            Button {
+            HsButton {
                 text: "把勾选的 " + root.marked + " 个移到回收站"
                 enabled: root.marked > 0 && !files.busy
                 onClicked: files.trashMarkedDuplicates()
             }
-            Button {
+            HsButton {
                 text: "关闭"
                 onClicked: root.close()
             }

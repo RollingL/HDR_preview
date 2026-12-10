@@ -73,220 +73,369 @@ FocusScope {
         event.accepted = true
     }
 
-    ColumnLayout {
-        anchors.fill: parent
-        spacing: 0
+    // Panels float over the image; this is their shared backdrop.
+    component Plate: Rectangle {
+        radius: 8
+        color: Theme.overlay
+        // Clicks on a panel must not reach the image underneath.
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            onWheel: event => event.accepted = true
+        }
+    }
 
-        // Top bar: back to the library, file name, previous / next.
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: 44
-            color: Theme.surface
+    Rectangle {
+        anchors.fill: parent
+        color: Theme.imageWell
+    }
+
+    PreviewItem {
+        id: preview
+
+        anchors.fill: parent
+
+        Binding on exposure {
+            when: autoExposure.checked
+            value: preview.autoExposureValue
+        }
+
+        // Empty, loading and error states.
+        Column {
+            anchors.centerIn: parent
+            spacing: 12
+            visible: preview.status !== PreviewItem.Ready
+
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                color: preview.status === PreviewItem.Error ? Theme.danger : Theme.textSecondary
+                font.pixelSize: 15
+                text: preview.status === PreviewItem.Error ? preview.errorString
+                    : preview.status === PreviewItem.Loading ? "正在读取…"
+                    : ""
+            }
+            ProgressBar {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 260
+                visible: preview.status === PreviewItem.Loading
+                value: preview.progress
+            }
+        }
+    }
+
+    // Top: back, what is open, favourite, previous / next.
+    RowLayout {
+        id: topBar
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: 14
+        spacing: 10
+
+        HsButton {
+            kind: "overlay"
+            implicitHeight: 36
+            iconName: "back"
+            text: "图库"
+            onClicked: root.closeRequested()
+        }
+        Plate {
+            Layout.maximumWidth: root.width - 330
+            implicitHeight: 36
+            implicitWidth: facts.implicitWidth + 28
 
             RowLayout {
+                id: facts
                 anchors.fill: parent
-                anchors.leftMargin: 8
-                anchors.rightMargin: 12
-                spacing: 8
+                anchors.leftMargin: 14
+                anchors.rightMargin: 14
+                spacing: 12
 
-                Button {
-                    text: "← 返回图库"
-                    onClicked: root.closeRequested()
-                }
-                Label {
+                Text {
                     Layout.fillWidth: true
                     text: root.title
-                    elide: Text.ElideMiddle
-                    font.pixelSize: 15
-                }
-                Button {
-                    visible: root.assetId !== 0
-                    text: root.favorite ? "★ 已收藏" : "☆ 收藏"
-                    onClicked: app.setFavorite(root.assetId, !root.favorite)
-                }
-                Button {
-                    visible: root.assetId !== 0
-                    text: "上一张"
-                    enabled: root.row > 0
-                    onClicked: root.step(-1)
-                }
-                Button {
-                    visible: root.assetId !== 0
-                    text: "下一张"
-                    enabled: root.row >= 0 && root.row < app.assets.count - 1
-                    onClicked: root.step(1)
-                }
-            }
-        }
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: 1
-            color: Theme.line
-        }
-
-        PreviewItem {
-            id: preview
-
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-
-            Binding on exposure {
-                when: autoExposure.checked
-                value: preview.autoExposureValue
-            }
-
-            // Empty, loading and error states.
-            Column {
-                anchors.centerIn: parent
-                spacing: 12
-                visible: preview.status !== PreviewItem.Ready
-
-                Label {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    color: preview.status === PreviewItem.Error ? Theme.danger : Theme.textSecondary
-                    font.pixelSize: 15
-                    text: preview.status === PreviewItem.Error ? preview.errorString
-                        : preview.status === PreviewItem.Loading ? "正在读取…"
-                        : ""
-                }
-                ProgressBar {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: 260
-                    visible: preview.status === PreviewItem.Loading
-                    value: preview.progress
-                }
-            }
-
-            // Shown while the proxy is on screen and the sharp image is uploading.
-            Rectangle {
-                anchors.left: parent.left
-                anchors.top: parent.top
-                anchors.margins: 12
-                radius: 6
-                color: "#b0000000"
-                visible: preview.status === PreviewItem.Ready && !preview.sharp
-                implicitWidth: sharpening.implicitWidth + 20
-                implicitHeight: sharpening.implicitHeight + 10
-
-                Label {
-                    id: sharpening
-                    anchors.centerIn: parent
                     color: Theme.textPrimary
-                    text: "正在载入高清图像 " + Math.round(preview.progress * 100) + "%"
+                    font.pixelSize: 14
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideMiddle
+                }
+                Text {
+                    visible: preview.imageDescription !== ""
+                    text: preview.imageDescription.split(" · ").join("　")
+                    color: Theme.textBody
+                    font.pixelSize: 12
+                }
+                Text {
+                    visible: root.row >= 0
+                    text: "第 " + (root.row + 1) + " 张，共 " + app.assets.count + " 张"
+                    color: Theme.textBody
+                    font.pixelSize: 12
                 }
             }
         }
-
-        Rectangle {
+        Item {
             Layout.fillWidth: true
-            implicitHeight: 1
-            color: Theme.line
         }
+        HsButton {
+            visible: root.assetId !== 0
+            kind: "overlay"
+            implicitHeight: 36
+            implicitWidth: 44
+            iconName: "star"
+            iconFilled: root.favorite
+            iconColor: root.favorite ? Theme.sun : Theme.textBody
+            Accessible.name: root.favorite ? "取消收藏" : "收藏"
+            ToolTip.visible: hovered
+            ToolTip.text: root.favorite ? "取消收藏" : "收藏"
+            onClicked: app.setFavorite(root.assetId, !root.favorite)
+        }
+        HsButton {
+            visible: root.assetId !== 0
+            kind: "overlay"
+            implicitHeight: 36
+            implicitWidth: 44
+            iconName: "back"
+            enabled: root.row > 0
+            Accessible.name: "上一张"
+            ToolTip.visible: hovered
+            ToolTip.text: "上一张（←）"
+            onClicked: root.step(-1)
+        }
+        HsButton {
+            visible: root.assetId !== 0
+            kind: "overlay"
+            implicitHeight: 36
+            implicitWidth: 44
+            iconName: "forward"
+            enabled: root.row >= 0 && root.row < app.assets.count - 1
+            Accessible.name: "下一张"
+            ToolTip.visible: hovered
+            ToolTip.text: "下一张（→）"
+            onClicked: root.step(1)
+        }
+    }
 
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: 56
-            color: Theme.surface
+    // Bottom left: the light the image gives, as a mirror ball and a matte ball.
+    // They are drawn from the library's thumbnail, so a file opened from outside
+    // the library has none.
+    Row {
+        id: lighting
 
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 12
-                anchors.rightMargin: 12
-                spacing: 12
+        readonly property string thumbnail: (root.revision, root.assetId !== 0 && app.current.id === root.assetId
+                                             ? app.current.thumbnail : "")
+        // The thumbnail was made at the automatic exposure.
+        readonly property real gain: Math.pow(2, preview.exposure - preview.autoExposureValue)
+        readonly property real yaw: preview.panorama ? preview.yaw * Math.PI / 180 : 0
+
+        anchors.left: parent.left
+        anchors.bottom: controls.top
+        anchors.leftMargin: 18
+        anchors.bottomMargin: 14
+        spacing: 12
+        visible: thumbnail !== "" && preview.status === PreviewItem.Ready
+
+        Image {
+            id: lightSource
+            source: lighting.thumbnail
+            mipmap: true
+            visible: false
+        }
+        LightBall {
+            source: lightSource
+            gain: lighting.gain
+            yaw: lighting.yaw
+            mirror: 1
+        }
+        LightBall {
+            source: lightSource
+            gain: lighting.gain
+            yaw: lighting.yaw
+            mirror: 0
+        }
+    }
+
+    // Top right: which way a 360° view is looking.
+    Plate {
+        anchors.right: parent.right
+        visible: preview.panorama && preview.status === PreviewItem.Ready
+        implicitWidth: 76
+        implicitHeight: 92
+
+        Column {
+            anchors.centerIn: parent
+            spacing: 5
+            Compass {
+                yaw: preview.yaw
+                fieldOfView: preview.fieldOfView
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "视角 " + Math.round(preview.fieldOfView) + "°"
+                color: Theme.textBody
+                font.pixelSize: 11
+            }
+        }
+    }
+
+    // Bottom left: image state (still sharpening, or what is on the graphics card).
+    Plate {
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: 14
+        anchors.bottomMargin: 22
+        visible: stateText.text !== "" && root.width > 1560
+        implicitWidth: stateText.implicitWidth + 20
+        implicitHeight: 28
+
+        Text {
+            id: stateText
+            anchors.centerIn: parent
+            color: Theme.textBody
+            font.pixelSize: 12
+            text: preview.status !== PreviewItem.Ready ? ""
+                : !preview.sharp ? "正在载入高清图像 " + Math.round(preview.progress * 100) + "%"
+                : "显存 " + preview.textureDescription.split(" · ").join("　")
+        }
+    }
+
+    // Bottom: view mode, exposure, tone mapping, view reset.
+    Plate {
+        id: controls
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 16
+        width: Math.min(1040, parent.width - 28)
+        implicitHeight: 64
+        radius: 12
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 14
+            anchors.rightMargin: 14
+            spacing: 14
+
+            Rectangle {
+                implicitWidth: 130
+                implicitHeight: 40
+                radius: 8
+                color: Theme.imageWell
 
                 Row {
+                    anchors.centerIn: parent
                     spacing: 0
-                    Button {
-                        text: "二维"
-                        checkable: true
-                        autoExclusive: true
-                        checked: !preview.panorama
-                        onClicked: preview.panorama = false
-                    }
-                    Button {
-                        text: "360°"
-                        checkable: true
-                        autoExclusive: true
-                        enabled: preview.panoramaAvailable
-                        checked: preview.panorama
-                        onClicked: preview.panorama = true
+                    Repeater {
+                        model: [{ text: "平面", panorama: false }, { text: "360°", panorama: true }]
+                        HsButton {
+                            required property var modelData
+                            readonly property bool on: preview.panorama === modelData.panorama
+                            width: 62
+                            implicitHeight: 34
+                            kind: on ? "primary" : "ghost"
+                            text: modelData.text
+                            enabled: !modelData.panorama || preview.panoramaAvailable
+                            onClicked: preview.panorama = modelData.panorama
+                        }
                     }
                 }
+            }
 
-                Label {
-                    text: "曝光"
-                    color: Theme.textSecondary
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Text {
+                        text: "曝光"
+                        color: Theme.textBody
+                        font.pixelSize: 12
+                    }
+                    Text {
+                        text: (preview.exposure >= 0 ? "+" : "−") + Math.abs(preview.exposure).toFixed(2) + " EV"
+                        color: Theme.sun
+                        font.pixelSize: 15
+                        font.weight: Font.DemiBold
+                    }
+                    Item {
+                        Layout.fillWidth: true
+                    }
+                    Text {
+                        visible: preview.status === PreviewItem.Ready && !autoExposure.checked
+                        text: "自动建议 " + (preview.autoExposureValue >= 0 ? "+" : "−") + Math.abs(preview.autoExposureValue).toFixed(1) + " EV"
+                        color: Theme.textSecondary
+                        font.pixelSize: 12
+                    }
                 }
-                Slider {
-                    id: exposureSlider
-                    Layout.preferredWidth: 200
-                    from: -10
-                    to: 10
-                    stepSize: 0.05
+                ExposureRuler {
+                    Layout.fillWidth: true
+                    implicitHeight: 28
                     value: preview.exposure
-                    onMoved: {
+                    onMoved: value => {
                         autoExposure.checked = false
                         preview.exposure = value
                     }
                 }
-                Label {
-                    Layout.preferredWidth: 64
-                    text: (preview.exposure >= 0 ? "+" : "") + preview.exposure.toFixed(2) + " EV"
-                }
-                CheckBox {
-                    id: autoExposure
-                    text: "自动"
-                }
+            }
 
-                ComboBox {
-                    Layout.preferredWidth: 130
-                    model: ["Reinhard", "线性截断"]
-                    currentIndex: preview.toneMapping
-                    onActivated: index => preview.toneMapping = index
-                }
-
-                Button {
-                    text: preview.panorama ? "重置视角" : "适应窗口"
-                    onClicked: preview.resetView()
-                }
-                Button {
-                    text: "100%"
-                    visible: !preview.panorama
-                    onClicked: preview.actualSize()
-                }
-                Label {
-                    visible: !preview.panorama && preview.status === PreviewItem.Ready
-                    color: Theme.textSecondary
-                    text: "缩放 " + Math.round(preview.zoom * 100) + "%"
-                }
-                Label {
-                    text: "?"
-                    color: Theme.textSecondary
-                    font.pixelSize: 15
-                    HoverHandler {
-                        id: helpHover
-                    }
-                    ToolTip.visible: helpHover.hovered
-                    ToolTip.text: "空格：二维 / 360°　F：适应窗口　1：100%\n↑ ↓：调曝光　A：自动曝光\n← →：上一张 / 下一张　Esc：返回图库"
-                }
-
-                Item {
-                    Layout.fillWidth: true
-                }
-
-                Label {
-                    color: Theme.textSecondary
-                    elide: Text.ElideLeft
-                    Layout.maximumWidth: 420
-                    text: {
-                        if (preview.imageDescription === "")
-                            return ""
-                        let parts = [preview.imageDescription]
-                        if (preview.sharp)
-                            parts.push("显存 " + preview.textureDescription)
-                        return parts.join("  ·  ")
+            CheckBox {
+                id: autoExposure
+                text: "自动"
+                spacing: 7
+                indicator: Rectangle {
+                    x: autoExposure.leftPadding
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 16
+                    height: 16
+                    radius: 4
+                    color: autoExposure.checked ? Theme.accent : Theme.field
+                    border.width: autoExposure.checked ? 0 : 1
+                    border.color: "#6e6e6e"
+                    Text {
+                        anchors.centerIn: parent
+                        visible: autoExposure.checked
+                        text: "✓"
+                        color: Theme.inkOnAccent
+                        font.pixelSize: 12
+                        font.weight: Font.Bold
                     }
                 }
+                contentItem: Text {
+                    leftPadding: autoExposure.indicator.width + autoExposure.spacing
+                    text: autoExposure.text
+                    color: Theme.textBody
+                    verticalAlignment: Text.AlignVCenter
+                }
+            }
+            HsComboBox {
+                Layout.preferredWidth: 118
+                implicitHeight: 40
+                model: ["Reinhard", "线性截断"]
+                currentIndex: preview.toneMapping
+                onActivated: index => preview.toneMapping = index
+            }
+            HsButton {
+                implicitHeight: 40
+                text: preview.panorama ? "重置视角" : "适应窗口"
+                onClicked: preview.resetView()
+            }
+            HsButton {
+                implicitHeight: 40
+                visible: !preview.panorama
+                text: preview.status === PreviewItem.Ready ? Math.round(preview.zoom * 100) + "%" : "100%"
+                ToolTip.visible: hovered
+                ToolTip.text: "点一下按原始大小显示（1）"
+                onClicked: preview.actualSize()
+            }
+            Text {
+                text: "?"
+                color: Theme.textSecondary
+                font.pixelSize: 15
+                HoverHandler {
+                    id: helpHover
+                }
+                ToolTip.visible: helpHover.hovered
+                ToolTip.text: "空格：平面 / 360°　F：适应窗口　1：原始大小\n↑ ↓：调曝光　A：自动曝光\n← →：上一张 / 下一张　Esc：返回图库"
             }
         }
     }
