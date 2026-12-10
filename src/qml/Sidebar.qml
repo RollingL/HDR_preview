@@ -8,6 +8,7 @@ Rectangle {
     id: root
 
     signal duplicatesRequested()
+    signal settingsRequested()
 
     color: Theme.panel
 
@@ -333,6 +334,12 @@ Rectangle {
             iconName: "copies"
             text: "查找重复文件"
             onClicked: root.duplicatesRequested()
+        }
+        SidebarItem {
+            Layout.fillWidth: true
+            iconName: "settings"
+            text: "设置"
+            onClicked: root.settingsRequested()
         }
     }
 }

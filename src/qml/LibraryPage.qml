@@ -12,6 +12,20 @@ Item {
     property real tileSize: 280
     property bool listMode: false
 
+    // Both are remembered across restarts.
+    onTileSizeChanged: saveTileSize.restart()
+    onListModeChanged: app.setPreference("listMode", listMode ? "1" : "0")
+    Component.onCompleted: {
+        tileSize = Math.max(140, Math.min(420, Number(app.preference("tileSize", "280"))))
+        listMode = app.preference("listMode", "0") === "1"
+    }
+    // Dragging the slider changes the size many times a second.
+    Timer {
+        id: saveTileSize
+        interval: 400
+        onTriggered: app.setPreference("tileSize", String(Math.round(root.tileSize)))
+    }
+
     NameDialog {
         id: newCollection
         title: "新建合集并加入选中的素材"
@@ -52,6 +66,9 @@ Item {
         }
     }
 
+    SettingsDialog {
+        id: settingsDialog
+    }
     DuplicatesDialog {
         id: duplicatesDialog
     }
@@ -74,6 +91,8 @@ Item {
             duplicatesDialog.open()
         else if (what === "list")
             root.listMode = true
+        else if (what === "settings")
+            settingsDialog.open()
     }
 
     RowLayout {
@@ -84,6 +103,7 @@ Item {
             Layout.preferredWidth: 236
             Layout.fillHeight: true
             onDuplicatesRequested: duplicatesDialog.open()
+            onSettingsRequested: settingsDialog.open()
         }
         Separator {
             vertical: true

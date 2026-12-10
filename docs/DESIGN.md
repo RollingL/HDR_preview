@@ -9,7 +9,7 @@
 - **图片是主角。** 缩略图没有边，选中是琥珀色描边加一圈光晕。
 - **少用线框。** 按钮、下拉框、输入框、标签都只是一块底色，没有描边；描边只用来表示状态（选中、获得焦点、筛选生效、出错）。分隔线只留左右两条栏线。
 - **全局搜索在左侧栏顶部**，快捷键 Ctrl+K，做法参考 Linear、Notion、Arc。
-- **只显示已经实现的功能入口。** 参考图里有但还没做的（设置）暂时不放。
+- **只显示已经实现的功能入口。** 
 - 界面文字用中文，说人话。字体用系统界面字体。
 
 ## 图库页
@@ -32,10 +32,9 @@
 
 ## 控件
 
-自己画的控件都在 `src/qml/`：`HsButton`、`HsComboBox`、`HsTextField`、`HsSlider`、`Chip`、`Icon`、`ExposureRuler`、`Compass`、`LightBall`、`HsMenu`/`HsMenuItem`（右键菜单，删除类操作用红字）、`HsDialog`（弹窗）、`HsProgressBar`、`HsScrollBar`。新界面优先用它们，不直接用 Qt 的原始 `Button`、`TextField`。图标是 16 × 16 网格上的线条路径，统一加在 `Icon.qml` 里，不用表情符号或字符代替。
+自己画的控件都在 `src/qml/`：`HsButton`、`HsComboBox`、`HsTextField`、`HsSlider`、`Chip`、`Icon`、`ExposureRuler`、`Compass`、`LightBall`、`HsMenu`/`HsMenuItem`（右键菜单，删除类操作用红字）、`HsDialog`（弹窗）、`HsProgressBar`、`HsScrollBar`、`SettingsDialog`。新界面优先用它们，不直接用 Qt 的原始 `Button`、`TextField`。图标是 16 × 16 网格上的线条路径，统一加在 `Icon.qml` 里，不用表情符号或字符代替。
 
 ## 还没按规范做完的地方
 
 - 提示气泡、复选框和系统的确认框（`MessageDialog`）、选文件夹框仍是默认外观。
 - 列表视图还没有。
-- 没有设置页。

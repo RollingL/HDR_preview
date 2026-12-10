@@ -384,6 +384,9 @@ FocusScope {
             CheckBox {
                 id: autoExposure
                 text: "自动"
+                // Remembered across restarts, like the tone mapping.
+                checked: app.preference("autoExposure", "0") === "1"
+                onCheckedChanged: app.setPreference("autoExposure", checked ? "1" : "0")
                 spacing: 7
                 indicator: Rectangle {
                     x: autoExposure.leftPadding
@@ -415,7 +418,11 @@ FocusScope {
                 implicitHeight: 40
                 model: ["Reinhard", "线性截断"]
                 currentIndex: preview.toneMapping
-                onActivated: index => preview.toneMapping = index
+                onActivated: index => {
+                    preview.toneMapping = index
+                    app.setPreference("toneMapping", String(index))
+                }
+                Component.onCompleted: preview.toneMapping = Number(app.preference("toneMapping", "0"))
             }
             HsButton {
                 implicitHeight: 40
