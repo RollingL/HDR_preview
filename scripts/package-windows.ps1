@@ -21,7 +21,7 @@ if (!(Test-Path "$crt/vcruntime140.dll") -or !(Test-Path "$crt/msvcp140.dll")) {
 }
 Copy-Item "$crt/*.dll" $stage -Force
 Copy-Item docs/USER_GUIDE.md (Join-Path $stage 'README.md') -Force
-foreach ($document in @('CHANGELOG.md','REGRESSION_CHECKLIST.md','RECOVERY.md','THIRD_PARTY.md')) {
+foreach ($document in @('CHANGELOG.md','RECOVERY.md','THIRD_PARTY.md')) {
   Copy-Item (Join-Path 'docs' $document) $stage -Force
 }
 $revision = git rev-parse HEAD

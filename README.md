@@ -1,31 +1,37 @@
 # HDR Shelf / HDR 素材库
 
-Windows 11 x64 中文 HDR/EXR 素材预览与管理工具。本地图库支持离线使用，公用素材可从共享文件夹浏览和复制。项目使用 C++20、Qt 6 Widgets、OpenImageIO 和 SQLite，Apple Silicon Mac 用于开发与回归。
+在 Windows 11 上预览和管理 HDR / EXR 环境贴图（HDRI）的中文桌面工具。素材留在原来的文件夹里，软件只建立索引和缩略图，不改动原文件，断网也能用。
 
-## 使用与下载
+## 下载使用
 
-当前发布版为 **0.5.14**，包含目录扫描、公用素材缓存和预览资源释放修复。[下载 Windows x64 便携包](https://github.com/RollingL/HDR_preview/releases/download/v0.5.14/HDRShelf-0.5.14-windows-x64.zip) · [发布说明](https://github.com/RollingL/HDR_preview/releases/tag/v0.5.14)
+当前版本 **0.5.14**。[下载 Windows x64 便携包](https://github.com/RollingL/HDR_preview/releases/download/v0.5.14/HDRShelf-0.5.14-windows-x64.zip) · [所有版本](https://github.com/RollingL/HDR_preview/releases)
 
-退出旧版，将便携 ZIP 完整解压到新目录后运行 `HDRShelf.exe`。构建提交、校验值和实机验收进度见 [当前项目状态](docs/PROJECT_STATUS.md)。
+先退出旧版，把 ZIP 完整解压到一个新文件夹，双击 `HDRShelf.exe`。不需要安装。
 
-- 图库、公用素材、预览和设置见 [使用说明](docs/USER_GUIDE.md)。
-- 用户数据单独备份与恢复，流程见 [数据备份与恢复](docs/RECOVERY.md)。
+## 主要功能
 
-## 开发与交接
+- **图库**：添加素材文件夹后自动索引，支持搜索、筛选、排序、网格/列表、收藏和最近预览。
+- **预览**：用完整浮点原图做二维预览，可调曝光和色调映射；2:1 全景图可切换 360° 环视。
+- **公用素材**：浏览团队共享文件夹里的素材，也可以把本地素材复制过去。
+- **文件操作**：拖出复制、打开所在文件夹、删除（只进回收站）。
+- **文件查重**：按内容逐字节核验找出完全重复的文件。
 
-以 GitHub `main` 为开发基线。首次接手从 [交接文档](docs/HANDOFF.md) 开始，里面有工作区核对命令、源码入口和可复制给 Claude Code 的首条消息。
+## 文档
 
-- Apple Silicon Mac 的依赖恢复、构建和启动命令见 [新 Mac 环境初始化](docs/NEW_MAC_SETUP.md)。
-- Windows 使用锁定的 Qt 和 vcpkg 工具链构建。[Windows CI](.github/workflows/windows.yml) · [回归清单](docs/REGRESSION_CHECKLIST.md)
+| 想了解 | 看这里 |
+|---|---|
+| 软件怎么用 | [使用说明](docs/USER_GUIDE.md) |
+| 数据在哪、出问题怎么恢复 | [数据与恢复](docs/RECOVERY.md) |
+| 每个版本改了什么 | [更新日志](docs/CHANGELOG.md) |
+| 现在做到哪一步、还有什么没验收 | [项目状态](docs/STATUS.md) |
+| 代码怎么组织、有哪些设计决定 | [架构说明](docs/ARCHITECTURE.md) |
+| 怎么搭环境、构建和发布 | [开发指南](docs/DEVELOPMENT.md) |
+| 改完要测什么 | [测试清单](docs/TESTING.md) |
+| 界面长什么样的约定 | [界面规范](docs/DESIGN.md) |
+| 用到的第三方组件和许可 | [第三方许可](docs/THIRD_PARTY.md) |
 
-## 功能与保护
+## 技术栈
 
-目录索引、搜索/筛选/排序、网格/列表、收藏与最近、完整浮点二维预览、曝光/色调映射、GPU 360°、复制拖出、回收站删除、内容查重、诊断、缓存/重置、深浅主题。
+C++20、Qt 6 Widgets、OpenImageIO、SQLite，用 CMake + Ninja 构建。发布平台是 Windows 11 x64，日常开发和自动化测试在 Apple Silicon Mac 上进行，Windows 包由 GitHub Actions 构建。
 
-预览不写源图。显式删除不可访问素材或主动刷新不可访问目录时清理索引/缩略图；源文件、目录配置与独立收藏/最近历史保留。取消、排除目录及扫描范围外记录不清理。详细规则见项目上下文。
-
-## 仓库资料
-
-[文档索引](docs/README.md) · [产品约束](PRODUCT.md) · [界面规范](DESIGN.md) · [更新日志](docs/CHANGELOG.md) · [第三方许可](docs/THIRD_PARTY.md)
-
-审计、性能和历史 Mac 验证记录见 [归档索引](docs/README.md#历史记录)。仓库用于个人和内部使用，项目发行许可尚未指定。
+本仓库供个人和内部使用，尚未指定开源许可。

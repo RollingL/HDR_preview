@@ -55,6 +55,6 @@ Windows 11 x64 中文便携应用。本地图库和预览支持离线使用。
 
 用户数据通常位于 `%LOCALAPPDATA%\HDRShelf\HDRShelf`，设置由 QSettings 保存。图库底部“导出诊断”生成版本与日志，可能包含路径，分享前请检查。
 
-索引打不开或缓存异常见 [RECOVERY](RECOVERY.md)。第三方许可见 [THIRD_PARTY](THIRD_PARTY.md) 和包内 licenses。项目为内部使用、未签名，尚未指定公开发行许可。
+索引打不开或缓存异常见 [数据与恢复](RECOVERY.md)。第三方许可见 [第三方许可](THIRD_PARTY.md) 和包内 licenses 文件夹。项目为内部使用、未签名，尚未指定公开发行许可。
 
 反馈问题请提供 BUILD_INFO.txt、Windows 版本、显示缩放、操作步骤与提示。`HDRShelf.exe --self-test` 使用临时 HDR/EXR 验证解码，返回 0 表示通过。
