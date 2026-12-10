@@ -2,37 +2,53 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
-// One row in the sidebar: a label, an optional count, and a selected state.
+// One row in the sidebar: an icon or colour marker, a label, an optional count.
 Rectangle {
     id: root
 
     property string text
     property string trailing
+    property string iconName
+    property color swatch: "transparent"
     property bool selected: false
     property bool dimmed: false
     signal clicked()
     signal contextRequested()
 
-    implicitHeight: 30
-    radius: Theme.radius
+    readonly property color ink: selected ? Theme.accentInk : dimmed ? Theme.textSecondary : Theme.textBody
+
+    implicitHeight: 32
+    radius: 6
     color: selected ? Theme.accentSoft : mouse.containsMouse ? Theme.hover : "transparent"
 
     RowLayout {
         anchors.fill: parent
         anchors.leftMargin: 10
         anchors.rightMargin: 10
-        spacing: 8
+        spacing: 10
 
-        Label {
+        Icon {
+            visible: root.iconName !== ""
+            name: root.iconName
+            color: root.ink
+        }
+        Rectangle {
+            visible: root.swatch.a > 0
+            implicitWidth: 16
+            implicitHeight: 12
+            radius: 3
+            color: root.swatch
+        }
+        Text {
             Layout.fillWidth: true
             text: root.text
             elide: Text.ElideMiddle
-            color: root.dimmed ? Theme.textSecondary : Theme.textPrimary
+            color: root.ink
+            font.weight: root.selected ? Font.DemiBold : Font.Normal
         }
-        Label {
+        Text {
             text: root.trailing
-            color: Theme.textSecondary
-            font.pixelSize: 12
+            color: root.selected ? Theme.accentInk : Theme.textSecondary
         }
     }
 

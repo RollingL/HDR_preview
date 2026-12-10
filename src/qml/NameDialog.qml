@@ -21,7 +21,7 @@ Dialog {
             root.submitted(field.text.trim())
     }
 
-    TextField {
+    HsTextField {
         id: field
         width: parent.width
         placeholderText: "名称"

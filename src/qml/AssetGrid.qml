@@ -12,6 +12,8 @@ FocusScope {
     signal newCollectionRequested()
     signal copyToRequested()
     signal trashRequested()
+    // Ctrl + wheel: positive steps mean larger thumbnails.
+    signal resizeRequested(int steps)
 
     function moveSelection(delta) {
         const current = app.assets.rowOf(app.assets.currentId)
@@ -93,15 +95,21 @@ FocusScope {
         readonly property int columns: Math.max(1, Math.floor(width / root.tileSize))
 
         anchors.fill: parent
-        anchors.margins: 8
+        anchors.margins: 12
+        anchors.bottomMargin: 0
         clip: true
         focus: true
         model: app.assets
         cellWidth: Math.floor(width / columns)
-        cellHeight: Math.round(cellWidth / 2) + 46
+        cellHeight: Math.round((cellWidth - 16) / 2) + 46
         cacheBuffer: 600
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
+
+        WheelHandler {
+            acceptedModifiers: Qt.ControlModifier
+            onWheel: event => root.resizeRequested(event.angleDelta.y > 0 ? 1 : -1)
+        }
 
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Right)
@@ -130,87 +138,112 @@ FocusScope {
             required property var assetId
             required property string name
             required property string detail
+            required property string resolution
             required property string thumbnail
             required property string error
             required property bool favorite
             required property bool missing
             required property bool selected
 
+            // "16K" for a 16384-wide image; empty until the size is known.
+            readonly property string sizeBadge: {
+                const width = parseInt(resolution)
+                return width >= 1536 ? Math.round(width / 1024) + "K" : ""
+            }
+            // The model's detail text is "size · FORMAT · bytes"; the size is on the badge.
+            readonly property string facts: detail.split(" · ").slice(-2).join("  ")
+
             width: grid.cellWidth
             height: grid.cellHeight
 
+            // The picture, bare: no card behind it. Selection is an amber ring.
             Rectangle {
-                anchors.fill: parent
-                anchors.margins: 4
-                radius: Theme.radius
-                color: tile.selected ? Theme.accentSoft : tileMouse.containsMouse ? Theme.hover : "transparent"
-                border.width: tile.selected ? 1 : 0
-                border.color: Theme.accent
+                id: picture
+                x: 8
+                y: 8
+                width: parent.width - 16
+                height: Math.round(width / 2)
+                color: Theme.imageWell
 
-                ColumnLayout {
+                Image {
+                    id: thumb
                     anchors.fill: parent
+                    source: tile.thumbnail
+                    asynchronous: true
+                    fillMode: Image.PreserveAspectCrop
+                    sourceSize.width: 512
+                    opacity: tile.missing ? 0.35 : 1
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: -3
+                    radius: 3
+                    color: "transparent"
+                    border.width: 2
+                    border.color: tile.selected ? Theme.accent : tileMouse.containsMouse ? "#5a5a5a" : "transparent"
+                }
+                Text {
+                    anchors.centerIn: parent
+                    width: parent.width - 16
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    visible: tile.thumbnail === ""
+                    color: tile.error !== "" ? Theme.danger : Theme.textSecondary
+                    font.pixelSize: 12
+                    text: tile.missing ? "文件不见了" : tile.error !== "" ? tile.error : "正在生成缩略图…"
+                }
+                Rectangle {
+                    anchors.right: parent.right
+                    anchors.top: parent.top
                     anchors.margins: 6
-                    spacing: 4
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        radius: 4
-                        color: "#0c0c0d"
-                        clip: true
-
-                        Image {
-                            anchors.fill: parent
-                            source: tile.thumbnail
-                            asynchronous: true
-                            fillMode: Image.PreserveAspectCrop
-                            sourceSize.width: 512
-                            opacity: tile.missing ? 0.35 : 1
-                        }
-                        Label {
-                            anchors.centerIn: parent
-                            width: parent.width - 16
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.Wrap
-                            visible: tile.thumbnail === ""
-                            color: tile.error !== "" ? Theme.danger : Theme.textSecondary
-                            font.pixelSize: 12
-                            text: tile.missing ? "文件不见了" : tile.error !== "" ? tile.error : "正在生成缩略图…"
-                        }
-                        Label {
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.margins: 6
-                            visible: tile.favorite
-                            text: "★"
-                            color: Theme.favorite
-                            font.pixelSize: 16
-                            style: Text.Outline
-                            styleColor: "#80000000"
-                        }
-                        Label {
-                            anchors.left: parent.left
-                            anchors.top: parent.top
-                            anchors.margins: 6
-                            visible: tile.missing && tile.thumbnail !== ""
-                            text: "文件不见了"
-                            color: Theme.warning
-                            font.pixelSize: 12
-                        }
+                    visible: tile.favorite
+                    width: 22
+                    height: 22
+                    radius: 11
+                    color: "#99000000"
+                    Icon {
+                        anchors.centerIn: parent
+                        name: "star"
+                        filled: true
+                        color: Theme.accent
+                        size: 13
                     }
-                    Label {
-                        Layout.fillWidth: true
-                        text: tile.name
-                        elide: Text.ElideMiddle
-                        color: Theme.textPrimary
+                }
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 6
+                    visible: tile.sizeBadge !== "" || tile.missing
+                    width: badgeText.implicitWidth + 12
+                    height: 18
+                    radius: 4
+                    color: "#a0000000"
+                    Text {
+                        id: badgeText
+                        anchors.centerIn: parent
+                        text: tile.missing && tile.thumbnail !== "" ? "文件不见了" : tile.sizeBadge
+                        color: tile.missing ? Theme.warning : "#f4f4f4"
+                        font.pixelSize: 11
+                        font.weight: Font.DemiBold
                     }
-                    Label {
-                        Layout.fillWidth: true
-                        text: tile.detail
-                        elide: Text.ElideRight
-                        color: Theme.textSecondary
-                        font.pixelSize: 12
-                    }
+                }
+            }
+            RowLayout {
+                x: 8
+                y: picture.y + picture.height + 7
+                width: parent.width - 16
+                spacing: 8
+                Text {
+                    Layout.fillWidth: true
+                    text: tile.name
+                    elide: Text.ElideMiddle
+                    color: tile.selected ? Theme.accentInk : Theme.textPrimary
+                }
+                Text {
+                    visible: parent.width > 190
+                    text: tile.facts
+                    color: Theme.textSecondary
+                    font.pixelSize: 12
                 }
             }
 
@@ -246,7 +279,7 @@ FocusScope {
 
         Label {
             anchors.horizontalCenter: parent.horizontalCenter
-            color: Theme.textSecondary
+            color: Theme.textBody
             font.pixelSize: 15
             text: app.folders.length === 0 ? "图库还是空的" : "这里没有符合条件的素材"
         }
