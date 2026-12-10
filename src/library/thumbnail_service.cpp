@@ -1,0 +1,177 @@
+#include "thumbnail_service.h"
+#include "thumbnail_worker.h"
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QThread>
+#include <algorithm>
+
+namespace hdr {
+
+namespace {
+QString workerProgram;
+}
+
+ThumbnailService::ThumbnailService(const QString &cacheDirectory, QObject *parent)
+    : QObject(parent), cacheDirectory_(cacheDirectory),
+      // .hdr decoding is single-threaded, so several workers pay off on big CPUs.
+      workerCount_(std::clamp(QThread::idealThreadCount() / 4, 2, 16))
+{
+    QDir().mkpath(cacheDirectory_);
+}
+
+ThumbnailService::~ThumbnailService()
+{
+    for (auto &worker : workers_) {
+        worker->process.disconnect(this);
+        worker->process.closeWriteChannel();
+        worker->process.kill();
+        worker->process.waitForFinished(2000);
+    }
+}
+
+void ThumbnailService::setWorkerProgram(const QString &program)
+{
+    workerProgram = program;
+}
+
+QString ThumbnailService::cachePath(const Asset &asset) const
+{
+    // The key changes whenever the file does, so stale pictures are never shown.
+    const QByteArray identity = asset.path.toLower().toUtf8() + '\n' + QByteArray::number(asset.size) + '\n'
+        + QByteArray::number(asset.modified);
+    const QString name = QString::fromLatin1(QCryptographicHash::hash(identity, QCryptographicHash::Sha1).toHex());
+    return cacheDirectory_ + '/' + name + ".png";
+}
+
+bool ThumbnailService::isCached(const Asset &asset) const
+{
+    return QFileInfo::exists(cachePath(asset));
+}
+
+void ThumbnailService::request(const Asset &asset, bool urgent)
+{
+    if (queued_.contains(asset.id)) {
+        if (urgent)
+            prioritize(asset.id);
+        return;
+    }
+    const Job job{asset.id, asset.path, cachePath(asset)};
+    if (urgent)
+        queue_.prepend(job);
+    else
+        queue_.append(job);
+    queued_.insert(asset.id, true);
+    emit pendingChanged();
+    dispatch();
+}
+
+void ThumbnailService::prioritize(qint64 assetId)
+{
+    for (qsizetype i = 1; i < queue_.size(); ++i) {
+        if (queue_[i].assetId == assetId) {
+            queue_.move(i, 0);
+            return;
+        }
+    }
+}
+
+void ThumbnailService::cancel(qint64 assetId)
+{
+    const qsizetype before = queue_.size();
+    queue_.removeIf([&](const Job &job) { return job.assetId == assetId; });
+    if (queue_.size() != before) {
+        queued_.remove(assetId);
+        emit pendingChanged();
+    }
+}
+
+ThumbnailService::Worker *ThumbnailService::idleWorker()
+{
+    for (auto &worker : workers_) {
+        if (!worker->busy && worker->process.state() == QProcess::Running)
+            return worker.get();
+    }
+    // Reuse a slot whose process has exited, or open a new one.
+    Worker *slot = nullptr;
+    for (auto &worker : workers_) {
+        if (!worker->busy && worker->process.state() == QProcess::NotRunning)
+            slot = worker.get();
+    }
+    if (!slot) {
+        if (int(workers_.size()) >= workerCount_)
+            return nullptr;
+        workers_.push_back(std::make_unique<Worker>());
+        slot = workers_.back().get();
+        slot->process.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+        slot->timeout.setSingleShot(true);
+        connect(&slot->process, &QProcess::readyReadStandardOutput, this, [this, slot] { readReplies(slot); });
+        connect(&slot->process, &QProcess::finished, this, [this, slot] {
+            workerStopped(slot, "读取进程意外退出，文件可能已损坏");
+        });
+        connect(&slot->timeout, &QTimer::timeout, this, [this, slot] {
+            slot->process.kill(); // finished() follows and reports the job.
+        });
+    }
+    const QString program = workerProgram.isEmpty() ? QCoreApplication::applicationFilePath() : workerProgram;
+    slot->process.start(program, {ThumbnailWorkerSwitch});
+    return slot;
+}
+
+void ThumbnailService::dispatch()
+{
+    while (!queue_.isEmpty()) {
+        Worker *worker = idleWorker();
+        if (!worker)
+            return;
+        worker->job = queue_.takeFirst();
+        worker->busy = true;
+        ++active_;
+        const QJsonObject message{{"id", worker->job.assetId}, {"path", worker->job.path},
+                                  {"output", worker->job.output}};
+        worker->process.write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
+        worker->timeout.start(jobTimeout_);
+    }
+}
+
+void ThumbnailService::finishJob(Worker *worker)
+{
+    worker->timeout.stop();
+    worker->busy = false;
+    --active_;
+    queued_.remove(worker->job.assetId);
+    worker->job = {};
+    emit pendingChanged();
+}
+
+void ThumbnailService::readReplies(Worker *worker)
+{
+    while (worker->process.canReadLine()) {
+        const QJsonObject reply = QJsonDocument::fromJson(worker->process.readLine()).object();
+        if (!worker->busy || reply["id"].toInteger() != worker->job.assetId)
+            continue;
+        const Job job = worker->job;
+        finishJob(worker);
+        if (reply["ok"].toBool())
+            emit ready(job.assetId, job.output, reply["width"].toInt(), reply["height"].toInt(),
+                       reply["format"].toString());
+        else
+            emit failed(job.assetId, reply["message"].toString());
+    }
+    dispatch();
+}
+
+void ThumbnailService::workerStopped(Worker *worker, const QString &reason)
+{
+    if (worker->busy) {
+        const qint64 assetId = worker->job.assetId;
+        finishJob(worker);
+        emit failed(assetId, reason);
+    }
+    dispatch();
+}
+
+} // namespace hdr

@@ -9,7 +9,7 @@ if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item "$BuildDirectory/HDRShelf.exe" $stage -Force
 Copy-Item "$BuildDirectory/vcpkg_installed/x64-windows/bin/*.dll" $stage -Force
-& "$QtPrefix/bin/windeployqt.exe" --release --no-compiler-runtime --no-translations --dir $stage "$stage/HDRShelf.exe"
+& "$QtPrefix/bin/windeployqt.exe" --release --no-compiler-runtime --no-translations --qmldir src/qml --dir $stage "$stage/HDRShelf.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Qt deployment failed' }
 # windeployqt selects qwindows only; packaged automated checks also need offscreen.
 Copy-Item "$QtPrefix/plugins/platforms/qoffscreen.dll" (Join-Path $stage 'platforms') -Force

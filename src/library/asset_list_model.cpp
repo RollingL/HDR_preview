@@ -1,0 +1,365 @@
+#include "asset_list_model.h"
+#include <QCollator>
+#include <QUrl>
+#include <algorithm>
+
+namespace hdr {
+
+QString humanSize(qint64 bytes)
+{
+    if (bytes < 1024)
+        return QString::number(bytes) + " B";
+    if (bytes < 1024 * 1024)
+        return QString::number(bytes / 1024.0, 'f', 1) + " KB";
+    if (bytes < 1024LL * 1024 * 1024)
+        return QString::number(bytes / (1024.0 * 1024), 'f', 1) + " MB";
+    return QString::number(bytes / (1024.0 * 1024 * 1024), 'f', 2) + " GB";
+}
+
+AssetListModel::AssetListModel(Library *library, ThumbnailService *thumbnails, QObject *parent)
+    : QAbstractListModel(parent), library_(library), thumbnails_(thumbnails)
+{
+    rebuildSoon_.setSingleShot(true);
+    rebuildSoon_.setInterval(200);
+    connect(&rebuildSoon_, &QTimer::timeout, this, &AssetListModel::rebuild);
+    connect(library_, &Library::assetsReset, this, &AssetListModel::rebuild);
+    connect(library_, &Library::assetsUpdated, this, &AssetListModel::assetsUpdated);
+    connect(library_, &Library::collectionsChanged, this, [this] {
+        if (scope_ == Scope::Collection) {
+            scopeMembers_ = library_->collectionAssets(scopeValue_.toLongLong());
+            rebuild();
+        }
+    });
+    if (thumbnails_) {
+        connect(thumbnails_, &ThumbnailService::ready, this, [this](qint64 assetId) {
+            const int row = rowOf(assetId);
+            if (row >= 0)
+                emit dataChanged(index(row), index(row), {ThumbnailRole});
+        });
+    }
+    rebuild();
+}
+
+int AssetListModel::rowCount(const QModelIndex &parent) const
+{
+    return parent.isValid() ? 0 : int(rows_.size());
+}
+
+QHash<int, QByteArray> AssetListModel::roleNames() const
+{
+    return {
+        {IdRole, "assetId"},
+        {NameRole, "name"},
+        {PathRole, "path"},
+        {ResolutionRole, "resolution"},
+        {DetailRole, "detail"},
+        {FavoriteRole, "favorite"},
+        {MissingRole, "missing"},
+        {ErrorRole, "error"},
+        {ThumbnailRole, "thumbnail"},
+        {SelectedRole, "selected"},
+        {TagsRole, "tags"},
+    };
+}
+
+QString AssetListModel::thumbnailUrl(const Asset &asset) const
+{
+    if (!thumbnails_ || asset.missing || !asset.error.isEmpty())
+        return {};
+    if (thumbnails_->isCached(asset))
+        return QUrl::fromLocalFile(thumbnails_->cachePath(asset)).toString();
+    thumbnails_->request(asset, true); // It is on screen now: do it first.
+    return {};
+}
+
+QVariant AssetListModel::data(const QModelIndex &index, int role) const
+{
+    if (!index.isValid() || index.row() >= rows_.size())
+        return {};
+    const Asset *asset = library_->asset(rows_[index.row()]);
+    if (!asset)
+        return {};
+    switch (role) {
+    case IdRole:
+        return asset->id;
+    case Qt::DisplayRole:
+    case NameRole:
+        return asset->name();
+    case PathRole:
+        return asset->path;
+    case ResolutionRole:
+        return asset->width > 0 ? QString("%1×%2").arg(asset->width).arg(asset->height) : QString();
+    case DetailRole: {
+        QStringList parts;
+        if (asset->width > 0)
+            parts << QString("%1×%2").arg(asset->width).arg(asset->height);
+        parts << asset->path.section('.', -1).toUpper() << humanSize(asset->size);
+        return parts.join(" · ");
+    }
+    case FavoriteRole:
+        return asset->favorite;
+    case MissingRole:
+        return asset->missing;
+    case ErrorRole:
+        return asset->error;
+    case ThumbnailRole:
+        return thumbnailUrl(*asset);
+    case SelectedRole:
+        return selected_.contains(asset->id);
+    case TagsRole:
+        return asset->tags;
+    }
+    return {};
+}
+
+// --- Filtering and sorting ------------------------------------------------------
+
+void AssetListModel::setScope(Scope scope, const QVariant &value)
+{
+    scope_ = scope;
+    scopeValue_ = value;
+    scopeMembers_ = scope == Scope::Collection ? library_->collectionAssets(value.toLongLong()) : QSet<qint64>();
+    clearSelection();
+    rebuild();
+}
+
+void AssetListModel::setSearch(const QString &text)
+{
+    if (text == search_)
+        return;
+    search_ = text;
+    searchTerms_ = text.simplified().split(' ', Qt::SkipEmptyParts);
+    rebuild();
+}
+
+void AssetListModel::setFormatFilter(const QString &format)
+{
+    if (format == formatFilter_)
+        return;
+    formatFilter_ = format;
+    rebuild();
+}
+
+void AssetListModel::setMinimumWidth(int pixels)
+{
+    if (pixels == minimumWidth_)
+        return;
+    minimumWidth_ = pixels;
+    rebuild();
+}
+
+void AssetListModel::setTagFilter(const QString &tag)
+{
+    if (tag == tagFilter_)
+        return;
+    tagFilter_ = tag;
+    rebuild();
+}
+
+void AssetListModel::setSort(Sort sort, bool descending)
+{
+    if (sort == sort_ && descending == descending_)
+        return;
+    sort_ = sort;
+    descending_ = descending;
+    rebuild();
+}
+
+bool AssetListModel::matches(const Asset &asset) const
+{
+    switch (scope_) {
+    case Scope::All:
+        break;
+    case Scope::Favorites:
+        if (!asset.favorite)
+            return false;
+        break;
+    case Scope::Recent:
+        if (asset.previewed == 0)
+            return false;
+        break;
+    case Scope::Collection:
+        if (!scopeMembers_.contains(asset.id))
+            return false;
+        break;
+    case Scope::Folder:
+        if (!isInside(asset.path, scopeValue_.toString()))
+            return false;
+        break;
+    case Scope::Tag:
+        if (!asset.tags.contains(scopeValue_.toString(), Qt::CaseInsensitive))
+            return false;
+        break;
+    }
+    if (!formatFilter_.isEmpty() && !asset.path.endsWith('.' + formatFilter_, Qt::CaseInsensitive))
+        return false;
+    if (minimumWidth_ > 0 && asset.width < minimumWidth_)
+        return false;
+    if (!tagFilter_.isEmpty() && !asset.tags.contains(tagFilter_, Qt::CaseInsensitive))
+        return false;
+    for (const QString &term : searchTerms_) {
+        const bool found = asset.path.contains(term, Qt::CaseInsensitive)
+            || asset.note.contains(term, Qt::CaseInsensitive)
+            || std::any_of(asset.tags.begin(), asset.tags.end(),
+                           [&](const QString &tag) { return tag.contains(term, Qt::CaseInsensitive); });
+        if (!found)
+            return false;
+    }
+    return true;
+}
+
+void AssetListModel::rebuild()
+{
+    rebuildSoon_.stop();
+    QVector<const Asset *> shown;
+    for (const Asset &asset : library_->assets()) {
+        if (matches(asset))
+            shown.append(&asset);
+    }
+
+    QCollator collator;
+    collator.setNumericMode(true); // "sky2" before "sky10"
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    const auto byName = [&](const Asset *a, const Asset *b) {
+        const int order = collator.compare(a->name(), b->name());
+        return order != 0 ? order < 0 : a->path < b->path;
+    };
+    std::sort(shown.begin(), shown.end(), [&](const Asset *a, const Asset *b) {
+        if (scope_ == Scope::Recent)
+            return a->previewed > b->previewed; // newest first, always
+        qint64 left = 0, right = 0;
+        switch (sort_) {
+        case Sort::Name:
+            return descending_ ? byName(b, a) : byName(a, b);
+        case Sort::Resolution:
+            left = qint64(a->width) * a->height;
+            right = qint64(b->width) * b->height;
+            break;
+        case Sort::Size:
+            left = a->size;
+            right = b->size;
+            break;
+        case Sort::Modified:
+            left = a->modified;
+            right = b->modified;
+            break;
+        case Sort::Added:
+            left = a->added;
+            right = b->added;
+            break;
+        }
+        if (left != right)
+            return descending_ ? left > right : left < right;
+        return byName(a, b);
+    });
+
+    QVector<qint64> rows;
+    rows.reserve(shown.size());
+    for (const Asset *asset : std::as_const(shown))
+        rows.append(asset->id);
+    if (rows == rows_)
+        return; // Nothing moved: keep the view's scroll position.
+
+    beginResetModel();
+    rows_ = rows;
+    rowById_.clear();
+    for (int row = 0; row < rows_.size(); ++row)
+        rowById_.insert(rows_[row], row);
+    endResetModel();
+
+    // Drop selected assets that are no longer listed.
+    selected_.removeIf([&](qint64 id) { return !rowById_.contains(id); });
+    if (!rowById_.contains(currentId_))
+        currentId_ = selected_.isEmpty() ? 0 : *selected_.constBegin();
+    anchorRow_ = rowOf(currentId_);
+    emit countChanged();
+    emit selectionChanged();
+}
+
+void AssetListModel::assetsUpdated(const QVector<qint64> &ids)
+{
+    for (qint64 id : ids) {
+        const int row = rowOf(id);
+        if (row >= 0)
+            emit dataChanged(index(row), index(row));
+    }
+    // A change can move an asset in or out of what is shown (un-favouriting in
+    // the favourites view, a tag typed into the search...). Refresh shortly,
+    // but not on every single thumbnail that arrives.
+    const bool membershipMayChange = scope_ == Scope::Favorites || scope_ == Scope::Recent || scope_ == Scope::Tag
+        || !tagFilter_.isEmpty() || !searchTerms_.isEmpty() || minimumWidth_ > 0;
+    if (membershipMayChange)
+        rebuildSoon_.start();
+    if (ids.contains(currentId_))
+        emit selectionChanged();
+}
+
+// --- Selection ------------------------------------------------------------------
+
+int AssetListModel::rowOf(qint64 assetId) const
+{
+    return rowById_.value(assetId, -1);
+}
+
+qint64 AssetListModel::idAt(int row) const
+{
+    return row >= 0 && row < rows_.size() ? rows_[row] : 0;
+}
+
+QVector<qint64> AssetListModel::selectedIds() const
+{
+    QVector<qint64> ids;
+    for (qint64 id : rows_) { // in display order
+        if (selected_.contains(id))
+            ids.append(id);
+    }
+    return ids;
+}
+
+void AssetListModel::select(int row, bool toggle, bool range)
+{
+    if (row < 0 || row >= rows_.size())
+        return;
+    const qint64 id = rows_[row];
+    if (range && anchorRow_ >= 0) {
+        if (!toggle)
+            selected_.clear();
+        for (int r = std::min(anchorRow_, row); r <= std::max(anchorRow_, row); ++r)
+            selected_.insert(rows_[r]);
+    } else if (toggle) {
+        if (!selected_.remove(id))
+            selected_.insert(id);
+        anchorRow_ = row;
+    } else {
+        selected_ = {id};
+        anchorRow_ = row;
+    }
+    currentId_ = selected_.contains(id) ? id : (selected_.isEmpty() ? 0 : *selected_.constBegin());
+    if (!rows_.isEmpty())
+        emit dataChanged(index(0), index(int(rows_.size()) - 1), {SelectedRole});
+    emit selectionChanged();
+}
+
+void AssetListModel::selectAll()
+{
+    selected_ = QSet<qint64>(rows_.begin(), rows_.end());
+    if (currentId_ == 0 && !rows_.isEmpty())
+        currentId_ = rows_.first();
+    if (!rows_.isEmpty())
+        emit dataChanged(index(0), index(int(rows_.size()) - 1), {SelectedRole});
+    emit selectionChanged();
+}
+
+void AssetListModel::clearSelection()
+{
+    if (selected_.isEmpty() && currentId_ == 0)
+        return;
+    selected_.clear();
+    currentId_ = 0;
+    anchorRow_ = -1;
+    if (!rows_.isEmpty())
+        emit dataChanged(index(0), index(int(rows_.size()) - 1), {SelectedRole});
+    emit selectionChanged();
+}
+
+} // namespace hdr

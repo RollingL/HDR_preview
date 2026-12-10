@@ -1,0 +1,69 @@
+#pragma once
+#include "asset.h"
+#include <QHash>
+#include <QObject>
+#include <QProcess>
+#include <QTimer>
+#include <QVector>
+#include <memory>
+
+namespace hdr {
+
+// Produces and caches the small pictures shown in the library. The work
+// happens in a few long-lived worker processes so that broken files cannot
+// harm the app and many CPU cores are used.
+class ThumbnailService : public QObject {
+    Q_OBJECT
+public:
+    explicit ThumbnailService(const QString &cacheDirectory, QObject *parent = nullptr);
+    ~ThumbnailService() override;
+
+    static void setWorkerProgram(const QString &program);
+    void setWorkerCount(int count) { workerCount_ = qMax(1, count); }
+    void setJobTimeout(int milliseconds) { jobTimeout_ = milliseconds; }
+
+    // Where the thumbnail of this exact file version lives (it may not exist yet).
+    QString cachePath(const Asset &asset) const;
+    bool isCached(const Asset &asset) const;
+
+    // Queues the asset unless it is already queued. `urgent` jobs go first.
+    void request(const Asset &asset, bool urgent = false);
+    // Moves an already queued asset to the front (it scrolled into view).
+    void prioritize(qint64 assetId);
+    void cancel(qint64 assetId);
+    int pending() const { return int(queue_.size()) + active_; }
+
+signals:
+    void ready(qint64 assetId, const QString &file, int width, int height, const QString &format);
+    void failed(qint64 assetId, const QString &message);
+    void pendingChanged();
+
+private:
+    struct Job {
+        qint64 assetId = 0;
+        QString path;
+        QString output;
+    };
+    struct Worker {
+        QProcess process;
+        QTimer timeout;
+        Job job;
+        bool busy = false;
+    };
+
+    void dispatch();
+    Worker *idleWorker();
+    void readReplies(Worker *worker);
+    void workerStopped(Worker *worker, const QString &reason);
+    void finishJob(Worker *worker);
+
+    QString cacheDirectory_;
+    int workerCount_;
+    int jobTimeout_ = 120000;
+    QVector<Job> queue_;
+    QHash<qint64, bool> queued_; // asset id -> present in queue_ or being worked on
+    std::vector<std::unique_ptr<Worker>> workers_;
+    int active_ = 0;
+};
+
+} // namespace hdr

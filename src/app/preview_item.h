@@ -1,0 +1,142 @@
+#pragma once
+#include "decode_client.h"
+#include "gpu_image.h"
+#include <QElapsedTimer>
+#include <QQuickRhiItem>
+#include <QUrl>
+#include <QtQml/qqmlregistration.h>
+#include <vector>
+
+namespace hdr {
+
+// QML item that shows one HDR/EXR image: flat (pan and zoom) or as a 360°
+// panorama, with exposure and tone mapping applied on the GPU.
+//
+// Loading is progressive: a small proxy appears as soon as the file is
+// decoded, then the full-resolution texture is uploaded over several frames.
+class PreviewItem : public QQuickRhiItem {
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(QUrl source READ source WRITE setSource NOTIFY sourceChanged)
+    Q_PROPERTY(Status status READ status NOTIFY statusChanged)
+    Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
+    Q_PROPERTY(QString errorString READ errorString NOTIFY statusChanged)
+    Q_PROPERTY(bool sharp READ sharp NOTIFY sharpChanged)
+    Q_PROPERTY(double exposure READ exposure WRITE setExposure NOTIFY exposureChanged)
+    Q_PROPERTY(double autoExposureValue READ autoExposureValue NOTIFY imageInfoChanged)
+    Q_PROPERTY(ToneMapping toneMapping READ toneMapping WRITE setToneMapping NOTIFY toneMappingChanged)
+    Q_PROPERTY(bool panorama READ panorama WRITE setPanorama NOTIFY panoramaChanged)
+    Q_PROPERTY(bool panoramaAvailable READ panoramaAvailable NOTIFY imageInfoChanged)
+    Q_PROPERTY(QSize imageSize READ imageSize NOTIFY imageInfoChanged)
+    Q_PROPERTY(QString imageDescription READ imageDescription NOTIFY imageInfoChanged)
+    Q_PROPERTY(QString textureDescription READ textureDescription NOTIFY sharpChanged)
+    Q_PROPERTY(double zoom READ zoom NOTIFY viewChanged)
+    Q_PROPERTY(double yaw READ yaw WRITE setYaw NOTIFY viewChanged)
+    Q_PROPERTY(double pitch READ pitch WRITE setPitch NOTIFY viewChanged)
+    Q_PROPERTY(double fieldOfView READ fieldOfView WRITE setFieldOfView NOTIFY viewChanged)
+    Q_PROPERTY(int loadMilliseconds READ loadMilliseconds NOTIFY sharpChanged)
+
+public:
+    enum Status { Empty, Loading, Ready, Error };
+    Q_ENUM(Status)
+    enum ToneMapping { Reinhard, Linear };
+    Q_ENUM(ToneMapping)
+
+    explicit PreviewItem(QQuickItem *parent = nullptr);
+    ~PreviewItem() override;
+
+    QUrl source() const { return source_; }
+    void setSource(const QUrl &source);
+    Status status() const { return status_; }
+    double progress() const { return progress_; }
+    QString errorString() const { return error_; }
+    bool sharp() const { return sharp_; }
+    double exposure() const { return exposure_; }
+    void setExposure(double ev);
+    double autoExposureValue() const { return autoExposure_; }
+    ToneMapping toneMapping() const { return toneMapping_; }
+    void setToneMapping(ToneMapping mapping);
+    bool panorama() const { return panorama_; }
+    void setPanorama(bool enabled);
+    bool panoramaAvailable() const { return imageSize_.width() == imageSize_.height() * 2; }
+    QSize imageSize() const { return imageSize_; }
+    QString imageDescription() const { return imageDescription_; }
+    QString textureDescription() const { return textureDescription_; }
+    double zoom() const { return scale_; }
+    double yaw() const { return yaw_; }
+    void setYaw(double degrees);
+    double pitch() const { return pitch_; }
+    void setPitch(double degrees);
+    double fieldOfView() const { return fieldOfView_; }
+    void setFieldOfView(double degrees);
+    int loadMilliseconds() const { return loadMilliseconds_; }
+
+    Q_INVOKABLE void fit();
+    Q_INVOKABLE void actualSize();
+    Q_INVOKABLE void resetView();
+
+    // Shows pixels directly, without a file. Used by tests and self-checks.
+    void setPixels(std::vector<float> rgba, int width, int height);
+
+signals:
+    void sourceChanged();
+    void statusChanged();
+    void progressChanged();
+    void sharpChanged();
+    void exposureChanged();
+    void toneMappingChanged();
+    void panoramaChanged();
+    void imageInfoChanged();
+    void viewChanged();
+
+protected:
+    QQuickRhiItemRenderer *createRenderer() override;
+    void geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void wheelEvent(QWheelEvent *event) override;
+
+private:
+    friend class PreviewRenderer;
+
+    void clearImage();
+    void setStatus(Status status, const QString &error = {});
+    void prepare(std::shared_ptr<DecodedImage> decoded, std::vector<float> ownedPixels, int width, int height);
+    void proxyPrepared(std::shared_ptr<GpuImage> proxy, double autoExposure);
+    void fullPrepared(std::shared_ptr<GpuImage> full);
+    // Called (queued) by the renderer.
+    void textureReady(quint64 generation, const QString &description);
+    void deviceChanged(int maximumTextureEdge);
+
+    DecodeClient decoder_;
+    QUrl source_;
+    Status status_ = Empty;
+    QString error_;
+    double progress_ = 0;
+    bool sharp_ = false;
+    QSize imageSize_;
+    QString imageDescription_, textureDescription_;
+    double autoExposure_ = 0;
+    int loadMilliseconds_ = 0;
+    QElapsedTimer loadTimer_;
+
+    // View state.
+    double exposure_ = 0;
+    ToneMapping toneMapping_ = Reinhard;
+    bool panorama_ = false;
+    bool fitting_ = true;
+    double scale_ = 1;      // item pixels per image pixel
+    QPointF center_;        // image pixel shown at the item's centre
+    double yaw_ = 0, pitch_ = 0, fieldOfView_ = 75;
+    QPointF lastMouse_;
+
+    // Handed to the renderer during synchronize().
+    quint64 generation_ = 0;
+    std::shared_ptr<GpuImage> proxy_, full_;
+    bool proxyPending_ = false, fullPending_ = false, clearPending_ = false;
+    int maximumTextureEdge_ = 16384;
+    bool deviceSeen_ = false;
+};
+
+} // namespace hdr

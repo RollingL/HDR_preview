@@ -1,0 +1,131 @@
+#include "app_controller.h"
+#include "decode_worker.h"
+#include "preview_item.h"
+#include "self_test.h"
+#include "thumbnail_worker.h"
+#include <QCoreApplication>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QTimer>
+#include <QUrl>
+#include <cstring>
+
+namespace {
+
+bool hasSwitch(int argc, char **argv, const char *name)
+{
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], name) == 0)
+            return true;
+    }
+    return false;
+}
+
+} // namespace
+
+int main(int argc, char **argv)
+{
+    QCoreApplication::setOrganizationName("HDRShelf");
+    QCoreApplication::setApplicationName("HDRShelf");
+    QCoreApplication::setApplicationVersion(QStringLiteral(HDRSHELF_VERSION));
+
+    // Helper modes that need no window.
+    if (argc == 3 && hasSwitch(argc, argv, hdr::DecodeWorkerSwitch)) {
+        QCoreApplication app(argc, argv);
+        return hdr::runDecodeWorker(app.arguments().at(2));
+    }
+    if (hasSwitch(argc, argv, hdr::ThumbnailWorkerSwitch)) {
+        QCoreApplication app(argc, argv);
+        return hdr::runThumbnailWorker();
+    }
+    if (hasSwitch(argc, argv, "--self-test")) {
+        QCoreApplication app(argc, argv);
+        return hdr::runDecodeSelfTest();
+    }
+
+    QGuiApplication app(argc, argv);
+    QQuickStyle::setStyle("Basic");
+    // Automated checks run without a display or GPU; draw with the CPU there.
+    if (QGuiApplication::platformName() == "offscreen")
+        QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+
+    if (app.arguments().contains("--render-test"))
+        return hdr::runRenderSelfTest(app);
+
+    if (const qsizetype index = app.arguments().indexOf("--load-test"); index > 0 && index + 1 < app.arguments().size())
+        return hdr::runLoadTest(app, app.arguments().at(index + 1), app.arguments().value(index + 2));
+
+    // The catalogue lives in the user's local app data. Automated runs and
+    // --data-dir keep away from it.
+    QTemporaryDir scratch;
+    QString dataDirectory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/library-v1";
+    if (const qsizetype index = app.arguments().indexOf("--data-dir"); index > 0 && index + 1 < app.arguments().size())
+        dataDirectory = app.arguments().at(index + 1);
+    else if (app.arguments().contains("--smoke-test"))
+        dataDirectory = scratch.path();
+    hdr::AppController controller(dataDirectory);
+    // --add-folder <dir>: used by scripted runs to fill a scratch library.
+    if (const qsizetype index = app.arguments().indexOf("--add-folder"); index > 0 && index + 1 < app.arguments().size())
+        controller.addFolder(QUrl::fromLocalFile(app.arguments().at(index + 1)));
+
+    QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("app", &controller);
+    QUrl initialSource;
+    for (const QString &argument : app.arguments().mid(1)) {
+        if (!argument.startsWith("--") && !argument.endsWith(".png") && QFileInfo(argument).isFile())
+            initialSource = QUrl::fromLocalFile(QFileInfo(argument).absoluteFilePath());
+    }
+    engine.setInitialProperties({{"initialSource", initialSource}});
+    engine.loadFromModule("HDRShelf", "Main");
+    if (engine.rootObjects().isEmpty())
+        return 1;
+
+    // --screenshot <file.png>: save the window once the image is sharp, then quit.
+    // Used to review the interface without clicking through it by hand.
+    if (const qsizetype index = app.arguments().indexOf("--screenshot"); index > 0 && index + 1 < app.arguments().size()) {
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        auto *preview = window ? window->findChild<hdr::PreviewItem *>() : nullptr;
+        if (!window || !preview)
+            return 1;
+        const QString target = app.arguments().at(index + 1);
+        // Optional: --select <row> picks an asset first, --open shows it in the preview.
+        const qsizetype selectIndex = app.arguments().indexOf("--select");
+        const int row = selectIndex > 0 ? app.arguments().value(selectIndex + 1).toInt() : 0;
+        const bool open = app.arguments().contains("--open");
+        auto *poll = new QTimer(&app);
+        auto *prepared = new bool(false);
+        QObject::connect(poll, &QTimer::timeout, &app, [=, &app, &controller] {
+            if (controller.busy())
+                return;
+            if (!*prepared) {
+                *prepared = true;
+                if (preview->source().isEmpty()) {
+                    controller.assets()->select(row);
+                    if (open)
+                        QMetaObject::invokeMethod(window, "openAsset",
+                                                  Q_ARG(QVariant, controller.assets()->currentId()));
+                }
+                return;
+            }
+            if (preview->source().isEmpty() || preview->sharp() || preview->status() == hdr::PreviewItem::Error) {
+                poll->stop();
+                QTimer::singleShot(400, &app, [=, &app] {
+                    window->grabWindow().save(target);
+                    delete prepared;
+                    app.quit();
+                });
+            }
+        });
+        poll->start(100);
+    }
+
+    if (app.arguments().contains("--smoke-test"))
+        QTimer::singleShot(500, &app, &QCoreApplication::quit);
+    return app.exec();
+}
