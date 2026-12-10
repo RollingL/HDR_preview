@@ -35,6 +35,10 @@ class PreviewItem : public QQuickRhiItem {
     Q_PROPERTY(double pitch READ pitch WRITE setPitch NOTIFY viewChanged)
     Q_PROPERTY(double fieldOfView READ fieldOfView WRITE setFieldOfView NOTIFY viewChanged)
     Q_PROPERTY(int loadMilliseconds READ loadMilliseconds NOTIFY sharpChanged)
+    // Pictures of the image's light for the lighting balls, as PNG data URLs.
+    // Made at the automatic exposure; empty until ready or for non-panoramas.
+    Q_PROPERTY(QString environmentProbe READ environmentProbe NOTIFY lightProbeChanged)
+    Q_PROPERTY(QString irradianceProbe READ irradianceProbe NOTIFY lightProbeChanged)
 
 public:
     enum Status { Empty, Loading, Ready, Error };
@@ -54,6 +58,8 @@ public:
     double exposure() const { return exposure_; }
     void setExposure(double ev);
     double autoExposureValue() const { return autoExposure_; }
+    QString environmentProbe() const { return environmentProbe_; }
+    QString irradianceProbe() const { return irradianceProbe_; }
     ToneMapping toneMapping() const { return toneMapping_; }
     void setToneMapping(ToneMapping mapping);
     bool panorama() const { return panorama_; }
@@ -90,6 +96,7 @@ signals:
     void toneMappingChanged();
     void panoramaChanged();
     void imageInfoChanged();
+    void lightProbeChanged();
     void viewChanged();
 
 protected:
@@ -107,6 +114,7 @@ private:
     void setStatus(Status status, const QString &error = {});
     void prepare(std::shared_ptr<DecodedImage> decoded, std::vector<float> ownedPixels, int width, int height);
     void proxyPrepared(std::shared_ptr<GpuImage> proxy, double autoExposure);
+    void lightProbePrepared(const QString &environment, const QString &irradiance);
     void fullPrepared(std::shared_ptr<GpuImage> full);
     // Called (queued) by the renderer.
     void textureReady(quint64 generation, const QString &description);
@@ -121,6 +129,8 @@ private:
     QSize imageSize_;
     QString imageDescription_, textureDescription_;
     double autoExposure_ = 0;
+    QString environmentProbe_;
+    QString irradianceProbe_;
     int loadMilliseconds_ = 0;
     QElapsedTimer loadTimer_;
 

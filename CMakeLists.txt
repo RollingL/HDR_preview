@@ -11,6 +11,7 @@ qt_standard_project_setup(REQUIRES 6.8)
 # --- Core library: image maths and decoding. No user interface. ------------
 add_library(hdr_core STATIC
   src/core/gpu_image.cpp
+  src/core/light_probe.cpp
   src/core/pixel_math.cpp
   src/core/tile_set.cpp
   src/decode/decode_client.cpp
@@ -101,7 +102,7 @@ install(TARGETS HDRShelf RUNTIME DESTINATION .)
 # --- Tests --------------------------------------------------------------------
 include(CTest)
 if(BUILD_TESTING)
-  foreach(suite IN ITEMS pixel_math gpu_image decode library thumbnails files)
+  foreach(suite IN ITEMS pixel_math gpu_image light_probe decode library thumbnails files)
     add_executable(test_${suite} tests/test_${suite}.cpp)
     target_link_libraries(test_${suite} PRIVATE hdr_library hdr_files Qt6::Test)
     add_test(NAME ${suite} COMMAND test_${suite})
