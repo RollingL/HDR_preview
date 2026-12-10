@@ -52,7 +52,9 @@ target_link_libraries(HDRShelf PRIVATE hdr_core Qt6::GuiPrivate Qt6::Qml Qt6::Qu
 target_compile_definitions(HDRShelf PRIVATE HDRSHELF_VERSION="${PROJECT_VERSION}")
 if(MSVC)
   # CMake merges .manifest sources into the executable (long paths, per-monitor DPI).
+  # The manifest carries its own execution level, so the linker must not add one.
   target_sources(HDRShelf PRIVATE src/app/windows.manifest)
+  target_link_options(HDRShelf PRIVATE /MANIFESTUAC:NO)
 endif()
 install(TARGETS HDRShelf RUNTIME DESTINATION .)
 
