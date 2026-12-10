@@ -22,6 +22,10 @@ public:
     bool open(const QString &directory);
     QString errorString() const { return error_; }
 
+    // Small named values kept with the catalogue (e.g. the shared-assets folder).
+    QString setting(const QString &key) const;
+    void setSetting(const QString &key, const QString &value);
+
     // --- Folders ---------------------------------------------------------
     QVector<Folder> folders() const { return folders_; }
     // Returns the folder id, or 0 when the path is already covered or invalid.

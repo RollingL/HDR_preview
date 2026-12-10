@@ -1,0 +1,85 @@
+#pragma once
+#include "duplicates.h"
+#include <QObject>
+#include <QUrl>
+#include <QVariant>
+#include <atomic>
+#include <memory>
+
+namespace hdr {
+
+class AppController;
+
+// File actions offered by the interface: copying, the recycle bin, showing a
+// file in the file manager, and finding duplicates. Slow work runs in the
+// background; one job at a time.
+class FileController : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    Q_PROPERTY(QString busyText READ busyText NOTIFY busyChanged)
+    Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
+    Q_PROPERTY(QString sharedFolder READ sharedFolder NOTIFY sharedFolderChanged)
+    Q_PROPERTY(QVariantList duplicateGroups READ duplicateGroups NOTIFY duplicatesChanged)
+    Q_PROPERTY(QString duplicateSummary READ duplicateSummary NOTIFY duplicatesChanged)
+
+public:
+    explicit FileController(AppController *app);
+    ~FileController() override;
+
+    bool busy() const { return busy_; }
+    QString busyText() const { return busyText_; }
+    double progress() const { return progress_; }
+    QString sharedFolder() const;
+    QVariantList duplicateGroups() const;
+    QString duplicateSummary() const { return duplicateSummary_; }
+
+    Q_INVOKABLE void cancel();
+
+    // Shared assets: a folder (often on a network share) the team copies into.
+    Q_INVOKABLE void setSharedFolder(const QUrl &folder);
+    Q_INVOKABLE void clearSharedFolder();
+    Q_INVOKABLE void copySelectionToShared();
+    Q_INVOKABLE void copySelectionTo(const QUrl &folder);
+
+    Q_INVOKABLE void reveal(qint64 assetId);
+    Q_INVOKABLE void copyPath(qint64 assetId);
+    // Present files go to the recycle bin; entries whose file is already gone
+    // are simply dropped from the library.
+    Q_INVOKABLE void trashSelection();
+
+    Q_INVOKABLE void findDuplicates();
+    Q_INVOKABLE void clearDuplicates();
+    // Marks one copy for removal; refuses to mark the last unmarked copy of a group.
+    Q_INVOKABLE void markDuplicate(int group, int file, bool marked);
+    Q_INVOKABLE int markedCount() const;
+    Q_INVOKABLE void trashMarkedDuplicates();
+
+signals:
+    void busyChanged();
+    void progressChanged();
+    void sharedFolderChanged();
+    void duplicatesChanged();
+    // A finished job's summary, for a message box. `details` may be empty.
+    void finished(const QString &summary, const QString &details);
+
+private:
+    struct MarkedGroup {
+        DuplicateGroup group;
+        QVector<bool> marked;
+    };
+
+    bool begin(const QString &text);
+    void end(const QString &summary, const QStringList &details = {});
+    void copySelection(const QString &directory);
+    void setProgress(double value);
+
+    AppController *app_;
+    bool busy_ = false;
+    QString busyText_;
+    double progress_ = 0;
+    std::shared_ptr<std::atomic_bool> cancelled_;
+    QVector<MarkedGroup> duplicates_;
+    QString duplicateSummary_;
+};
+
+} // namespace hdr

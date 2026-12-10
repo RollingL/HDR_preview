@@ -10,6 +10,8 @@ FocusScope {
     property int tileSize: 200
     signal openRequested(var assetId)
     signal newCollectionRequested()
+    signal copyToRequested()
+    signal trashRequested()
 
     function moveSelection(delta) {
         const current = app.assets.rowOf(app.assets.currentId)
@@ -51,6 +53,32 @@ FocusScope {
                 onTriggered: root.newCollectionRequested()
             }
         }
+        MenuSeparator {}
+        MenuItem {
+            text: "打开所在文件夹"
+            enabled: app.assets.selectionCount === 1
+            onTriggered: files.reveal(app.assets.currentId)
+        }
+        MenuItem {
+            text: "复制文件路径"
+            enabled: app.assets.selectionCount === 1
+            onTriggered: files.copyPath(app.assets.currentId)
+        }
+        MenuItem {
+            text: "复制到公用素材"
+            enabled: files.sharedFolder !== "" && !files.busy
+            onTriggered: files.copySelectionToShared()
+        }
+        MenuItem {
+            text: "复制到文件夹…"
+            enabled: !files.busy
+            onTriggered: root.copyToRequested()
+        }
+        MenuItem {
+            text: "移到回收站…"
+            enabled: !files.busy
+            onTriggered: root.trashRequested()
+        }
         MenuItem {
             text: "从这个合集移出"
             visible: app.scopeKind === "collection"
@@ -88,6 +116,8 @@ FocusScope {
                 root.openRequested(app.assets.currentId)
             else if (event.key === Qt.Key_A && (event.modifiers & Qt.ControlModifier))
                 app.assets.selectAll()
+            else if (event.key === Qt.Key_Delete && app.assets.selectionCount > 0)
+                root.trashRequested()
             else
                 return
             event.accepted = true

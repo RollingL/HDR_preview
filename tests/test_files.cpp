@@ -1,0 +1,139 @@
+#include "duplicates.h"
+#include "file_operations.h"
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace hdr;
+
+namespace {
+
+void write(const QString &path, const QByteArray &content)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(content);
+}
+
+QByteArray read(const QString &path)
+{
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+// Large enough that the first and last sampled parts do not cover it all.
+QByteArray bigContent(char fill, char middle = 0)
+{
+    QByteArray content(900 * 1024, fill);
+    if (middle)
+        content[450 * 1024] = middle;
+    return content;
+}
+
+} // namespace
+
+class FilesTest : public QObject {
+    Q_OBJECT
+private slots:
+    void identicalComparesEveryByte()
+    {
+        QTemporaryDir dir;
+        const std::atomic_bool cancelled{false};
+        write(dir.filePath("a"), bigContent('x'));
+        write(dir.filePath("b"), bigContent('x'));
+        write(dir.filePath("c"), bigContent('x', 'y'));
+        write(dir.filePath("d"), "short");
+        QVERIFY(filesIdentical(dir.filePath("a"), dir.filePath("b"), cancelled));
+        QVERIFY(!filesIdentical(dir.filePath("a"), dir.filePath("c"), cancelled));
+        QVERIFY(!filesIdentical(dir.filePath("a"), dir.filePath("d"), cancelled));
+        QVERIFY(!filesIdentical(dir.filePath("a"), dir.filePath("missing"), cancelled));
+    }
+
+    void copyNeverOverwrites()
+    {
+        QTemporaryDir dir;
+        const std::atomic_bool cancelled{false};
+        const QString source = dir.filePath("from/sky.hdr");
+        const QString target = dir.filePath("to");
+        write(source, "original");
+
+        CopyResult result = copyInto(source, target, cancelled);
+        QCOMPARE(result.outcome, CopyOutcome::Copied);
+        QCOMPARE(read(dir.filePath("to/sky.hdr")), QByteArray("original"));
+
+        // The same file again: nothing new is written.
+        result = copyInto(source, target, cancelled);
+        QCOMPARE(result.outcome, CopyOutcome::AlreadyThere);
+        QCOMPARE(QDir(target).entryList(QDir::Files).size(), 1);
+
+        // A different file under the same name: both are kept.
+        write(source, "changed!");
+        result = copyInto(source, target, cancelled);
+        QCOMPARE(result.outcome, CopyOutcome::Copied);
+        QCOMPARE(QFileInfo(result.target).fileName(), QString("sky (2).hdr"));
+        QCOMPARE(read(dir.filePath("to/sky.hdr")), QByteArray("original"));
+        QCOMPARE(read(result.target), QByteArray("changed!"));
+        QVERIFY(QFile::exists(source));
+        QVERIFY(QDir(target).entryList({"*.part"}).isEmpty());
+    }
+
+    void copyReportsFailuresAndCancelling()
+    {
+        QTemporaryDir dir;
+        const std::atomic_bool cancelled{false};
+        QCOMPARE(copyInto(dir.filePath("missing.hdr"), dir.filePath("to"), cancelled).outcome, CopyOutcome::Failed);
+
+        write(dir.filePath("a.hdr"), "data");
+        const std::atomic_bool stop{true};
+        QCOMPARE(copyInto(dir.filePath("a.hdr"), dir.filePath("to"), stop).outcome, CopyOutcome::Cancelled);
+        QVERIFY(QDir(dir.filePath("to")).entryList(QDir::Files).isEmpty());
+    }
+
+    void duplicatesNeedIdenticalBytes()
+    {
+        QTemporaryDir dir;
+        const std::atomic_bool cancelled{false};
+        write(dir.filePath("a.exr"), bigContent('x'));
+        write(dir.filePath("sub/b.exr"), bigContent('x'));
+        write(dir.filePath("c.exr"), bigContent('x', 'y')); // same size, same start and end
+        write(dir.filePath("d.exr"), bigContent('z'));      // same size only
+        write(dir.filePath("e.hdr"), "small");
+        write(dir.filePath("f.hdr"), "small");
+        write(dir.filePath("g.hdr"), "other");
+        QVector<FileEntry> files;
+        qint64 id = 1;
+        for (const char *name : {"a.exr", "sub/b.exr", "c.exr", "d.exr", "e.hdr", "f.hdr", "g.hdr", "gone.hdr"})
+            files.append({id++, dir.filePath(name), 0});
+
+        double lastProgress = 0;
+        const DuplicateReport report = findDuplicates(files, cancelled, [&](double done) { lastProgress = done; });
+        QVERIFY(!report.cancelled);
+        QCOMPARE(report.groups.size(), 2);
+        QCOMPARE(report.groups[0].files.size(), 2); // the big pair comes first
+        QCOMPARE(report.groups[0].files[0].id, 1);
+        QCOMPARE(report.groups[0].files[1].id, 2);
+        QCOMPARE(report.groups[1].files.size(), 2);
+        QCOMPARE(report.groups[1].files[0].id, 5);
+        QVERIFY(lastProgress > 0);
+
+        const std::atomic_bool stop{true};
+        QVERIFY(findDuplicates(files, stop).cancelled);
+    }
+
+    void trashKeepsTheFileRecoverable()
+    {
+        // Only on build servers: a developer's own recycle bin is left alone.
+        if (!qEnvironmentVariableIsSet("CI"))
+            QSKIP("runs on CI only");
+        QTemporaryDir dir;
+        const QString path = dir.filePath("hdrshelf-test-delete-me.hdr");
+        write(path, "x");
+        QString error;
+        QVERIFY2(moveToTrash(path, &error), qPrintable(error));
+        QVERIFY(!QFile::exists(path));
+        QVERIFY(!moveToTrash(path, &error)); // already gone
+    }
+};
+
+QTEST_GUILESS_MAIN(FilesTest)
+#include "test_files.moc"

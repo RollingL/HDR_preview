@@ -1,0 +1,132 @@
+#include "file_operations.h"
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QProcess>
+#include <cstring>
+
+namespace hdr {
+
+namespace {
+constexpr qint64 ChunkBytes = 8LL * 1024 * 1024;
+}
+
+bool moveToTrash(const QString &path, QString *error)
+{
+    QFile file(path);
+    if (!file.exists()) {
+        *error = "文件不存在";
+        return false;
+    }
+    if (!file.moveToTrash()) {
+        *error = file.errorString().isEmpty() ? QStringLiteral("无法移到回收站") : file.errorString();
+        return false;
+    }
+    return true;
+}
+
+bool revealInFileManager(const QString &path)
+{
+#if defined(Q_OS_WIN)
+    // explorer.exe parses its own command line: the path must stay one quoted argument.
+    QProcess process;
+    process.setProgram("explorer.exe");
+    process.setNativeArguments("/select,\"" + QDir::toNativeSeparators(path) + "\"");
+    return process.startDetached();
+#elif defined(Q_OS_MACOS)
+    return QProcess::startDetached("open", {"-R", path});
+#else
+    return QProcess::startDetached("xdg-open", {QFileInfo(path).absolutePath()});
+#endif
+}
+
+bool filesIdentical(const QString &a, const QString &b, const std::atomic_bool &cancelled)
+{
+    QFile first(a), second(b);
+    if (!first.open(QIODevice::ReadOnly) || !second.open(QIODevice::ReadOnly))
+        return false;
+    if (first.size() != second.size())
+        return false;
+    QByteArray left(ChunkBytes, Qt::Uninitialized), right(ChunkBytes, Qt::Uninitialized);
+    while (true) {
+        if (cancelled.load(std::memory_order_relaxed))
+            return false;
+        const qint64 readLeft = first.read(left.data(), ChunkBytes);
+        const qint64 readRight = second.read(right.data(), ChunkBytes);
+        if (readLeft < 0 || readLeft != readRight)
+            return false;
+        if (readLeft == 0)
+            return true;
+        if (std::memcmp(left.constData(), right.constData(), size_t(readLeft)) != 0)
+            return false;
+    }
+}
+
+CopyResult copyInto(const QString &source, const QString &directory, const std::atomic_bool &cancelled)
+{
+    CopyResult result;
+    const QFileInfo sourceInfo(source);
+    QFile input(source);
+    if (!input.open(QIODevice::ReadOnly)) {
+        result.error = "无法读取：" + input.errorString();
+        return result;
+    }
+    if (!QDir().mkpath(directory)) {
+        result.error = "无法创建目标文件夹";
+        return result;
+    }
+
+    // Find a free name, or an identical file that is already there.
+    const QDir target(directory);
+    QString name = sourceInfo.fileName();
+    for (int number = 2; QFileInfo::exists(target.filePath(name)); ++number) {
+        if (filesIdentical(source, target.filePath(name), cancelled)) {
+            result.outcome = CopyOutcome::AlreadyThere;
+            result.target = target.filePath(name);
+            return result;
+        }
+        if (cancelled.load()) {
+            result.outcome = CopyOutcome::Cancelled;
+            return result;
+        }
+        name = QString("%1 (%2).%3").arg(sourceInfo.completeBaseName()).arg(number).arg(sourceInfo.suffix());
+    }
+    result.target = target.filePath(name);
+
+    const QString partial = result.target + ".part";
+    QFile output(partial);
+    if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+        result.error = "无法写入目标文件夹：" + output.errorString();
+        return result;
+    }
+    QByteArray chunk(ChunkBytes, Qt::Uninitialized);
+    qint64 written = 0;
+    bool ok = true;
+    while (ok) {
+        if (cancelled.load(std::memory_order_relaxed)) {
+            result.outcome = CopyOutcome::Cancelled;
+            ok = false;
+            break;
+        }
+        const qint64 count = input.read(chunk.data(), ChunkBytes);
+        if (count == 0)
+            break;
+        ok = count > 0 && output.write(chunk.constData(), count) == count;
+        written += count;
+    }
+    ok = ok && output.flush() && written == sourceInfo.size();
+    output.close();
+    // Another program may have created the final name meanwhile: rename refuses to replace it.
+    if (ok && !QFile::rename(partial, result.target))
+        ok = false;
+    if (!ok) {
+        QFile::remove(partial);
+        if (result.outcome != CopyOutcome::Cancelled)
+            result.error = output.errorString().isEmpty() ? QStringLiteral("复制失败") : "复制失败：" + output.errorString();
+        return result;
+    }
+    result.outcome = CopyOutcome::Copied;
+    return result;
+}
+
+} // namespace hdr

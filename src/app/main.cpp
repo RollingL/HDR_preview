@@ -1,5 +1,6 @@
 #include "app_controller.h"
 #include "decode_worker.h"
+#include "file_controller.h"
 #include "preview_item.h"
 #include "self_test.h"
 #include "thumbnail_worker.h"
@@ -70,12 +71,14 @@ int main(int argc, char **argv)
     else if (app.arguments().contains("--smoke-test"))
         dataDirectory = scratch.path();
     hdr::AppController controller(dataDirectory);
+    hdr::FileController files(&controller);
     // --add-folder <dir>: used by scripted runs to fill a scratch library.
     if (const qsizetype index = app.arguments().indexOf("--add-folder"); index > 0 && index + 1 < app.arguments().size())
         controller.addFolder(QUrl::fromLocalFile(app.arguments().at(index + 1)));
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("app", &controller);
+    engine.rootContext()->setContextProperty("files", &files);
     QUrl initialSource;
     for (const QString &argument : app.arguments().mid(1)) {
         if (!argument.startsWith("--") && !argument.endsWith(".png") && QFileInfo(argument).isFile())
