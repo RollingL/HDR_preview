@@ -10,6 +10,7 @@ Item {
 
     signal openRequested(var assetId)
     property real tileSize: 280
+    property bool listMode: false
 
     NameDialog {
         id: newCollection
@@ -71,6 +72,8 @@ Item {
             newCollection.open()
         else if (what === "duplicates")
             duplicatesDialog.open()
+        else if (what === "list")
+            root.listMode = true
     }
 
     RowLayout {
@@ -139,6 +142,7 @@ Item {
                 // Thumbnail size. Ctrl + wheel over the grid does the same.
                 RowLayout {
                     spacing: 6
+                    visible: !root.listMode
                     Icon {
                         name: "zoomOut"
                         size: 15
@@ -161,10 +165,38 @@ Item {
                         color: Theme.textSecondary
                     }
                 }
+                // Large thumbnails or one asset per line.
+                Rectangle {
+                    implicitWidth: viewToggle.implicitWidth + 6
+                    implicitHeight: Theme.controlHeight
+                    radius: Theme.radius
+                    color: Theme.field
+                    Row {
+                        id: viewToggle
+                        anchors.centerIn: parent
+                        spacing: 2
+                        Repeater {
+                            model: [{ icon: "grid", list: false, tip: "网格" }, { icon: "list", list: true, tip: "列表" }]
+                            HsButton {
+                                required property var modelData
+                                kind: "ghost"
+                                implicitHeight: Theme.controlHeight - 6
+                                implicitWidth: Theme.controlHeight
+                                iconName: modelData.icon
+                                iconColor: root.listMode === modelData.list ? Theme.accent : Theme.textSecondary
+                                Accessible.name: modelData.tip
+                                ToolTip.visible: hovered
+                                ToolTip.text: modelData.tip
+                                onClicked: root.listMode = modelData.list
+                            }
+                        }
+                    }
+                }
             }
 
             AssetGrid {
                 id: grid
+                listMode: root.listMode
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 focus: true
