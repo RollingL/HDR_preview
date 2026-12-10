@@ -82,11 +82,11 @@ Item {
             Layout.fillHeight: true
             spacing: 0
 
-            // Toolbar: what is shown, then search, filters, sorting, size.
+            // First row: what is shown, and search.
             RowLayout {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 56
-                Layout.maximumHeight: 56
+                Layout.preferredHeight: 52
+                Layout.maximumHeight: 52
                 Layout.leftMargin: 20
                 Layout.rightMargin: 20
                 spacing: 10
@@ -97,7 +97,7 @@ Item {
                     font.pixelSize: 17
                     font.weight: Font.DemiBold
                     elide: Text.ElideMiddle
-                    Layout.maximumWidth: 200
+                    Layout.maximumWidth: 360
                 }
                 Text {
                     text: app.assets.count + " 个"
@@ -108,14 +108,25 @@ Item {
                 }
                 HsTextField {
                     Layout.fillWidth: true
-                    Layout.preferredWidth: 200
-                    Layout.minimumWidth: 110
-                    Layout.maximumWidth: 220
+                    Layout.preferredWidth: 320
+                    Layout.minimumWidth: 140
+                    Layout.maximumWidth: 320
                     iconName: "search"
                     placeholderText: "搜索名称、标签、备注"
                     text: app.search
                     onTextEdited: app.search = text
                 }
+            }
+            // Second row: filters and sorting on the left, thumbnail size on the right.
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 44
+                Layout.maximumHeight: 44
+                Layout.leftMargin: 20
+                Layout.rightMargin: 20
+                Layout.bottomMargin: 8
+                spacing: 10
+
                 HsComboBox {
                     Layout.preferredWidth: 104
                     active: currentIndex > 0
@@ -148,6 +159,9 @@ Item {
                     ToolTip.visible: hovered
                     ToolTip.text: app.sortDescending ? "现在从大到小，点一下反过来" : "现在从小到大，点一下反过来"
                     onClicked: app.sortDescending = !app.sortDescending
+                }
+                Item {
+                    Layout.fillWidth: true
                 }
                 // Thumbnail size. Ctrl + wheel over the grid does the same.
                 RowLayout {
