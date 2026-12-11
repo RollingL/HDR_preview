@@ -42,6 +42,9 @@ public:
     qint64 addFolder(const QString &path);
     // Forgets the folder and its assets (including their tags and notes). Files stay on disk.
     bool removeFolder(qint64 folderId);
+    // Changes only the upper and lower case of a folder's path (and of that
+    // part of its assets' paths). Anything else is refused.
+    bool recaseFolder(qint64 folderId, const QString &path);
 
     // Stores what a finished scan found. When the folder was unreachable
     // nothing is changed except its offline flag. Files that disappeared are
@@ -111,6 +114,9 @@ private:
 
 // Forward slashes, no trailing slash, no "." or ".." parts.
 QString normalizedPath(const QString &path);
+// The path spelled the way the disk spells it ("d:/hdri" -> "D:/HDRI").
+// Parts that do not exist are kept as given.
+QString trueCasePath(const QString &path);
 // True when `path` is `folder` itself or lies inside it.
 bool isInside(const QString &path, const QString &folder);
 

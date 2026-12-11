@@ -36,6 +36,10 @@ AppController::AppController(const QString &dataDirectory, QObject *parent)
 {
     if (!library_.open(dataDirectory))
         error_ = "无法打开图库数据：" + library_.errorString();
+    // HDR Shelf 0.5.x kept folder paths in lower case, and they came over that
+    // way. Show them the way the disk spells them.
+    for (const Folder &folder : library_.folders())
+        library_.recaseFolder(folder.id, trueCasePath(folder.path));
     model_ = new AssetListModel(&library_, &thumbnails_, this);
 
     connect(&library_, &Library::foldersChanged, this, &AppController::sidebarChanged);
@@ -374,7 +378,7 @@ QString AppController::statusText() const
 
 bool AppController::addFolder(const QUrl &folder)
 {
-    const QString path = folder.isLocalFile() ? folder.toLocalFile() : folder.toString();
+    const QString path = trueCasePath(folder.isLocalFile() ? folder.toLocalFile() : folder.toString());
     const qint64 id = library_.addFolder(path);
     if (id == 0)
         return false;
@@ -456,6 +460,15 @@ void AppController::requestThumbnails(qint64 folderId)
 void AppController::setSelectionFavorite(bool favorite)
 {
     library_.setFavorite(model_->selectedIds(), favorite);
+}
+
+bool AppController::selectionAllFavorite() const
+{
+    const QVector<qint64> ids = model_->selectedIds();
+    return !ids.isEmpty() && std::all_of(ids.begin(), ids.end(), [&](qint64 id) {
+        const Asset *asset = library_.asset(id);
+        return asset && asset->favorite;
+    });
 }
 
 void AppController::addTagToSelection(const QString &tag)

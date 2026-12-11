@@ -100,6 +100,8 @@ public:
 
     // Actions on the selected assets.
     Q_INVOKABLE void setSelectionFavorite(bool favorite);
+    // True when every selected asset is a favourite.
+    Q_INVOKABLE bool selectionAllFavorite() const;
     Q_INVOKABLE void addTagToSelection(const QString &tag);
     Q_INVOKABLE void removeTagFromSelection(const QString &tag);
     Q_INVOKABLE void addSelectionToCollection(qint64 collectionId);

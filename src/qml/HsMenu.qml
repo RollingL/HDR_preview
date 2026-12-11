@@ -7,7 +7,11 @@ Menu {
 
     padding: 5
     overlap: 4
-    delegate: HsMenuItem {}
+    // Shown on the entry that opens this menu, when it is a sub-menu.
+    property string iconName
+    delegate: HsMenuItem {
+        iconName: subMenu && subMenu.iconName !== undefined ? subMenu.iconName : ""
+    }
 
     background: Rectangle {
         implicitWidth: 220

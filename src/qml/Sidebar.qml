@@ -67,10 +67,23 @@ Rectangle {
     HsMenu {
         id: sharedMenu
         HsMenuItem {
+            iconName: "folderOpen"
+            text: "打开所在位置"
+            onTriggered: files.revealFolder(files.sharedFolder)
+        }
+        HsMenuItem {
+            iconName: "refresh"
+            text: "重新扫描"
+            onTriggered: app.rescanAll()
+        }
+        HsMenuSeparator {}
+        HsMenuItem {
+            iconName: "edit"
             text: "更换位置…"
             onTriggered: sharedDialog.open()
         }
         HsMenuItem {
+            iconName: "close"
             text: "不再作为公用素材"
             onTriggered: files.clearSharedFolder()
         }
@@ -126,6 +139,7 @@ Rectangle {
         property var collectionId: 0
         property string collectionName
         HsMenuItem {
+            iconName: "edit"
             text: "重命名…"
             onTriggered: {
                 renameCollection.collectionId = collectionMenu.collectionId
@@ -133,7 +147,9 @@ Rectangle {
                 renameCollection.open()
             }
         }
+        HsMenuSeparator {}
         HsMenuItem {
+            iconName: "trash"
             text: "删除合集"
             danger: true
             onTriggered: {
@@ -149,14 +165,18 @@ Rectangle {
         property string path
         property bool isRoot: true
         HsMenuItem {
+            iconName: "folderOpen"
             text: "打开所在位置"
             onTriggered: files.revealFolder(folderMenu.path)
         }
         HsMenuItem {
+            iconName: "refresh"
             text: "重新扫描"
             onTriggered: app.rescanAll()
         }
+        HsMenuSeparator {}
         HsMenuItem {
+            iconName: "eyeOff"
             text: "排除这个子文件夹…"
             visible: !folderMenu.isRoot
             height: visible ? implicitHeight : 0
@@ -166,6 +186,7 @@ Rectangle {
             }
         }
         HsMenuItem {
+            iconName: "minus"
             text: "从图库移除…"
             danger: true
             visible: folderMenu.isRoot

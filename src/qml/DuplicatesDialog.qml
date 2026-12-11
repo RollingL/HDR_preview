@@ -45,7 +45,11 @@ HsDialog {
             Layout.fillWidth: true
             spacing: 10
             HsButton {
-                text: files.busy ? "取消" : "开始查找"
+                // Once there are results, searching again is the lesser action.
+                visible: files.busy || files.duplicateGroups.length > 0 || files.duplicateSummary !== ""
+                kind: files.busy ? "plain" : "primary"
+                iconName: files.busy ? "" : "search"
+                text: files.busy ? "取消" : "重新查找"
                 onClicked: files.busy ? files.cancel() : files.findDuplicates()
             }
             HsProgressBar {
@@ -60,8 +64,42 @@ HsDialog {
             }
         }
 
+        // Before the first search: one large button in the middle.
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: !files.busy && files.duplicateGroups.length === 0 && files.duplicateSummary === ""
+            Column {
+                anchors.centerIn: parent
+                spacing: 14
+                Icon {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    name: "copies"
+                    size: 40
+                    color: Theme.textSecondary
+                }
+                HsButton {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    kind: "primary"
+                    iconName: "search"
+                    implicitHeight: 42
+                    leftPadding: 22
+                    font.pixelSize: 15
+                    text: "开始查找"
+                    onClicked: files.findDuplicates()
+                }
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    color: Theme.textSecondary
+                    font.pixelSize: 12
+                    text: "图库里现在有 " + app.totalCount + " 个素材"
+                }
+            }
+        }
+
         ListView {
             id: groupList
+            visible: files.busy || files.duplicateGroups.length > 0 || files.duplicateSummary !== ""
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true

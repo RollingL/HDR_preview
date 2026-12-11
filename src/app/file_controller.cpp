@@ -80,7 +80,7 @@ QString FileController::sharedFolder() const
 
 void FileController::setSharedFolder(const QUrl &folder)
 {
-    const QString path = normalizedPath(folder.isLocalFile() ? folder.toLocalFile() : folder.toString());
+    const QString path = trueCasePath(folder.isLocalFile() ? folder.toLocalFile() : folder.toString());
     if (path.isEmpty() || path.compare(sharedFolder(), Qt::CaseInsensitive) == 0)
         return;
     clearSharedFolder();
@@ -121,6 +121,19 @@ void FileController::clearSharedFolder()
     }
     emit sharedFolderChanged();
     emit app_->sidebarChanged();
+}
+
+bool FileController::selectionInShared() const
+{
+    const QString shared = sharedFolder();
+    if (shared.isEmpty())
+        return false;
+    for (qint64 id : app_->assets()->selectedIds()) {
+        const Asset *asset = app_->library()->asset(id);
+        if (asset && isInside(asset->path, shared))
+            return true;
+    }
+    return false;
 }
 
 void FileController::copySelectionToShared()
@@ -240,7 +253,7 @@ void FileController::dragSelection()
 
 void FileController::trashSelection()
 {
-    if (busy_)
+    if (busy_ || selectionInShared())
         return;
     QVector<qint64> removed;
     QStringList problems;

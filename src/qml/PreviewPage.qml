@@ -58,6 +58,9 @@ FocusScope {
         function onCountChanged() { root.revision++ }
     }
 
+    // The buttons here take no keyboard focus (focusPolicy), so the keys
+    // below always reach this page; otherwise Space would press whichever
+    // button was clicked last.
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape)
             root.closeRequested()
@@ -141,6 +144,7 @@ FocusScope {
         spacing: 10
 
         HsButton {
+            focusPolicy: Qt.NoFocus
             kind: "overlay"
             implicitHeight: 36
             iconName: "back"
@@ -185,6 +189,7 @@ FocusScope {
             Layout.fillWidth: true
         }
         HsButton {
+            focusPolicy: Qt.NoFocus
             visible: root.assetId !== 0
             kind: "overlay"
             implicitHeight: 36
@@ -198,6 +203,7 @@ FocusScope {
             onClicked: app.setFavorite(root.assetId, !root.favorite)
         }
         HsButton {
+            focusPolicy: Qt.NoFocus
             visible: root.assetId !== 0
             kind: "overlay"
             implicitHeight: 36
@@ -210,6 +216,7 @@ FocusScope {
             onClicked: root.step(-1)
         }
         HsButton {
+            focusPolicy: Qt.NoFocus
             visible: root.assetId !== 0
             kind: "overlay"
             implicitHeight: 36
@@ -345,6 +352,7 @@ FocusScope {
                     Repeater {
                         model: [{ text: "平面", panorama: false }, { text: "360°", panorama: true }]
                         HsButton {
+                            focusPolicy: Qt.NoFocus
                             required property var modelData
                             readonly property bool on: preview.panorama === modelData.panorama
                             width: 62
@@ -398,6 +406,7 @@ FocusScope {
             }
 
             CheckBox {
+                focusPolicy: Qt.NoFocus
                 id: autoExposure
                 text: "自动"
                 // Remembered across restarts, like the tone mapping.
@@ -430,6 +439,7 @@ FocusScope {
                 }
             }
             HsComboBox {
+                focusPolicy: Qt.NoFocus
                 Layout.preferredWidth: 118
                 implicitHeight: 40
                 model: ["Reinhard", "线性截断"]
@@ -441,11 +451,13 @@ FocusScope {
                 Component.onCompleted: preview.toneMapping = Number(app.preference("toneMapping", "0"))
             }
             HsButton {
+                focusPolicy: Qt.NoFocus
                 implicitHeight: 40
                 text: preview.panorama ? "重置视角" : "适应窗口"
                 onClicked: preview.resetView()
             }
             HsButton {
+                focusPolicy: Qt.NoFocus
                 implicitHeight: 40
                 visible: !preview.panorama
                 text: preview.status === PreviewItem.Ready ? Math.round(preview.zoom * 100) + "%" : "100%"

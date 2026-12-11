@@ -42,6 +42,9 @@ public:
     Q_INVOKABLE void setSharedFolder(const QUrl &folder);
     Q_INVOKABLE void clearSharedFolder();
     Q_INVOKABLE void copySelectionToShared();
+    // True when a selected asset lies in the shared folder. Those are not
+    // copied into it again and not sent to the recycle bin from here.
+    Q_INVOKABLE bool selectionInShared() const;
     Q_INVOKABLE void copySelectionTo(const QUrl &folder);
 
     Q_INVOKABLE void reveal(qint64 assetId);

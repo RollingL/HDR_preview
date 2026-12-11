@@ -110,8 +110,11 @@ Item {
             duplicatesDialog.open()
         else if (what === "list")
             root.listMode = true
-        else if (what === "settings")
+        else if (what.startsWith("settings")) {
+            // "settings", "settings1", "settings2"...: the page to show.
+            settingsDialog.page = what.length > 8 ? Number(what.substring(8)) : 0
             settingsDialog.open()
+        }
         else if (what === "trash")
             confirmTrash.open()
         else if (what === "sort")

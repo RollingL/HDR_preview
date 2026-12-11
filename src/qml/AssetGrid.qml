@@ -30,26 +30,37 @@ FocusScope {
 
     HsMenu {
         id: contextMenu
+        // Looked up when the menu opens: what the selection is.
+        property bool allFavorite: false
+        property bool inShared: false
+        onAboutToShow: {
+            allFavorite = app.selectionAllFavorite()
+            inShared = files.selectionInShared()
+        }
+
+        // --- Look at it ---
         HsMenuItem {
+            iconName: "eye"
             text: "打开预览"
             enabled: app.assets.selectionCount === 1
             onTriggered: root.openRequested(app.assets.currentId)
         }
+        HsMenuSeparator {}
+        // --- Organise ---
         HsMenuItem {
-            text: "加入收藏"
-            onTriggered: app.setSelectionFavorite(true)
-        }
-        HsMenuItem {
-            text: "取消收藏"
-            onTriggered: app.setSelectionFavorite(false)
+            iconName: "star"
+            text: contextMenu.allFavorite ? "取消收藏" : "加入收藏"
+            onTriggered: app.setSelectionFavorite(!contextMenu.allFavorite)
         }
         HsMenu {
             id: collectionSubmenu
             title: "加入合集"
+            iconName: "layers"
             Instantiator {
                 model: app.collections
                 delegate: HsMenuItem {
                     required property var modelData
+                    iconName: "layers"
                     text: modelData.name
                     onTriggered: app.addSelectionToCollection(modelData.id)
                 }
@@ -57,48 +68,62 @@ FocusScope {
                 onObjectRemoved: (index, object) => collectionSubmenu.removeItem(object)
             }
             HsMenuItem {
+                iconName: "plus"
                 text: "新建合集…"
                 onTriggered: root.newCollectionRequested()
             }
         }
-        MenuSeparator {
-            padding: 4
-            contentItem: Rectangle {
-                implicitHeight: 1
-                color: Theme.fieldLine
-            }
-        }
         HsMenuItem {
+            iconName: "minus"
+            text: "从这个合集移出"
+            visible: app.scopeKind === "collection"
+            height: visible ? implicitHeight : 0
+            onTriggered: app.removeSelectionFromCollection(app.scopeValue)
+        }
+        HsMenuSeparator {}
+        // --- The file ---
+        HsMenuItem {
+            iconName: "folderOpen"
             text: "打开所在文件夹"
             enabled: app.assets.selectionCount === 1
             onTriggered: files.reveal(app.assets.currentId)
         }
         HsMenuItem {
+            iconName: "copy"
             text: "复制文件路径"
             enabled: app.assets.selectionCount === 1
             onTriggered: files.copyPath(app.assets.currentId)
         }
+        HsMenuSeparator {}
+        // --- Copies ---
         HsMenuItem {
+            iconName: "shared"
             text: "复制到公用素材"
+            // Not for what already is in the shared folder.
+            visible: !contextMenu.inShared
+            height: visible ? implicitHeight : 0
             enabled: files.sharedFolder !== "" && !files.busy
             onTriggered: files.copySelectionToShared()
         }
         HsMenuItem {
+            iconName: "saveTo"
             text: "复制到文件夹…"
             enabled: !files.busy
             onTriggered: root.copyToRequested()
         }
-        HsMenuItem {
-            text: "移到回收站…"
-            danger: true
-            enabled: !files.busy
-            onTriggered: root.trashRequested()
+        // --- Delete: shared assets belong to the team and are not removed from here ---
+        HsMenuSeparator {
+            visible: !contextMenu.inShared
+            height: visible ? implicitHeight : 0
         }
         HsMenuItem {
-            text: "从这个合集移出"
-            visible: app.scopeKind === "collection"
+            iconName: "trash"
+            text: "移到回收站…"
+            danger: true
+            visible: !contextMenu.inShared
             height: visible ? implicitHeight : 0
-            onTriggered: app.removeSelectionFromCollection(app.scopeValue)
+            enabled: !files.busy
+            onTriggered: root.trashRequested()
         }
     }
 
@@ -167,7 +192,7 @@ FocusScope {
                 root.openRequested(app.assets.currentId)
             else if (event.key === Qt.Key_A && (event.modifiers & Qt.ControlModifier))
                 app.assets.selectAll()
-            else if (event.key === Qt.Key_Delete && app.assets.selectionCount > 0)
+            else if (event.key === Qt.Key_Delete && app.assets.selectionCount > 0 && !files.selectionInShared())
                 root.trashRequested()
             else
                 return
