@@ -14,7 +14,15 @@ HsDialog {
     footer: Item {
         implicitHeight: 4
     }
+    // Double-clicking a file asks for its preview.
+    signal openRequested(var assetId)
+    // Set before closing to make room for the preview: the list stays.
+    property bool keepResults: false
     onClosed: {
+        if (keepResults) {
+            keepResults = false
+            return
+        }
         files.cancel()
         files.clearDuplicates()
     }
@@ -30,7 +38,7 @@ HsDialog {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: Theme.textSecondary
-            text: "逐字节比较图库里的文件，内容完全一样才算重复。勾选要清理的副本，它们会被移到回收站；每组至少保留一份。"
+            text: "逐字节比较图库里的文件，内容完全一样才算重复，公用素材里的文件不参与比较。勾选要清理的副本，它们会被移到回收站；每组至少保留一份。双击路径可以打开预览。"
         }
 
         RowLayout {
@@ -84,13 +92,30 @@ HsDialog {
                     }
                     Repeater {
                         model: groupItem.modelData.files
-                        CheckBox {
+                        RowLayout {
+                            id: fileRow
                             required property int index
                             required property var modelData
                             Layout.fillWidth: true
-                            text: modelData.path
-                            checked: modelData.marked
-                            onToggled: files.markDuplicate(groupItem.index, index, checked)
+                            spacing: 8
+                            HsCheckBox {
+                                checked: fileRow.modelData.marked
+                                onToggled: files.markDuplicate(groupItem.index, fileRow.index, checked)
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 26
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideMiddle
+                                text: fileRow.modelData.path
+                                color: pathMouse.containsMouse ? Theme.textPrimary : Theme.textBody
+                                MouseArea {
+                                    id: pathMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    onDoubleClicked: root.openRequested(fileRow.modelData.id)
+                                }
+                            }
                         }
                     }
                 }

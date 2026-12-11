@@ -45,19 +45,20 @@ Item {
         onAccepted: files.copySelectionTo(selectedFolder)
     }
 
-    MessageDialog {
+    HsMessage {
         id: confirmTrash
         title: "移到回收站"
         text: "把选中的 " + app.assets.selectionCount + " 个文件移到回收站？"
         informativeText: "文件可以从系统回收站里恢复，但它们在图库里的标签、备注和收藏记录会被清除。"
-        buttons: MessageDialog.Ok | MessageDialog.Cancel
+        acceptText: "移到回收站"
+        danger: true
         onAccepted: files.trashSelection()
     }
 
-    MessageDialog {
+    HsMessage {
         id: resultDialog
         title: "HDR Shelf"
-        buttons: MessageDialog.Ok
+        rejectText: ""
     }
 
     Connections {
@@ -74,6 +75,21 @@ Item {
     }
     DuplicatesDialog {
         id: duplicatesDialog
+        // The dialog steps aside for the preview and comes back afterwards.
+        onOpenRequested: assetId => {
+            root.resumeDuplicates = true
+            duplicatesDialog.keepResults = true
+            duplicatesDialog.close()
+            root.openRequested(assetId)
+        }
+    }
+    property bool resumeDuplicates: false
+    // Called when the preview closes and this page shows again.
+    function resumed() {
+        if (resumeDuplicates) {
+            resumeDuplicates = false
+            duplicatesDialog.open()
+        }
     }
 
     component Separator: Rectangle {
@@ -96,6 +112,17 @@ Item {
             root.listMode = true
         else if (what === "settings")
             settingsDialog.open()
+        else if (what === "trash")
+            confirmTrash.open()
+        else if (what === "sort")
+            sortBox.popup.open()
+        else if (what === "tree") {
+            // Open every level of the first folder.
+            for (let i = 0; i < app.folders.length; ++i) {
+                if (app.folders[i].expandable && !app.folders[i].expanded)
+                    app.toggleFolder(app.folders[i].path)
+            }
+        }
     }
 
     RowLayout {
@@ -113,8 +140,12 @@ Item {
         }
 
         ColumnLayout {
+            id: centre
             Layout.fillWidth: true
             Layout.fillHeight: true
+            // The window never gets narrower than sidebar + this + detail panel
+            // (see Main.qml), so the detail panel is never pushed out of view.
+            Layout.minimumWidth: 500
             spacing: 0
 
             // Filters and sorting on the left, thumbnail size on the right. What is
@@ -137,6 +168,7 @@ Item {
                 }
                 HsComboBox {
                     Layout.preferredWidth: 116
+                    visible: centre.width >= 600
                     active: currentIndex > 0
                     model: [{ text: "全部尺寸", value: 0 }, { text: "4K 及以上", value: 4096 },
                             { text: "8K 及以上", value: 8192 }, { text: "16K 及以上", value: 16384 }]
@@ -145,6 +177,7 @@ Item {
                     onActivated: app.minimumWidth = currentValue
                 }
                 HsComboBox {
+                    id: sortBox
                     Layout.preferredWidth: 124
                     enabled: app.scopeKind !== "recent"
                     model: ["按名称", "按分辨率", "按文件大小", "按修改时间", "按添加时间"]
@@ -159,13 +192,23 @@ Item {
                     ToolTip.text: app.sortDescending ? "现在从大到小，点一下反过来" : "现在从小到大，点一下反过来"
                     onClicked: app.sortDescending = !app.sortDescending
                 }
+                HsCheckBox {
+                    text: "仅收藏"
+                    // "Favourites" already shows nothing else.
+                    enabled: app.scopeKind !== "favorites"
+                    checked: app.favoritesOnly || app.scopeKind === "favorites"
+                    onToggled: app.favoritesOnly = checked
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: "只显示当前位置里收藏过的素材"
+                }
                 Item {
                     Layout.fillWidth: true
                 }
                 // Thumbnail size. Ctrl + wheel over the grid does the same.
                 RowLayout {
                     spacing: 6
-                    visible: !root.listMode
+                    visible: !root.listMode && centre.width >= 820
                     Icon {
                         name: "zoomOut"
                         size: 15

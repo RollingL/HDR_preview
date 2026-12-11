@@ -29,11 +29,13 @@ ApplicationWindow {
         pages.currentIndex = 0
         previewPage.clear() // frees the image's memory
         libraryPage.forceActiveFocus()
+        libraryPage.resumed()
     }
 
     width: 1440
     height: 860
-    minimumWidth: 960
+    // Sidebar 236 + the grid's minimum 500 + detail panel 300 + two dividers.
+    minimumWidth: 1040
     minimumHeight: 540
     visible: true
     color: Theme.window
@@ -64,9 +66,20 @@ ApplicationWindow {
 
     DropArea {
         anchors.fill: parent
+        // Dropping a folder adds it to the library; dropping an image opens it.
+        // Assets dragged out of this very window are not taken back in.
         onDropped: drop => {
-            if (drop.hasUrls)
-                window.openFile(drop.urls[0])
+            if (!drop.hasUrls || files.dragging)
+                return
+            let opened = false
+            for (const url of drop.urls) {
+                if (app.isFolder(url))
+                    app.addFolder(url)
+                else if (!opened && app.isImage(url)) {
+                    opened = true
+                    window.openFile(url)
+                }
+            }
         }
     }
 

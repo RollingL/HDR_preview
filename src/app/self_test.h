@@ -16,6 +16,10 @@ int runRenderSelfTest(QGuiApplication &app);
 
 // Opens `path` in a real window, prints how long each loading stage took and
 // optionally saves what is on screen to `screenshot`. Returns 0 on success.
+// Exercises the library actions behind the sidebar and the settings on
+// scratch data (see controller_test.cpp). Returns 0 on success.
+int runControllerSelfTest(QGuiApplication &app);
+
 int runLoadTest(QGuiApplication &app, const QString &path, const QString &screenshot);
 
 } // namespace hdr

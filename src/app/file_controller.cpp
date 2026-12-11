@@ -2,7 +2,11 @@
 #include "app_controller.h"
 #include "file_operations.h"
 #include <QClipboard>
+#include <QDesktopServices>
 #include <QDir>
+#include <QDrag>
+#include <QMimeData>
+#include <QPixmap>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QPointer>
@@ -12,6 +16,8 @@ namespace hdr {
 
 namespace {
 const QString SharedFolderKey = QStringLiteral("shared_folder");
+// "1" when the shared folder was added to the library just for this role.
+const QString SharedFolderOwnedKey = QStringLiteral("shared_folder_owned");
 }
 
 FileController::FileController(AppController *app)
@@ -19,6 +25,7 @@ FileController::FileController(AppController *app)
 {
     // The shared folder is only useful while the library shows it. Once the
     // folder that holds it is removed, the entry would lead to an empty list.
+    connect(app_, &AppController::libraryCleared, this, &FileController::sharedFolderChanged);
     connect(app_, &AppController::folderRemoved, this, [this](const QString &path) {
         const QString shared = sharedFolder();
         if (!shared.isEmpty() && !path.isEmpty() && isInside(shared, path))
@@ -74,18 +81,46 @@ QString FileController::sharedFolder() const
 void FileController::setSharedFolder(const QUrl &folder)
 {
     const QString path = normalizedPath(folder.isLocalFile() ? folder.toLocalFile() : folder.toString());
-    if (path.isEmpty())
+    if (path.isEmpty() || path.compare(sharedFolder(), Qt::CaseInsensitive) == 0)
         return;
-    app_->library()->setSetting(SharedFolderKey, path);
-    app_->addFolder(QUrl::fromLocalFile(path)); // No effect when the library already covers it.
+    clearSharedFolder();
+    Library *library = app_->library();
+    if (!library->setSetting(SharedFolderKey, path))
+        return;
+    // The library has to know the folder to show what is in it. When the
+    // library did not cover it before, it is there only as the shared folder.
+    // A folder the user had added before stays theirs, also when the shared
+    // folder now contains it: giving up the shared folder must not cost them
+    // its favourites, tags and notes.
+    bool containsOwn = false;
+    for (const Folder &folder : library->folders())
+        containsOwn = containsOwn || isInside(folder.path, path);
+    const bool added = app_->addFolder(QUrl::fromLocalFile(path));
+    library->setSetting(SharedFolderOwnedKey, added && !containsOwn ? "1" : "");
     emit sharedFolderChanged();
+    emit app_->sidebarChanged();
 }
 
 void FileController::clearSharedFolder()
 {
-    // The folder stays in the library; only its role as the copy target ends.
-    app_->library()->setSetting(SharedFolderKey, {});
+    Library *library = app_->library();
+    const QString shared = sharedFolder();
+    if (shared.isEmpty())
+        return;
+    const bool owned = library->setting(SharedFolderOwnedKey) == "1";
+    library->setSetting(SharedFolderKey, {});
+    library->setSetting(SharedFolderOwnedKey, {});
+    if (app_->scopeKind() == "folder" && isInside(app_->scopeValue().toString(), shared))
+        app_->showScope("all");
+    // A folder that was in the library before stays there as a normal folder.
+    if (owned) {
+        for (const Folder &folder : library->folders()) {
+            if (folder.path.compare(shared, Qt::CaseInsensitive) == 0)
+                app_->removeFolder(folder.id);
+        }
+    }
     emit sharedFolderChanged();
+    emit app_->sidebarChanged();
 }
 
 void FileController::copySelectionToShared()
@@ -155,11 +190,52 @@ void FileController::reveal(qint64 assetId)
         revealInFileManager(asset->path);
 }
 
+void FileController::revealFolder(const QString &path)
+{
+    QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+}
+
 void FileController::copyPath(qint64 assetId)
 {
     const Asset *asset = app_->library()->asset(assetId);
     if (asset)
         QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(asset->path));
+}
+
+void FileController::copyText(const QString &text)
+{
+    QGuiApplication::clipboard()->setText(text);
+}
+
+void FileController::dragSelection()
+{
+    QList<QUrl> urls;
+    QString picture;
+    for (qint64 id : app_->assets()->selectedIds()) {
+        const Asset *asset = app_->library()->asset(id);
+        if (!asset || asset->missing)
+            continue;
+        urls.append(QUrl::fromLocalFile(asset->path));
+        if (picture.isEmpty())
+            picture = app_->thumbnailFile(id);
+    }
+    // Not while files are being copied or cleaned up.
+    if (urls.isEmpty() || dragging_ || busy_)
+        return;
+    auto *data = new QMimeData;
+    data->setUrls(urls);
+    auto *drag = new QDrag(this); // Deletes itself (and the data) when done.
+    drag->setMimeData(data);
+    const QPixmap pixmap = QPixmap(picture).scaledToWidth(160, Qt::SmoothTransformation);
+    if (!pixmap.isNull()) {
+        drag->setPixmap(pixmap);
+        drag->setHotSpot(QPoint(pixmap.width() / 2, pixmap.height() / 2));
+    }
+    dragging_ = true;
+    emit draggingChanged();
+    drag->exec(Qt::CopyAction, Qt::CopyAction);
+    dragging_ = false;
+    emit draggingChanged();
 }
 
 void FileController::trashSelection()
@@ -205,6 +281,7 @@ QVariantList FileController::duplicateGroups() const
         for (qsizetype index = 0; index < entry.group.files.size(); ++index) {
             const FileEntry &file = entry.group.files[index];
             files.append(QVariantMap{
+                {"id", file.id},
                 {"path", QDir::toNativeSeparators(file.path)},
                 {"marked", entry.marked[index]},
             });
@@ -217,8 +294,10 @@ QVariantList FileController::duplicateGroups() const
 void FileController::findDuplicates()
 {
     QVector<FileEntry> files;
+    // The shared folder holds copies on purpose; they are not duplicates.
+    const QString shared = sharedFolder();
     for (const Asset &asset : app_->library()->assets()) {
-        if (!asset.missing)
+        if (!asset.missing && (shared.isEmpty() || !isInside(asset.path, shared)))
             files.append({asset.id, asset.path, asset.size});
     }
     if (!begin("正在查找重复文件…"))

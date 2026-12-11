@@ -6,6 +6,7 @@
 #include "thumbnail_service.h"
 #include <QElapsedTimer>
 #include <QObject>
+#include <QSet>
 #include <QTimer>
 #include <QUrl>
 #include <QVariant>
@@ -31,6 +32,10 @@ class AppController : public QObject {
     Q_PROPERTY(QString tagFilter READ tagFilter WRITE setTagFilter NOTIFY viewChanged)
     Q_PROPERTY(int sortKey READ sortKey WRITE setSortKey NOTIFY viewChanged)
     Q_PROPERTY(bool sortDescending READ sortDescending WRITE setSortDescending NOTIFY viewChanged)
+    Q_PROPERTY(bool favoritesOnly READ favoritesOnly WRITE setFavoritesOnly NOTIFY viewChanged)
+    Q_PROPERTY(QStringList excludedFolders READ excludedFolders NOTIFY sidebarChanged)
+    // How many folders the library scans, including one hidden as the shared folder.
+    Q_PROPERTY(int folderCount READ folderCount NOTIFY sidebarChanged)
     Q_PROPERTY(QVariantMap current READ current NOTIFY currentChanged)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged)
     Q_PROPERTY(QString errorText READ errorText CONSTANT)
@@ -63,6 +68,10 @@ public:
     void setSortKey(int key);
     bool sortDescending() const { return model_->descending(); }
     void setSortDescending(bool descending);
+    bool favoritesOnly() const { return model_->favoritesOnly(); }
+    void setFavoritesOnly(bool only);
+    QStringList excludedFolders() const;
+    int folderCount() const { return int(library_.folders().size()); }
     QVariantMap current() const;
     QString statusText() const;
     QString errorText() const { return error_; }
@@ -74,7 +83,16 @@ public:
     // "folder" (value = path) or "tag" (value = name).
     Q_INVOKABLE void showScope(const QString &kind, const QVariant &value = {});
 
-    Q_INVOKABLE void addFolder(const QUrl &folder);
+    // False when the library already covers the folder (or it is not usable).
+    Q_INVOKABLE bool addFolder(const QUrl &folder);
+    // Opens or closes a folder's list of sub-folders in the sidebar.
+    Q_INVOKABLE void toggleFolder(const QString &path);
+    // A sub-folder the library should ignore: its assets leave the library
+    // (with their tags and notes) and scans no longer enter it.
+    Q_INVOKABLE void excludeFolder(const QString &path);
+    Q_INVOKABLE void includeFolder(const QString &path);
+    // The asset with this file path, or 0.
+    Q_INVOKABLE qint64 assetIdForPath(const QString &path) const;
     Q_INVOKABLE void removeFolder(qint64 folderId);
     // Asked for by the user: also tries again the pictures that failed
     // earlier (cache not writable, a time-out, a drive that was away).
@@ -101,6 +119,21 @@ public:
     Q_INVOKABLE void setPreference(const QString &key, const QString &value);
     // Where the catalogue and the thumbnail cache are kept.
     Q_INVOKABLE QString dataFolder() const { return dataDirectory_; }
+    // Moves the data to (a sub-folder of) `folder`: the catalogue is copied
+    // there unless one already exists, the place is remembered, and this
+    // library is closed so that nothing written afterwards can get lost. The
+    // caller restarts the app right away. Returns "" on success, otherwise
+    // what went wrong (then nothing has changed). The old data is not deleted.
+    Q_INVOKABLE QString switchDataFolder(const QUrl &folder);
+    Q_INVOKABLE QString switchToDefaultDataFolder();
+    Q_INVOKABLE void restart();
+    // Empties the catalogue (folders, favourites, tags, notes, collections)
+    // and the thumbnail cache. Image files are not touched. Returns "" when
+    // everything went through, otherwise what did not.
+    Q_INVOKABLE QString clearLibrary();
+    // The data folder the user chose in an earlier run, empty for the default.
+    static QString configuredDataFolder();
+    static QString defaultDataFolder();
 
     // Brings over the folders, favourites and recent previews of HDR Shelf
     // 0.5.x found in `directory`, once. Old data that cannot be read is not
@@ -109,9 +142,15 @@ public:
     // One line about what was brought over, empty if nothing was.
     Q_INVOKABLE QString legacySummary() const;
 
+    // What was dropped on the window.
+    Q_INVOKABLE bool isFolder(const QUrl &url) const;
+    Q_INVOKABLE bool isImage(const QUrl &url) const;
+
     // Preview support.
     Q_INVOKABLE QUrl fileUrl(qint64 assetId) const;
     Q_INVOKABLE QString assetName(qint64 assetId) const;
+    // The cached thumbnail of an asset, empty when there is none yet.
+    QString thumbnailFile(qint64 assetId) const;
     Q_INVOKABLE void recordPreview(qint64 assetId);
 
 signals:
@@ -121,12 +160,17 @@ signals:
     void statusChanged();
     void problemChanged();
     void folderRemoved(const QString &path);
+    // Unsaved input (a note being typed) must be written now.
+    void aboutToSwitchDataFolder();
+    void libraryCleared();
 
 private:
     void scanFinished(qint64 folderId, const QString &path, const ScanResult &result);
     void requestThumbnails(qint64 folderId);
     // The automatic look at every folder (start, window activated).
     void scanFolders();
+    void startScan(const Folder &folder);
+    QString switchDataTo(const QString &target, const QString &remembered);
 
     QString dataDirectory_;
     QString legacyProblem_; // why the 0.5.x import did not happen this time
@@ -137,6 +181,7 @@ private:
     AssetListModel *model_ = nullptr;
     QString error_;
     QString problem_;
+    QSet<QString> expanded_; // folders whose sub-folders show in the sidebar
     QTimer problemTimer_;
     QElapsedTimer sinceRescan_;
 };

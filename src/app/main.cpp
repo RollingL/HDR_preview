@@ -66,6 +66,8 @@ int main(int argc, char **argv)
 
     if (app.arguments().contains("--render-test"))
         return hdr::runRenderSelfTest(app);
+    if (app.arguments().contains("--controller-test"))
+        return hdr::runControllerSelfTest(app);
 
     if (const qsizetype index = app.arguments().indexOf("--load-test"); index > 0 && index + 1 < app.arguments().size())
         return hdr::runLoadTest(app, app.arguments().at(index + 1), app.arguments().value(index + 2));
@@ -73,7 +75,10 @@ int main(int argc, char **argv)
     // The catalogue lives in the user's local app data. Automated runs and
     // --data-dir keep away from it.
     QTemporaryDir scratch;
-    QString dataDirectory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/library-v1";
+    // The user may have chosen another place for it in the settings.
+    QString dataDirectory = hdr::AppController::defaultDataFolder();
+    if (const QString chosen = hdr::AppController::configuredDataFolder(); !chosen.isEmpty())
+        dataDirectory = chosen;
     if (const qsizetype index = app.arguments().indexOf("--data-dir"); index > 0 && index + 1 < app.arguments().size())
         dataDirectory = app.arguments().at(index + 1);
     else if (app.arguments().contains("--smoke-test"))

@@ -2,10 +2,34 @@
 #include "legacy_import.h"
 #include <QFileInfo>
 #include <algorithm>
+#include <memory>
 #include <QDir>
 #include <QGuiApplication>
+#include <QCoreApplication>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QProcess>
+#include <QSettings>
+#include <QStandardPaths>
 
 namespace hdr {
+
+namespace {
+const QString SharedFolderKey = QStringLiteral("shared_folder");
+const QString ExcludedFoldersKey = QStringLiteral("excluded_folders");
+const QString DataFolderName = QStringLiteral("HDRShelfData");
+
+// Where the data folder is remembered. It cannot live in the data folder
+// itself. HDRSHELF_SETTINGS_FILE redirects it for trial runs.
+std::unique_ptr<QSettings> locationSettings()
+{
+    const QString file = qEnvironmentVariable("HDRSHELF_SETTINGS_FILE");
+    if (!file.isEmpty())
+        return std::make_unique<QSettings>(file, QSettings::IniFormat);
+    return std::make_unique<QSettings>();
+}
+} // namespace
 
 AppController::AppController(const QString &dataDirectory, QObject *parent)
     : QObject(parent), dataDirectory_(dataDirectory), thumbnails_(QDir(dataDirectory).filePath("thumbnails-v1"))
@@ -49,7 +73,7 @@ AppController::AppController(const QString &dataDirectory, QObject *parent)
     connect(&watcher_, &FolderWatcher::changed, this, [this](qint64 folderId) {
         for (const Folder &folder : library_.folders()) {
             if (folder.id == folderId)
-                scanner_.scan(folder.id, folder.path);
+                startScan(folder);
         }
     });
     // Network drives often send no change notifications, so also look again
@@ -63,22 +87,126 @@ AppController::AppController(const QString &dataDirectory, QObject *parent)
 
 // --- Sidebar data -----------------------------------------------------------------
 
+// The folders as a tree, flattened for the sidebar: every library folder,
+// followed (when opened) by the sub-folders that hold assets.
 QVariantList AppController::folders() const
 {
-    QHash<qint64, int> counts;
-    for (const Asset &asset : library_.assets())
-        ++counts[asset.folderId];
+    const QString shared = library_.setting(SharedFolderKey);
     QVariantList list;
     for (const Folder &folder : library_.folders()) {
-        list.append(QVariantMap{
-            {"id", folder.id},
-            {"path", folder.path},
-            {"name", QDir::toNativeSeparators(folder.path)},
-            {"offline", folder.offline},
-            {"count", counts.value(folder.id)},
-        });
+        // The shared folder has its own entry at the top of the sidebar.
+        if (!shared.isEmpty() && isInside(folder.path, shared))
+            continue;
+        // "D:/" already ends with a slash, "D:/HDRI" does not.
+        const QString prefix = folder.path.endsWith('/') ? folder.path : folder.path + '/';
+        // How many assets lie in or below each sub-folder, by path relative to the folder.
+        QMap<QString, int> below;
+        int total = 0;
+        for (const Asset &asset : library_.assets()) {
+            if (asset.folderId != folder.id || !asset.path.startsWith(prefix, Qt::CaseInsensitive))
+                continue;
+            if (!shared.isEmpty() && isInside(asset.path, shared))
+                continue;
+            ++total;
+            const QString relative = asset.path.mid(prefix.size());
+            for (qsizetype slash = relative.indexOf('/'); slash > 0; slash = relative.indexOf('/', slash + 1))
+                ++below[relative.left(slash)];
+        }
+        const auto row = [&](const QString &relative, int count) {
+            const bool root = relative.isEmpty();
+            const QString path = root ? folder.path : prefix + relative;
+            const bool expandable = root ? !below.isEmpty()
+                : std::any_of(below.keyBegin(), below.keyEnd(),
+                              [&](const QString &other) { return other.startsWith(relative + '/'); });
+            list.append(QVariantMap{
+                {"id", folder.id},
+                {"path", path},
+                {"name", root ? QDir::toNativeSeparators(folder.path) : relative.mid(relative.lastIndexOf('/') + 1)},
+                {"depth", root ? 0 : int(relative.count('/')) + 1},
+                {"root", root},
+                {"offline", folder.offline},
+                {"count", count},
+                {"expandable", expandable},
+                {"expanded", expandable && expanded_.contains(path)},
+            });
+        };
+        row({}, total);
+        // QMap keeps the keys sorted, so parents come before their children.
+        for (auto it = below.cbegin(); it != below.cend(); ++it) {
+            // Shown only when every folder above it is open.
+            bool visible = expanded_.contains(folder.path);
+            for (qsizetype slash = it.key().indexOf('/'); visible && slash > 0; slash = it.key().indexOf('/', slash + 1))
+                visible = expanded_.contains(prefix + it.key().left(slash));
+            if (visible)
+                row(it.key(), it.value());
+        }
     }
     return list;
+}
+
+void AppController::toggleFolder(const QString &path)
+{
+    if (!expanded_.remove(path))
+        expanded_.insert(path);
+    emit sidebarChanged();
+}
+
+QStringList AppController::excludedFolders() const
+{
+    QStringList list;
+    for (const QJsonValue &value : QJsonDocument::fromJson(library_.setting(ExcludedFoldersKey).toUtf8()).array())
+        list.append(value.toString());
+    return list;
+}
+
+void AppController::excludeFolder(const QString &path)
+{
+    const QString clean = normalizedPath(path);
+    QStringList excluded = excludedFolders();
+    const QVector<Folder> known = library_.folders();
+    const auto folder = std::find_if(known.begin(), known.end(), [&](const Folder &f) {
+        return clean.size() > f.path.size() && isInside(clean, f.path);
+    });
+    // Only sub-folders can be left out; a whole library folder is removed instead.
+    if (folder == known.end() || excluded.contains(clean, Qt::CaseInsensitive))
+        return;
+    // The shared folder has its own page; excluding it (or a folder around it) would empty that.
+    if (const QString shared = library_.setting(SharedFolderKey); !shared.isEmpty() && isInside(shared, clean))
+        return;
+    excluded.append(clean);
+    if (!library_.setSetting(ExcludedFoldersKey, QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(excluded)).toJson(QJsonDocument::Compact))))
+        return;
+    QVector<qint64> inside;
+    for (const Asset &asset : library_.assets()) {
+        if (isInside(asset.path, clean))
+            inside.append(asset.id);
+    }
+    library_.removeAssets(inside);
+    if (model_->scope() == AssetListModel::Scope::Folder && isInside(scopeValue().toString(), clean))
+        showScope("folder", folder->path);
+    startScan(*folder); // Also renews what the watcher looks at.
+    emit sidebarChanged();
+}
+
+void AppController::includeFolder(const QString &path)
+{
+    QStringList excluded = excludedFolders();
+    if (excluded.removeAll(path) == 0)
+        return;
+    if (!library_.setSetting(ExcludedFoldersKey, QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(excluded)).toJson(QJsonDocument::Compact))))
+        return;
+    emit sidebarChanged();
+    scanFolders(); // A scan that is already running is repeated with the new list.
+}
+
+qint64 AppController::assetIdForPath(const QString &path) const
+{
+    const QString clean = normalizedPath(path);
+    for (const Asset &asset : library_.assets()) {
+        if (asset.path.compare(clean, Qt::CaseInsensitive) == 0)
+            return asset.id;
+    }
+    return 0;
 }
 
 QVariantList AppController::collections() const
@@ -192,6 +320,12 @@ void AppController::setSortKey(int key)
     emit viewChanged();
 }
 
+void AppController::setFavoritesOnly(bool only)
+{
+    model_->setFavoritesOnly(only);
+    emit viewChanged();
+}
+
 void AppController::setSortDescending(bool descending)
 {
     model_->setSort(model_->sort(), descending);
@@ -238,16 +372,22 @@ QString AppController::statusText() const
 
 // --- Folders ----------------------------------------------------------------------
 
-void AppController::addFolder(const QUrl &folder)
+bool AppController::addFolder(const QUrl &folder)
 {
     const QString path = folder.isLocalFile() ? folder.toLocalFile() : folder.toString();
     const qint64 id = library_.addFolder(path);
     if (id == 0)
-        return;
+        return false;
     for (const Folder &added : library_.folders()) {
         if (added.id == id)
-            scanner_.scan(id, added.path);
+            startScan(added);
     }
+    return true;
+}
+
+void AppController::startScan(const Folder &folder)
+{
+    scanner_.scan(folder.id, folder.path, excludedFolders());
 }
 
 void AppController::removeFolder(qint64 folderId)
@@ -272,7 +412,7 @@ void AppController::scanFolders()
     if (!library_.isOpen())
         return;
     for (const Folder &folder : library_.folders())
-        scanner_.scan(folder.id, folder.path);
+        startScan(folder);
 }
 
 void AppController::rescanAll()
@@ -383,6 +523,24 @@ QString AppController::assetName(qint64 assetId) const
     return asset ? asset->name() : QString();
 }
 
+bool AppController::isFolder(const QUrl &url) const
+{
+    return url.isLocalFile() && QFileInfo(url.toLocalFile()).isDir();
+}
+
+bool AppController::isImage(const QUrl &url) const
+{
+    const QString path = url.toLocalFile();
+    return QFileInfo(path).isFile()
+        && (path.endsWith(".hdr", Qt::CaseInsensitive) || path.endsWith(".exr", Qt::CaseInsensitive));
+}
+
+QString AppController::thumbnailFile(qint64 assetId) const
+{
+    const Asset *asset = library_.asset(assetId);
+    return asset && thumbnails_.isCached(*asset) ? thumbnails_.cachePath(*asset) : QString();
+}
+
 void AppController::recordPreview(qint64 assetId)
 {
     library_.recordPreview(assetId);
@@ -441,6 +599,101 @@ void AppController::importLegacy(const QString &directory)
 QString AppController::legacySummary() const
 {
     return legacyProblem_.isEmpty() ? library_.setting("legacy.summary") : legacyProblem_;
+}
+
+// --- Data folder ------------------------------------------------------------------
+
+QString AppController::defaultDataFolder()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/library-v1";
+}
+
+QString AppController::configuredDataFolder()
+{
+    return locationSettings()->value("dataFolder").toString();
+}
+
+QString AppController::switchDataFolder(const QUrl &folder)
+{
+    QString target = normalizedPath(folder.isLocalFile() ? folder.toLocalFile() : folder.toString());
+    if (target.isEmpty())
+        return "这个位置用不了。";
+    // Never scatter the files directly into a folder the user keeps other things in.
+    if (!QFileInfo::exists(target + "/library.sqlite"))
+        target += '/' + DataFolderName;
+    return switchDataTo(target, target);
+}
+
+QString AppController::switchToDefaultDataFolder()
+{
+    return switchDataTo(defaultDataFolder(), {});
+}
+
+// `remembered` is what goes into the settings: empty stands for the default.
+QString AppController::switchDataTo(const QString &target, const QString &remembered)
+{
+    if (QDir(target) == QDir(dataDirectory_))
+        return "数据已经在这个位置了。";
+    if (!library_.isOpen() && !QFileInfo::exists(target + "/library.sqlite"))
+        return "现在的图库数据打不开，没法复制到新位置。";
+    // Whatever is still being typed (a note) has to be in the database first.
+    emit aboutToSwitchDataFolder();
+    if (!QFileInfo::exists(target + "/library.sqlite")) {
+        if (!QDir().mkpath(target))
+            return "没能在这个位置创建文件夹，数据位置没有改变。";
+        if (!library_.exportTo(target + "/library.sqlite"))
+            return "没能把图库数据复制过去（" + library_.errorString() + "），数据位置没有改变。";
+    }
+    const auto settings = locationSettings();
+    if (remembered.isEmpty())
+        settings->remove("dataFolder");
+    else
+        settings->setValue("dataFolder", remembered);
+    settings->sync();
+    if (settings->status() != QSettings::NoError)
+        return "没能记住新的数据位置，设置没有改变。";
+    // From here on the other folder is the truth. Nothing more may be written
+    // to this one, or it would be missing after the restart.
+    library_.close();
+    return {};
+}
+
+void AppController::restart()
+{
+    QProcess::startDetached(QCoreApplication::applicationFilePath(), {});
+    QCoreApplication::quit();
+}
+
+QString AppController::clearLibrary()
+{
+    if (!library_.isOpen())
+        return "图库数据打不开，什么都没有清空。";
+    const QVector<Folder> folders = library_.folders();
+    if (!library_.clearAll())
+        return "没能清空图库数据，什么都没有改变。";
+    for (const Folder &folder : folders)
+        watcher_.forget(folder.id);
+    QStringList problems;
+    // Otherwise the next start would bring the 0.5.x data straight back.
+    bool saved = library_.setSetting("legacy.state", "done");
+    for (const QString &key : {SharedFolderKey, QStringLiteral("shared_folder_owned"), ExcludedFoldersKey,
+                               QStringLiteral("legacy.favorites"), QStringLiteral("legacy.recent"),
+                               QStringLiteral("legacy.summary")})
+        saved = library_.setSetting(key, {}) && saved;
+    if (!saved)
+        problems.append("部分设置没能重置");
+    expanded_.clear();
+    // The pictures in the cache belong to the assets that were just forgotten.
+    QStringList cacheProblems;
+    if (!thumbnails_.clearCache(&cacheProblems))
+        problems.append(cacheProblems);
+    showScope("all");
+    emit libraryCleared();
+    emit sidebarChanged();
+    emit statusChanged();
+    if (problems.isEmpty())
+        return {};
+    return "图库已清空，但有些地方没清干净：\n" + problems.join('\n');
 }
 
 } // namespace hdr

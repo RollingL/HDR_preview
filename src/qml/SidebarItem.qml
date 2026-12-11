@@ -12,6 +12,12 @@ Rectangle {
     property color swatch: "transparent"
     property bool selected: false
     property bool dimmed: false
+    // For rows of a tree: how deep the row sits, and whether it can be opened.
+    property int depth: 0
+    property bool expandable: false
+    property bool expanded: false
+    property string tip
+    signal toggled()
     signal clicked()
     signal contextRequested()
 
@@ -34,7 +40,7 @@ Rectangle {
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 10
+        anchors.leftMargin: 10 + root.depth * 14
         anchors.rightMargin: 10
         spacing: 10
 
@@ -66,16 +72,34 @@ Rectangle {
             text: root.trailing
             color: Theme.textSecondary
         }
+        // Opens and closes the rows below this one.
+        Icon {
+            visible: root.expandable
+            name: "forward"
+            rotation: root.expanded ? 90 : 0
+            size: 11
+            color: Theme.textSecondary
+        }
     }
+
+    ToolTip.visible: tip !== "" && mouse.containsMouse
+    ToolTip.delay: 600
+    ToolTip.text: tip
 
     MouseArea {
         id: mouse
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onDoubleClicked: {
+            if (root.expandable)
+                root.toggled()
+        }
         onClicked: event => {
             if (event.button === Qt.RightButton)
                 root.contextRequested()
+            else if (root.expandable && event.x > width - 30)
+                root.toggled()
             else
                 root.clicked()
         }

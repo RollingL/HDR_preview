@@ -89,23 +89,35 @@ Rectangle {
         onSubmitted: name => app.renameCollection(collectionId, name)
     }
 
-    MessageDialog {
+    HsMessage {
         id: confirmRemoveFolder
         property var folderId: 0
         title: "移除文件夹"
         text: "从图库移除这个文件夹？"
         informativeText: "磁盘上的文件不会被删除，但这些素材的标签、备注和收藏记录会被清除。"
-        buttons: MessageDialog.Ok | MessageDialog.Cancel
+        acceptText: "移除"
+        danger: true
         onAccepted: app.removeFolder(folderId)
     }
 
-    MessageDialog {
+    HsMessage {
+        id: confirmExclude
+        property string path
+        title: "排除子文件夹"
+        text: "不再显示这个子文件夹里的素材？"
+        informativeText: path + "\n\n磁盘上的文件不会被删除，但里面素材的标签、备注和收藏记录会被清除。之后可以在“设置”里恢复显示。"
+        acceptText: "排除"
+        onAccepted: app.excludeFolder(path)
+    }
+
+    HsMessage {
         id: confirmDeleteCollection
         property var collectionId: 0
         title: "删除合集"
         text: "删除这个合集？"
         informativeText: "只删除合集本身，里面的素材和文件都不受影响。"
-        buttons: MessageDialog.Ok | MessageDialog.Cancel
+        acceptText: "删除"
+        danger: true
         onAccepted: app.deleteCollection(collectionId)
     }
 
@@ -134,13 +146,30 @@ Rectangle {
     HsMenu {
         id: folderMenu
         property var folderId: 0
+        property string path
+        property bool isRoot: true
+        HsMenuItem {
+            text: "打开所在位置"
+            onTriggered: files.revealFolder(folderMenu.path)
+        }
         HsMenuItem {
             text: "重新扫描"
             onTriggered: app.rescanAll()
         }
         HsMenuItem {
+            text: "排除这个子文件夹…"
+            visible: !folderMenu.isRoot
+            height: visible ? implicitHeight : 0
+            onTriggered: {
+                confirmExclude.path = folderMenu.path
+                confirmExclude.open()
+            }
+        }
+        HsMenuItem {
             text: "从图库移除…"
             danger: true
+            visible: folderMenu.isRoot
+            height: visible ? implicitHeight : 0
             onTriggered: {
                 confirmRemoveFolder.folderId = folderMenu.folderId
                 confirmRemoveFolder.open()
@@ -192,64 +221,72 @@ Rectangle {
                 searchField.selectAll()
             }
         }
-        ScrollView {
+        SidebarItem {
             Layout.fillWidth: true
-            Layout.fillHeight: true
-            // Room on the left for the selected row's marker, which sits at the sidebar's edge.
+            iconName: "grid"
+            text: "全部素材"
+            trailing: app.totalCount
+            selected: root.isScope("all")
+            onClicked: app.showScope("all")
+        }
+        SidebarItem {
+            Layout.fillWidth: true
+            iconName: "star"
+            text: "收藏"
+            trailing: app.favoriteCount
+            selected: root.isScope("favorites")
+            onClicked: app.showScope("favorites")
+        }
+        SidebarItem {
+            Layout.fillWidth: true
+            iconName: "clock"
+            text: "最近预览"
+            selected: root.isScope("recent")
+            onClicked: app.showScope("recent")
+        }
+        SidebarItem {
+            Layout.fillWidth: true
+            iconName: "shared"
+            text: "公用素材"
+            trailing: files.sharedFolder === "" ? "设置…" : ""
+            tip: files.sharedFolder
+            selected: files.sharedFolder !== "" && root.isScope("folder", files.sharedFolder)
+            onClicked: files.sharedFolder === "" ? sharedDialog.open() : app.showScope("folder", files.sharedFolder)
+            onContextRequested: {
+                if (files.sharedFolder !== "")
+                    sharedMenu.popup()
+            }
+        }
+
+        SectionHeader {
+            title: "合集"
+            addable: true
+            addLabel: "新建合集"
+            onAdd: {
+                newCollection.text = ""
+                newCollection.open()
+            }
+        }
+        // Each list scrolls by itself, so a long one never pushes the others away.
+        ScrollView {
+            id: collectionScroll
+            Layout.fillWidth: true
             Layout.leftMargin: -10
+            Layout.preferredHeight: Math.min(collectionColumn.implicitHeight, 36 * 5)
+            visible: app.collections.length > 0
             contentWidth: availableWidth
             clip: true
-
+            ScrollBar.vertical: HsScrollBar {
+                parent: collectionScroll
+                x: collectionScroll.width - width
+                height: collectionScroll.height
+            }
             ColumnLayout {
+                id: collectionColumn
                 x: 10
-                width: parent.width - 10
+                // Keeps the counts clear of the scroll bar when there is one.
+                width: parent.width - (collectionScroll.contentHeight > collectionScroll.height ? 22 : 10)
                 spacing: 2
-
-                SidebarItem {
-                    Layout.fillWidth: true
-                    iconName: "grid"
-                    text: "全部素材"
-                    trailing: app.totalCount
-                    selected: root.isScope("all")
-                    onClicked: app.showScope("all")
-                }
-                SidebarItem {
-                    Layout.fillWidth: true
-                    iconName: "star"
-                    text: "收藏"
-                    trailing: app.favoriteCount
-                    selected: root.isScope("favorites")
-                    onClicked: app.showScope("favorites")
-                }
-                SidebarItem {
-                    Layout.fillWidth: true
-                    iconName: "clock"
-                    text: "最近预览"
-                    selected: root.isScope("recent")
-                    onClicked: app.showScope("recent")
-                }
-                SidebarItem {
-                    Layout.fillWidth: true
-                    iconName: "globe"
-                    text: "公用素材"
-                    trailing: files.sharedFolder === "" ? "设置…" : ""
-                    selected: files.sharedFolder !== "" && root.isScope("folder", files.sharedFolder)
-                    onClicked: files.sharedFolder === "" ? sharedDialog.open() : app.showScope("folder", files.sharedFolder)
-                    onContextRequested: {
-                        if (files.sharedFolder !== "")
-                            sharedMenu.popup()
-                    }
-                }
-
-                SectionHeader {
-                    title: "合集"
-                    addable: true
-                    addLabel: "新建合集"
-                    onAdd: {
-                        newCollection.text = ""
-                        newCollection.open()
-                    }
-                }
                 Repeater {
                     model: app.collections
                     SidebarItem {
@@ -267,33 +304,61 @@ Rectangle {
                         }
                     }
                 }
-                Text {
-                    visible: app.collections.length === 0
-                    Layout.leftMargin: 10
-                    text: "点 + 新建一个合集"
-                    color: Theme.textSecondary
-                    font.pixelSize: 12
-                }
+            }
+        }
+        Text {
+            visible: app.collections.length === 0
+            Layout.leftMargin: 10
+            text: "点 + 新建一个合集"
+            color: Theme.textSecondary
+            font.pixelSize: 12
+        }
 
-                SectionHeader {
-                    title: "文件夹"
-                    addable: true
-                    addLabel: "添加文件夹"
-                    onAdd: folderDialog.open()
-                }
+        SectionHeader {
+            title: "文件夹"
+            addable: true
+            addLabel: "添加文件夹"
+            onAdd: folderDialog.open()
+        }
+        // The folder tree takes whatever height is left and is the part that scrolls.
+        ScrollView {
+            id: folderScroll
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: 72
+            Layout.leftMargin: -10
+            contentWidth: availableWidth
+            clip: true
+            ScrollBar.vertical: HsScrollBar {
+                parent: folderScroll
+                x: folderScroll.width - width
+                height: folderScroll.height
+            }
+
+            ColumnLayout {
+                x: 10
+                width: parent.width - (folderScroll.contentHeight > folderScroll.height ? 22 : 10)
+                spacing: 2
                 Repeater {
                     model: app.folders
                     SidebarItem {
                         required property var modelData
                         Layout.fillWidth: true
                         iconName: "folder"
+                        depth: modelData.depth
+                        expandable: modelData.expandable
+                        expanded: modelData.expanded
                         text: modelData.name
+                        tip: modelData.root ? modelData.name : ""
                         trailing: modelData.offline ? "离线" : modelData.count
                         dimmed: modelData.offline
                         selected: root.isScope("folder", modelData.path)
                         onClicked: app.showScope("folder", modelData.path)
+                        onToggled: app.toggleFolder(modelData.path)
                         onContextRequested: {
                             folderMenu.folderId = modelData.id
+                            folderMenu.path = modelData.path
+                            folderMenu.isRoot = modelData.root
                             folderMenu.popup()
                         }
                     }
@@ -305,25 +370,33 @@ Rectangle {
                     color: Theme.textSecondary
                     font.pixelSize: 12
                 }
+            }
+        }
 
-                SectionHeader {
-                    title: "标签"
-                    visible: app.tags.length > 0
-                }
-                Flow {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 10
-                    Layout.rightMargin: 6
-                    Layout.topMargin: 4
-                    spacing: 6
-                    Repeater {
-                        model: app.tags
-                        Chip {
-                            required property var modelData
-                            text: modelData.name
-                            border.width: root.isScope("tag", modelData.name) ? 1 : 0
-                            onClicked: app.showScope("tag", modelData.name)
-                        }
+        SectionHeader {
+            title: "标签"
+            visible: app.tags.length > 0
+        }
+        ScrollView {
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(tagFlow.implicitHeight + 8, 108)
+            Layout.bottomMargin: 6
+            visible: app.tags.length > 0
+            contentWidth: availableWidth
+            clip: true
+            Flow {
+                id: tagFlow
+                x: 10
+                y: 4
+                width: parent.width - 16
+                spacing: 6
+                Repeater {
+                    model: app.tags
+                    Chip {
+                        required property var modelData
+                        text: modelData.name
+                        border.width: root.isScope("tag", modelData.name) ? 1 : 0
+                        onClicked: app.showScope("tag", modelData.name)
                     }
                 }
             }

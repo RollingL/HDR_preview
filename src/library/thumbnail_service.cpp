@@ -3,6 +3,8 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QFile>
+#include <QRegularExpression>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -25,12 +27,49 @@ ThumbnailService::ThumbnailService(const QString &cacheDirectory, QObject *paren
 
 ThumbnailService::~ThumbnailService()
 {
+    stopWorkers();
+}
+
+void ThumbnailService::stopWorkers()
+{
     for (auto &worker : workers_) {
         worker->process.disconnect(this);
+        worker->timeout.stop();
         worker->process.closeWriteChannel();
         worker->process.kill();
-        worker->process.waitForFinished(2000);
+        worker->process.waitForFinished(3000);
     }
+    workers_.clear();
+}
+
+bool ThumbnailService::clearCache(QStringList *problems)
+{
+    // Nothing may still be writing into the folder while it is emptied.
+    queue_.clear();
+    queued_.clear();
+    stopWorkers();
+    active_ = 0;
+    emit pendingChanged();
+
+    QStringList found;
+    const QFileInfo folder(cacheDirectory_);
+    // A link or junction would lead the deletion into somebody else's folder.
+    if (folder.isSymLink() || folder.isJunction()) {
+        found.append(QDir::toNativeSeparators(cacheDirectory_) + "：缓存文件夹是一个链接，没有清理");
+    } else {
+        // Only what this service writes: forty hex digits and ".png".
+        static const QRegularExpression ours("^[0-9a-f]{40}\\.png(\\..*)?$");
+        const QDir directory(cacheDirectory_);
+        for (const QFileInfo &entry : directory.entryInfoList(QDir::Files | QDir::Hidden | QDir::System)) {
+            if (entry.isSymLink() || !ours.match(entry.fileName()).hasMatch())
+                continue;
+            if (!QFile::remove(entry.filePath()))
+                found.append(QDir::toNativeSeparators(entry.filePath()) + "：删不掉");
+        }
+    }
+    if (problems)
+        *problems = found;
+    return found.isEmpty();
 }
 
 void ThumbnailService::setWorkerProgram(const QString &program)

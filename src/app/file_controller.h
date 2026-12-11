@@ -19,6 +19,8 @@ class FileController : public QObject {
     Q_PROPERTY(QString busyText READ busyText NOTIFY busyChanged)
     Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
     Q_PROPERTY(QString sharedFolder READ sharedFolder NOTIFY sharedFolderChanged)
+    // True while the user drags assets out of the window.
+    Q_PROPERTY(bool dragging READ dragging NOTIFY draggingChanged)
     Q_PROPERTY(QVariantList duplicateGroups READ duplicateGroups NOTIFY duplicatesChanged)
     Q_PROPERTY(QString duplicateSummary READ duplicateSummary NOTIFY duplicatesChanged)
 
@@ -30,6 +32,7 @@ public:
     QString busyText() const { return busyText_; }
     double progress() const { return progress_; }
     QString sharedFolder() const;
+    bool dragging() const { return dragging_; }
     QVariantList duplicateGroups() const;
     QString duplicateSummary() const { return duplicateSummary_; }
 
@@ -42,7 +45,12 @@ public:
     Q_INVOKABLE void copySelectionTo(const QUrl &folder);
 
     Q_INVOKABLE void reveal(qint64 assetId);
+    Q_INVOKABLE void revealFolder(const QString &path);
     Q_INVOKABLE void copyPath(qint64 assetId);
+    Q_INVOKABLE void copyText(const QString &text);
+    // Lets the user drag the selected files into another program (a 3D
+    // package, the file manager...). Returns when the drag has ended.
+    Q_INVOKABLE void dragSelection();
     // Present files go to the recycle bin; entries whose file is already gone
     // are simply dropped from the library.
     Q_INVOKABLE void trashSelection();
@@ -58,6 +66,7 @@ signals:
     void busyChanged();
     void progressChanged();
     void sharedFolderChanged();
+    void draggingChanged();
     void duplicatesChanged();
     // A finished job's summary, for a message box. `details` may be empty.
     void finished(const QString &summary, const QString &details);
@@ -75,6 +84,7 @@ private:
 
     AppController *app_;
     bool busy_ = false;
+    bool dragging_ = false;
     QString busyText_;
     double progress_ = 0;
     std::shared_ptr<std::atomic_bool> cancelled_;

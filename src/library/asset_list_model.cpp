@@ -156,6 +156,14 @@ void AssetListModel::setTagFilter(const QString &tag)
     rebuild();
 }
 
+void AssetListModel::setFavoritesOnly(bool only)
+{
+    if (only == favoritesOnly_)
+        return;
+    favoritesOnly_ = only;
+    rebuild();
+}
+
 void AssetListModel::setSort(Sort sort, bool descending)
 {
     if (sort == sort_ && descending == descending_)
@@ -191,6 +199,8 @@ bool AssetListModel::matches(const Asset &asset) const
             return false;
         break;
     }
+    if (favoritesOnly_ && !asset.favorite)
+        return false;
     if (!formatFilter_.isEmpty() && !asset.path.endsWith('.' + formatFilter_, Qt::CaseInsensitive))
         return false;
     if (minimumWidth_ > 0 && asset.width < minimumWidth_)
@@ -287,7 +297,7 @@ void AssetListModel::assetsUpdated(const QVector<qint64> &ids)
     // the favourites view, a tag typed into the search...). Refresh shortly,
     // but not on every single thumbnail that arrives.
     const bool membershipMayChange = scope_ == Scope::Favorites || scope_ == Scope::Recent || scope_ == Scope::Tag
-        || !tagFilter_.isEmpty() || !searchTerms_.isEmpty() || minimumWidth_ > 0;
+        || !tagFilter_.isEmpty() || !searchTerms_.isEmpty() || minimumWidth_ > 0 || favoritesOnly_;
     // Sizes arrive one by one while thumbnails are made; sorted by resolution
     // the list has to follow them (rebuild() keeps still when nothing moves).
     if (membershipMayChange || sort_ == Sort::Resolution)

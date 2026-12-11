@@ -550,6 +550,39 @@ bool Library::recordPreview(qint64 id, qint64 when)
     return true;
 }
 
+bool Library::clearAll()
+{
+    const bool saved = write([&] {
+        return run("DELETE FROM collection_assets") && run("DELETE FROM asset_tags") && run("DELETE FROM collections")
+            && run("DELETE FROM tags") && run("DELETE FROM assets") && run("DELETE FROM folders");
+    });
+    if (!saved)
+        return false;
+    folders_.clear();
+    assets_.clear();
+    rebuildIndex();
+    emit foldersChanged();
+    emit assetsReset();
+    emit tagsChanged();
+    emit collectionsChanged();
+    return true;
+}
+
+bool Library::exportTo(const QString &file)
+{
+    if (!isOpen())
+        return false;
+    // VACUUM INTO gives one complete file, including what still sits in the
+    // write-ahead log. It cannot run inside a transaction.
+    QSqlQuery query(database_);
+    query.prepare("VACUUM INTO ?");
+    query.addBindValue(file);
+    if (query.exec())
+        return true;
+    error_ = query.lastError().text();
+    return false;
+}
+
 void Library::clearRecent()
 {
     if (!write([&] { return run("UPDATE assets SET previewed = 0"); }))

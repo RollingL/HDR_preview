@@ -3,7 +3,7 @@ import QtQuick.Controls.Basic
 
 // The app's button. kind: "plain" (default), "primary" (the main action),
 // "tinted" (an active filter or state), "ghost" (no frame until hovered),
-// "overlay" (floating over an image).
+// "overlay" (floating over an image), "danger" (confirms deleting something).
 Button {
     id: root
 
@@ -13,14 +13,14 @@ Button {
     property real iconRotation: 0
     property color iconColor: contentColor
     readonly property color contentColor: !enabled ? Theme.textSecondary
-        : kind === "primary" ? Theme.inkOnAccent
+        : kind === "primary" || kind === "danger" ? Theme.inkOnAccent
         : kind === "tinted" ? Theme.accentInk : Theme.textBody
 
     implicitHeight: Theme.controlHeight
     leftPadding: text === "" ? 0 : 12
     rightPadding: leftPadding
     implicitWidth: text === "" ? implicitHeight + 6 : implicitContentWidth + leftPadding + rightPadding
-    font.weight: kind === "primary" ? Font.DemiBold : Font.Normal
+    font.weight: kind === "primary" || kind === "danger" ? Font.DemiBold : Font.Normal
     opacity: enabled ? 1 : 0.55
 
     contentItem: Item {
@@ -53,6 +53,7 @@ Button {
     background: Rectangle {
         radius: Theme.radius
         color: root.kind === "primary" ? (root.down ? Qt.darker(Theme.accent, 1.15) : root.hovered ? Qt.lighter(Theme.accent, 1.08) : Theme.accent)
+            : root.kind === "danger" ? (root.down ? Qt.darker(Theme.danger, 1.15) : root.hovered ? Qt.lighter(Theme.danger, 1.08) : Theme.danger)
             : root.kind === "tinted" ? Theme.accentSoft
             : root.kind === "overlay" ? (root.hovered ? "#f0262626" : Theme.overlay)
             : root.kind === "ghost" ? (root.down ? Theme.pressed : root.hovered ? Theme.hover : "transparent")
