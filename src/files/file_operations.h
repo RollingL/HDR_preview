@@ -15,6 +15,16 @@ bool revealInFileManager(const QString &path);
 // True when both files exist and hold exactly the same bytes.
 bool filesIdentical(const QString &a, const QString &b, const std::atomic_bool &cancelled);
 
+// Whether two paths lead to one and the same file on disk (the same folder
+// added under two names, a link, a mapped drive next to its network path).
+// Such "copies" must never be cleaned up: removing one removes the only file.
+enum class SameFile {
+    Yes,
+    No,
+    Unknown, // could not be determined; treat like Yes before deleting anything
+};
+SameFile sameFile(const QString &a, const QString &b);
+
 enum class CopyOutcome {
     Copied,        // a new file was written
     AlreadyThere,  // an identical file with that name already exists

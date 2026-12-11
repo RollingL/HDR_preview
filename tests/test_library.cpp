@@ -278,7 +278,13 @@ private slots:
         scanner.scan(3, files.path()); // ignored while the first one runs
         QVERIFY(spy.wait(10000));
         QCOMPARE(spy.size(), 1);
-        QCOMPARE(spy.first().at(1).value<ScanResult>().files.size(), 1);
+        QCOMPARE(spy.first().at(1).toString(), files.path());
+        QCOMPARE(spy.first().at(2).value<ScanResult>().files.size(), 1);
+        // The same id with another path is another scan (ids are reused after a removal).
+        QTemporaryDir other;
+        scanner.scan(3, files.path());
+        scanner.scan(3, other.path());
+        QTRY_COMPARE_WITH_TIMEOUT(spy.size(), 3, 10000);
         QVERIFY(!scanner.busy());
     }
 
@@ -299,14 +305,13 @@ private slots:
         const QDateTime before = QFileInfo(old.filePath("catalog.sqlite")).lastModified();
 
         const LegacyData data = readLegacyData(old.path());
+        QVERIFY(data.problems.isEmpty());
         QCOMPARE(data.folders, QStringList{"D:/HDRI"});
         QCOMPARE(data.favorites, QStringList{"d:/hdri/a.hdr"});
         QCOMPARE(data.recent, (QStringList{"d:/hdri/b.hdr", "d:/hdri/a.hdr"}));
         QCOMPARE(QFileInfo(old.filePath("catalog.sqlite")).lastModified(), before);
 
         QTemporaryDir nothing;
-        QVERIFY(readLegacyData(nothing.path()).isEmpty());
-        touch(nothing.filePath("favorites.json"), "not json");
         QVERIFY(readLegacyData(nothing.path()).isEmpty());
     }
 
@@ -324,7 +329,7 @@ private slots:
         // The old version stored paths in folded case on Windows.
         old.favorites = {files.filePath("a.hdr"), "/gone/elsewhere.hdr"};
         old.recent = {files.filePath("b.hdr"), files.filePath("c.hdr")}; // b was previewed last
-        storeLegacyMarks(library, old);
+        QVERIFY(storeLegacyMarks(library, old));
         QCOMPARE(applyLegacyMarks(library), 0); // nothing scanned yet
 
         const qint64 folder = library.addFolder(files.path());
@@ -341,6 +346,221 @@ private slots:
         QVERIFY(!library.asset(idOf(library, "A.hdr"))->favorite);
         QVERIFY(library.setting("legacy.favorites").contains("elsewhere"));
         QVERIFY(library.setting("legacy.recent").isEmpty());
+    }
+
+    void legacyDataThatCannotBeReadIsReported()
+    {
+        QTemporaryDir old;
+        touch(old.filePath("favorites.json"), "{ broken");
+        touch(old.filePath("recent-previews.json"), R"(["d:/a.hdr"])");
+        touch(old.filePath("catalog.sqlite"), "this is not a database");
+        const LegacyData data = readLegacyData(old.path());
+        QCOMPARE(data.problems.size(), 2);
+        QVERIFY(data.problems.join(' ').contains("favorites.json"));
+        QVERIFY(data.problems.join(' ').contains("catalog.sqlite"));
+        QCOMPARE(data.recent.size(), 1);
+        // Nothing there at all is not a problem.
+        QTemporaryDir nothing;
+        QVERIFY(readLegacyData(nothing.path()).problems.isEmpty());
+    }
+
+    void legacyRecentKeepsItsOrderAcrossLateScans()
+    {
+        QTemporaryDir data;
+        QTemporaryDir first;
+        QTemporaryDir second;
+        touch(first.filePath("older.hdr"));
+        touch(first.filePath("opened_now.hdr"));
+        touch(second.filePath("newest.hdr"));
+        Library library;
+        QVERIFY(library.open(data.path()));
+        LegacyData old;
+        old.recent = {second.filePath("newest.hdr"), first.filePath("older.hdr")};
+        QVERIFY(storeLegacyMarks(library, old));
+
+        // The folder with the older entry is scanned first...
+        const qint64 a = library.addFolder(first.path());
+        library.applyScan(a, scan(first.path()), true);
+        applyLegacyMarks(library);
+        // ...then the user opens something in this version...
+        QTest::qWait(5);
+        QVERIFY(library.recordPreview(idOf(library, "opened_now.hdr")));
+        // ...and only then the folder with the newer old entry turns up.
+        const qint64 b = library.addFolder(second.path());
+        library.applyScan(b, scan(second.path()), true);
+        applyLegacyMarks(library);
+
+        const qint64 older = library.asset(idOf(library, "older.hdr"))->previewed;
+        const qint64 newest = library.asset(idOf(library, "newest.hdr"))->previewed;
+        const qint64 now = library.asset(idOf(library, "opened_now.hdr"))->previewed;
+        QVERIFY(older > 0);
+        QVERIFY(newest > older); // the old order holds
+        QVERIFY(now > newest);   // and old history never jumps ahead of new use
+    }
+
+    void failedWritesChangeNothing()
+    {
+        QTemporaryDir data;
+        QTemporaryDir files;
+        touch(files.filePath("a.hdr"));
+        Library library;
+        QVERIFY(library.open(data.path()));
+        const qint64 folder = library.addFolder(files.path());
+        library.applyScan(folder, scan(files.path()), true);
+        const qint64 id = idOf(library, "a.hdr");
+        QVERIFY(library.setNote(id, "saved"));
+
+        // Another program holds the database.
+        {
+            QSqlDatabase blocker = QSqlDatabase::addDatabase("QSQLITE", "blocker");
+            blocker.setDatabaseName(data.filePath("library.sqlite"));
+            QVERIFY(blocker.open());
+            QSqlQuery lock(blocker);
+            QVERIFY(lock.exec("BEGIN EXCLUSIVE"));
+
+            QSignalSpy failed(&library, &Library::writeFailed);
+            QSignalSpy updated(&library, &Library::assetsUpdated);
+            QVERIFY(!library.setNote(id, "lost"));
+            QVERIFY(!library.setFavorite({id}, true));
+            QVERIFY(!library.addTag({id}, "sunny"));
+            QVERIFY(!library.recordPreview(id));
+            QCOMPARE(library.addFolder(data.path()), 0);
+            QCOMPARE(library.createCollection("set"), 0);
+            QCOMPARE(failed.size(), 6);
+            QCOMPARE(updated.size(), 0);
+            const Asset *asset = library.asset(id);
+            QCOMPARE(asset->note, QString("saved"));
+            QVERIFY(!asset->favorite && asset->tags.isEmpty() && asset->previewed == 0);
+            QCOMPARE(library.folders().size(), 1);
+            QVERIFY(lock.exec("ROLLBACK"));
+        }
+        QSqlDatabase::removeDatabase("blocker");
+
+        // Once the database is free again the same change goes through.
+        QVERIFY(library.setNote(id, "second try"));
+        Library reopened;
+        QVERIFY(reopened.open(data.path()));
+        QCOMPARE(reopened.asset(id)->note, QString("second try"));
+    }
+
+    void dataFromANewerVersionIsLeftAlone()
+    {
+        QTemporaryDir data;
+        QTemporaryDir files;
+        {
+            Library library;
+            QVERIFY(library.open(data.path()));
+        }
+        {
+            QSqlDatabase future = QSqlDatabase::addDatabase("QSQLITE", "future");
+            future.setDatabaseName(data.filePath("library.sqlite"));
+            QVERIFY(future.open());
+            QSqlQuery query(future);
+            QVERIFY(query.exec("PRAGMA user_version = 99"));
+        }
+        QSqlDatabase::removeDatabase("future");
+
+        Library library;
+        QVERIFY(!library.open(data.path()));
+        QVERIFY(!library.isOpen());
+        QVERIFY(!library.errorString().isEmpty());
+        QCOMPARE(library.addFolder(files.path()), 0);
+        QVERIFY(!library.setSetting("x", "y"));
+        QVERIFY(library.folders().isEmpty());
+
+        QSqlDatabase check = QSqlDatabase::addDatabase("QSQLITE", "check");
+        check.setDatabaseName(data.filePath("library.sqlite"));
+        QVERIFY(check.open());
+        {
+            QSqlQuery query(check);
+            QVERIFY(query.exec("SELECT (SELECT COUNT(*) FROM folders) + (SELECT COUNT(*) FROM settings)"));
+            QVERIFY(query.next());
+            QCOMPARE(query.value(0).toInt(), 0);
+        }
+        check = {};
+        QSqlDatabase::removeDatabase("check");
+    }
+
+    void unreadableSubfolderKeepsWhatIsInside()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("Folder permissions are taken away with chmod here");
+#else
+        QTemporaryDir data;
+        QTemporaryDir files;
+        touch(files.filePath("top.hdr"));
+        touch(files.filePath("locked/favourite.hdr"));
+        touch(files.filePath("locked/plain.hdr"));
+        Library library;
+        QVERIFY(library.open(data.path()));
+        const qint64 folder = library.addFolder(files.path());
+        std::atomic_bool cancelled{false};
+        ScanResult result = scanFolder(files.path(), cancelled);
+        QVERIFY(result.unreadable.isEmpty());
+        library.applyScan(folder, result.files, true, result.unreadable);
+        QCOMPARE(library.assets().size(), 3);
+        QVERIFY(library.setFavorite({idOf(library, "favourite.hdr")}, true));
+        QVERIFY(library.recordPreview(idOf(library, "plain.hdr")));
+
+        QFile::setPermissions(files.filePath("locked"), QFileDevice::Permissions());
+        result = scanFolder(files.path(), cancelled);
+        QFile::setPermissions(files.filePath("locked"), QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        if (result.unreadable.isEmpty())
+            QSKIP("This account can read folders without permission (root)");
+        QVERIFY(result.reachable);
+        QCOMPARE(result.unreadable, QStringList{normalizedPath(files.filePath("locked"))});
+        QCOMPARE(result.files.size(), 1);
+
+        library.applyScan(folder, result.files, true, result.unreadable);
+        QCOMPARE(library.assets().size(), 3);
+        QVERIFY(!library.asset(idOf(library, "favourite.hdr"))->missing);
+        QVERIFY(library.asset(idOf(library, "plain.hdr"))->previewed > 0);
+#endif
+    }
+
+    void missingStateIsAnnounced()
+    {
+        QTemporaryDir data;
+        QTemporaryDir files;
+        touch(files.filePath("kept.hdr"));
+        Library library;
+        QVERIFY(library.open(data.path()));
+        const qint64 folder = library.addFolder(files.path());
+        library.applyScan(folder, scan(files.path()), true);
+        const qint64 id = idOf(library, "kept.hdr");
+        library.setFavorite({id}, true);
+
+        QSignalSpy updated(&library, &Library::assetsUpdated);
+        QFile::remove(files.filePath("kept.hdr"));
+        library.applyScan(folder, scan(files.path()), true);
+        QVERIFY(library.asset(id)->missing);
+        QCOMPARE(updated.size(), 1);
+        QCOMPARE(updated.first().first().value<QVector<qint64>>(), QVector<qint64>{id});
+
+        touch(files.filePath("kept.hdr"));
+        library.applyScan(folder, scan(files.path()), true);
+        QVERIFY(!library.asset(id)->missing);
+        QCOMPARE(updated.size(), 2);
+    }
+
+    void sortingByResolutionFollowsNewSizes()
+    {
+        QTemporaryDir data;
+        QTemporaryDir files;
+        touch(files.filePath("a.hdr"));
+        touch(files.filePath("b.hdr"));
+        Library library;
+        QVERIFY(library.open(data.path()));
+        const qint64 folder = library.addFolder(files.path());
+        library.applyScan(folder, scan(files.path()), true);
+        ThumbnailService thumbnails(data.filePath("thumbs"));
+        AssetListModel model(&library, &thumbnails);
+        model.setSort(AssetListModel::Sort::Resolution, true);
+        QCOMPARE(names(model), (QStringList{"a.hdr", "b.hdr"}));
+        // The sizes become known later, as the thumbnails are made.
+        library.setImageInfo(idOf(library, "a.hdr"), 1024, 512, "hdr", {});
+        library.setImageInfo(idOf(library, "b.hdr"), 8192, 4096, "hdr", {});
+        QTRY_COMPARE_WITH_TIMEOUT(names(model), (QStringList{"b.hdr", "a.hdr"}), 3000);
     }
 };
 

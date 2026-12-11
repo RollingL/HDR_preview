@@ -1,5 +1,7 @@
 #include "app_controller.h"
 #include "legacy_import.h"
+#include <QFileInfo>
+#include <algorithm>
 #include <QDir>
 #include <QGuiApplication>
 
@@ -32,6 +34,17 @@ AppController::AppController(const QString &dataDirectory, QObject *parent)
     });
     connect(&thumbnails_, &ThumbnailService::pendingChanged, this, &AppController::statusChanged);
     connect(&scanner_, &FolderScanner::finished, this, &AppController::scanFinished);
+    problemTimer_.setSingleShot(true);
+    problemTimer_.setInterval(10000);
+    connect(&problemTimer_, &QTimer::timeout, this, [this] {
+        problem_.clear();
+        emit problemChanged();
+    });
+    connect(&library_, &Library::writeFailed, this, [this](const QString &message) {
+        problem_ = "没能保存刚才的改动，请稍后再试（" + message + "）";
+        problemTimer_.start();
+        emit problemChanged();
+    });
     connect(&scanner_, &FolderScanner::busyChanged, this, &AppController::statusChanged);
     connect(&watcher_, &FolderWatcher::changed, this, [this](qint64 folderId) {
         for (const Folder &folder : library_.folders()) {
@@ -43,9 +56,9 @@ AppController::AppController(const QString &dataDirectory, QObject *parent)
     // whenever the user comes back to the app.
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
         if (state == Qt::ApplicationActive && sinceRescan_.elapsed() > 30000)
-            rescanAll();
+            scanFolders();
     });
-    rescanAll();
+    scanFolders();
 }
 
 // --- Sidebar data -----------------------------------------------------------------
@@ -239,22 +252,47 @@ void AppController::addFolder(const QUrl &folder)
 
 void AppController::removeFolder(qint64 folderId)
 {
+    QString path;
+    for (const Folder &folder : library_.folders()) {
+        if (folder.id == folderId)
+            path = folder.path;
+    }
+    if (!library_.removeFolder(folderId))
+        return;
     watcher_.forget(folderId);
     if (model_->scope() == AssetListModel::Scope::Folder)
         showScope("all");
-    library_.removeFolder(folderId);
+    emit folderRemoved(path);
 }
 
-void AppController::rescanAll()
+void AppController::scanFolders()
 {
     sinceRescan_.start();
+    // Nothing to scan into when the data could not be opened.
+    if (!library_.isOpen())
+        return;
     for (const Folder &folder : library_.folders())
         scanner_.scan(folder.id, folder.path);
 }
 
-void AppController::scanFinished(qint64 folderId, const ScanResult &result)
+void AppController::rescanAll()
 {
-    library_.applyScan(folderId, result.files, result.reachable);
+    for (const Asset &asset : library_.assets()) {
+        if (!asset.missing && !asset.error.isEmpty())
+            thumbnails_.request(asset);
+    }
+    scanFolders();
+}
+
+void AppController::scanFinished(qint64 folderId, const QString &path, const ScanResult &result)
+{
+    // The folder may have been removed while it was scanned, and its id given
+    // to a folder added since. That result belongs to nobody.
+    const QVector<Folder> folders = library_.folders();
+    const auto folder = std::find_if(folders.begin(), folders.end(), [&](const Folder &f) { return f.id == folderId; });
+    if (folder == folders.end() || folder->path != path)
+        return;
+    library_.applyScan(folderId, result.files, result.reachable, result.unreadable);
     if (!result.reachable)
         return;
     applyLegacyMarks(library_);
@@ -305,9 +343,9 @@ void AppController::setFavorite(qint64 assetId, bool favorite)
     library_.setFavorite({assetId}, favorite);
 }
 
-void AppController::setNote(qint64 assetId, const QString &note)
+bool AppController::setNote(qint64 assetId, const QString &note)
 {
-    library_.setNote(assetId, note);
+    return library_.setNote(assetId, note);
 }
 
 qint64 AppController::createCollection(const QString &name)
@@ -364,25 +402,45 @@ void AppController::setPreference(const QString &key, const QString &value)
 
 void AppController::importLegacy(const QString &directory)
 {
-    // Only a library that is still empty takes over old data, and only once.
-    if (!error_.isEmpty() || !library_.setting("legacy.state").isEmpty())
-        return;
-    library_.setSetting("legacy.state", "done");
-    if (!library_.folders().isEmpty())
+    if (!library_.isOpen() || library_.setting("legacy.state") == "done")
         return;
     const LegacyData data = readLegacyData(directory);
-    if (data.isEmpty())
+    if (!data.problems.isEmpty()) {
+        // Nothing is taken over half-way and nothing is marked as done, so the
+        // next start tries again once the files can be read.
+        QStringList names;
+        for (const QString &path : data.problems)
+            names << QFileInfo(path).fileName();
+        legacyProblem_ = QString("旧版数据暂时读不了（%1），这次没有导入，下次启动会再试").arg(names.join("、"));
         return;
-    storeLegacyMarks(library_, data);
-    library_.setSetting("legacy.summary", QString("已从旧版带过来：%1 个文件夹、%2 个收藏、%3 条最近预览")
-                                              .arg(data.folders.size()).arg(data.favorites.size()).arg(data.recent.size()));
-    for (const QString &folder : data.folders)
-        addFolder(QUrl::fromLocalFile(folder));
+    }
+    if (!data.isEmpty()) {
+        if (!storeLegacyMarks(library_, data)
+            || !library_.setSetting("legacy.summary", QString("已从旧版带过来：%1 个文件夹、%2 个收藏、%3 条最近预览")
+                                                          .arg(data.folders.size()).arg(data.favorites.size()).arg(data.recent.size()))) {
+            legacyProblem_ = "旧版数据没能保存到新图库，下次启动会再试";
+            return;
+        }
+        for (const QString &folder : data.folders)
+            addFolder(QUrl::fromLocalFile(folder));
+        for (const QString &folder : data.folders) {
+            const QVector<Folder> known = library_.folders();
+            const bool covered = std::any_of(known.begin(), known.end(),
+                                             [&](const Folder &f) { return isInside(normalizedPath(folder), f.path); });
+            if (!covered) {
+                legacyProblem_ = "旧版的文件夹没能全部加入图库，下次启动会再试";
+                return;
+            }
+        }
+        // Folders that were already scanned (a retry) get their marks now.
+        applyLegacyMarks(library_);
+    }
+    library_.setSetting("legacy.state", "done");
 }
 
 QString AppController::legacySummary() const
 {
-    return library_.setting("legacy.summary");
+    return legacyProblem_.isEmpty() ? library_.setting("legacy.summary") : legacyProblem_;
 }
 
 } // namespace hdr

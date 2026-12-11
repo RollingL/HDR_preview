@@ -22,6 +22,9 @@ struct DuplicateGroup {
 struct DuplicateReport {
     QVector<DuplicateGroup> groups; // largest files first
     QStringList unreadable;         // candidates that could not be read
+    // Paths left out because they lead to a file that is already listed under
+    // another path (or because that could not be ruled out).
+    QStringList aliases;
     bool cancelled = false;
 };
 

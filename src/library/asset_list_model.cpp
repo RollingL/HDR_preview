@@ -288,7 +288,9 @@ void AssetListModel::assetsUpdated(const QVector<qint64> &ids)
     // but not on every single thumbnail that arrives.
     const bool membershipMayChange = scope_ == Scope::Favorites || scope_ == Scope::Recent || scope_ == Scope::Tag
         || !tagFilter_.isEmpty() || !searchTerms_.isEmpty() || minimumWidth_ > 0;
-    if (membershipMayChange)
+    // Sizes arrive one by one while thumbnails are made; sorted by resolution
+    // the list has to follow them (rebuild() keeps still when nothing moves).
+    if (membershipMayChange || sort_ == Sort::Resolution)
         rebuildSoon_.start();
     if (ids.contains(currentId_))
         emit selectionChanged();

@@ -1,6 +1,8 @@
 #pragma once
 #include "decode_client.h"
 #include "gpu_image.h"
+#include <atomic>
+#include <memory>
 #include <QElapsedTimer>
 #include <QQuickRhiItem>
 #include <QUrl>
@@ -22,6 +24,8 @@ class PreviewItem : public QQuickRhiItem {
     Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
     Q_PROPERTY(QString errorString READ errorString NOTIFY statusChanged)
     Q_PROPERTY(bool sharp READ sharp NOTIFY sharpChanged)
+    // The graphics card could not take the full image; a reduced one is shown.
+    Q_PROPERTY(bool degraded READ degraded NOTIFY sharpChanged)
     Q_PROPERTY(double exposure READ exposure WRITE setExposure NOTIFY exposureChanged)
     Q_PROPERTY(double autoExposureValue READ autoExposureValue NOTIFY imageInfoChanged)
     Q_PROPERTY(ToneMapping toneMapping READ toneMapping WRITE setToneMapping NOTIFY toneMappingChanged)
@@ -55,6 +59,7 @@ public:
     double progress() const { return progress_; }
     QString errorString() const { return error_; }
     bool sharp() const { return sharp_; }
+    bool degraded() const { return degraded_; }
     double exposure() const { return exposure_; }
     void setExposure(double ev);
     double autoExposureValue() const { return autoExposure_; }
@@ -118,6 +123,7 @@ private:
     void fullPrepared(std::shared_ptr<GpuImage> full);
     // Called (queued) by the renderer.
     void textureReady(quint64 generation, const QString &description);
+    void textureFailed(quint64 generation);
     void deviceChanged(int maximumTextureEdge, int maximumTextureLayers);
 
     DecodeClient decoder_;
@@ -126,6 +132,11 @@ private:
     QString error_;
     double progress_ = 0;
     bool sharp_ = false;
+    bool degraded_ = false;
+    bool proxyShown_ = false;
+    // Set when the image being prepared is no longer wanted, so the background
+    // work lets go of its (possibly many gigabytes of) pixels early.
+    std::shared_ptr<std::atomic_bool> prepareCancelled_;
     QSize imageSize_;
     QString imageDescription_, textureDescription_;
     double autoExposure_ = 0;

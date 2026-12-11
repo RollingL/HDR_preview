@@ -75,6 +75,16 @@ DuplicateReport findDuplicates(const QVector<FileEntry> &files, const std::atomi
     for (const QVector<FileEntry> &candidate : std::as_const(candidates)) {
         QVector<QVector<FileEntry>> clusters;
         for (const FileEntry &entry : candidate) {
+            // The same file reached through a second path is not a copy.
+            bool alias = false;
+            for (const QVector<FileEntry> &cluster : std::as_const(clusters)) {
+                for (const FileEntry &member : cluster)
+                    alias = alias || sameFile(member.path, entry.path) != SameFile::No;
+            }
+            if (alias) {
+                report.aliases.append(entry.path);
+                continue;
+            }
             bool placed = false;
             for (QVector<FileEntry> &cluster : clusters) {
                 if (filesIdentical(cluster.first().path, entry.path, cancelled)) {

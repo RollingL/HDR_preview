@@ -6,6 +6,7 @@
 #include "thumbnail_service.h"
 #include <QElapsedTimer>
 #include <QObject>
+#include <QTimer>
 #include <QUrl>
 #include <QVariant>
 
@@ -33,6 +34,8 @@ class AppController : public QObject {
     Q_PROPERTY(QVariantMap current READ current NOTIFY currentChanged)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged)
     Q_PROPERTY(QString errorText READ errorText CONSTANT)
+    // A change that could not be saved just now. Clears itself after a while.
+    Q_PROPERTY(QString problemText READ problemText NOTIFY problemChanged)
 
 public:
     // `dataDirectory` holds the catalogue and the thumbnail cache.
@@ -63,6 +66,7 @@ public:
     QVariantMap current() const;
     QString statusText() const;
     QString errorText() const { return error_; }
+    QString problemText() const { return problem_; }
     // True while folders are being scanned or thumbnails are being made.
     bool busy() const { return scanner_.busy() || thumbnails_.pending() > 0; }
 
@@ -72,6 +76,8 @@ public:
 
     Q_INVOKABLE void addFolder(const QUrl &folder);
     Q_INVOKABLE void removeFolder(qint64 folderId);
+    // Asked for by the user: also tries again the pictures that failed
+    // earlier (cache not writable, a time-out, a drive that was away).
     Q_INVOKABLE void rescanAll();
 
     // Actions on the selected assets.
@@ -82,7 +88,8 @@ public:
     Q_INVOKABLE void removeSelectionFromCollection(qint64 collectionId);
 
     Q_INVOKABLE void setFavorite(qint64 assetId, bool favorite);
-    Q_INVOKABLE void setNote(qint64 assetId, const QString &note);
+    // False when the note could not be saved; the caller keeps the text.
+    Q_INVOKABLE bool setNote(qint64 assetId, const QString &note);
     Q_INVOKABLE qint64 createCollection(const QString &name);
     Q_INVOKABLE void renameCollection(qint64 collectionId, const QString &name);
     Q_INVOKABLE void deleteCollection(qint64 collectionId);
@@ -95,8 +102,9 @@ public:
     // Where the catalogue and the thumbnail cache are kept.
     Q_INVOKABLE QString dataFolder() const { return dataDirectory_; }
 
-    // Once per library: brings over the folders, favourites and recent
-    // previews of HDR Shelf 0.5.x found in `directory`. The old data is not changed.
+    // Brings over the folders, favourites and recent previews of HDR Shelf
+    // 0.5.x found in `directory`, once. Old data that cannot be read is not
+    // counted as done: the next start tries again. The old data is not changed.
     void importLegacy(const QString &directory);
     // One line about what was brought over, empty if nothing was.
     Q_INVOKABLE QString legacySummary() const;
@@ -111,18 +119,25 @@ signals:
     void viewChanged();
     void currentChanged();
     void statusChanged();
+    void problemChanged();
+    void folderRemoved(const QString &path);
 
 private:
-    void scanFinished(qint64 folderId, const ScanResult &result);
+    void scanFinished(qint64 folderId, const QString &path, const ScanResult &result);
     void requestThumbnails(qint64 folderId);
+    // The automatic look at every folder (start, window activated).
+    void scanFolders();
 
     QString dataDirectory_;
+    QString legacyProblem_; // why the 0.5.x import did not happen this time
     Library library_;
     FolderScanner scanner_;
     FolderWatcher watcher_;
     ThumbnailService thumbnails_;
     AssetListModel *model_ = nullptr;
     QString error_;
+    QString problem_;
+    QTimer problemTimer_;
     QElapsedTimer sinceRescan_;
 };
 

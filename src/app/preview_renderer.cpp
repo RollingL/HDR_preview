@@ -211,9 +211,16 @@ void PreviewRenderer::uploadFullRows(QRhiResourceUpdateBatch *updates)
 {
     const GpuImage &image = *fullData_;
     if (!fullTexture_) {
-        fullTexture_ = createTexture(image);
+        // HDRSHELF_TEST_FAIL_FULL_TEXTURE stands in for a graphics card that is
+        // out of memory, to check what the user gets to see then.
+        if (!qEnvironmentVariableIsSet("HDRSHELF_TEST_FAIL_FULL_TEXTURE"))
+            fullTexture_ = createTexture(image);
         if (!fullTexture_) {
-            fullData_.reset();
+            fullData_.reset(); // Frees the pixels; the reduced image stays on screen.
+            QMetaObject::invokeMethod(qApp, [item = item_, generation = generation_] {
+                if (item)
+                    item->textureFailed(generation);
+            });
             return;
         }
     }

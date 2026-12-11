@@ -136,7 +136,7 @@ int main(int argc, char **argv)
                 }
                 return;
             }
-            if (preview->source().isEmpty() || preview->sharp() || preview->status() == hdr::PreviewItem::Error) {
+            if (preview->source().isEmpty() || preview->sharp() || preview->degraded() || preview->status() == hdr::PreviewItem::Error) {
                 poll->stop();
                 if (!show.isEmpty())
                     QMetaObject::invokeMethod(window, "showForReview", Q_ARG(QVariant, show));

@@ -17,19 +17,28 @@ namespace {
 const QString FavoritesKey = QStringLiteral("legacy.favorites");
 const QString RecentKey = QStringLiteral("legacy.recent");
 
-QJsonDocument readJson(const QString &path)
+// Empty document when the file does not exist. A file that exists but cannot
+// be opened or parsed is added to `problems`.
+QJsonDocument readJson(const QString &path, QStringList *problems)
 {
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly))
+    if (!file.exists())
         return {};
-    return QJsonDocument::fromJson(file.readAll());
+    QJsonParseError parse;
+    QJsonDocument document;
+    if (file.open(QIODevice::ReadOnly))
+        document = QJsonDocument::fromJson(file.readAll(), &parse);
+    if (!file.isOpen() || parse.error != QJsonParseError::NoError)
+        problems->append(path);
+    return document;
 }
 
-QStringList readFolders(const QString &databasePath)
+QStringList readFolders(const QString &databasePath, QStringList *problems)
 {
     QStringList folders;
     if (!QFile::exists(databasePath))
         return folders;
+    bool ok = false;
     const QString connection = "legacy-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
     {
         QSqlDatabase database = QSqlDatabase::addDatabase("QSQLITE", connection);
@@ -37,27 +46,26 @@ QStringList readFolders(const QString &databasePath)
         database.setConnectOptions("QSQLITE_OPEN_READONLY");
         if (database.open()) {
             QSqlQuery query(database);
-            query.exec("SELECT path FROM roots ORDER BY path");
+            ok = query.exec("SELECT path FROM roots ORDER BY path");
             while (query.next())
                 folders << normalizedPath(query.value(0).toString());
         }
     }
     QSqlDatabase::removeDatabase(connection);
+    if (!ok)
+        problems->append(databasePath);
     return folders;
 }
 
-QStringList stored(const Library &library, const QString &key)
+QJsonArray stored(const Library &library, const QString &key)
 {
-    QStringList paths;
-    for (const QJsonValue &value : QJsonDocument::fromJson(library.setting(key).toUtf8()).array())
-        paths << value.toString();
-    return paths;
+    return QJsonDocument::fromJson(library.setting(key).toUtf8()).array();
 }
 
-void store(Library &library, const QString &key, const QStringList &paths)
+bool store(Library &library, const QString &key, const QJsonArray &values)
 {
-    library.setSetting(key, paths.isEmpty() ? QString()
-                                            : QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(paths)).toJson(QJsonDocument::Compact)));
+    return library.setSetting(key, values.isEmpty() ? QString()
+                                                      : QString::fromUtf8(QJsonDocument(values).toJson(QJsonDocument::Compact)));
 }
 
 } // namespace
@@ -65,27 +73,32 @@ void store(Library &library, const QString &key, const QStringList &paths)
 LegacyData readLegacyData(const QString &directory)
 {
     LegacyData data;
-    data.folders = readFolders(directory + "/catalog.sqlite");
-    const QJsonObject favorites = readJson(directory + "/favorites.json").object();
+    data.folders = readFolders(directory + "/catalog.sqlite", &data.problems);
+    const QJsonObject favorites = readJson(directory + "/favorites.json", &data.problems).object();
     for (auto it = favorites.begin(); it != favorites.end(); ++it) {
         if (it.value().toBool())
             data.favorites << normalizedPath(it.key());
     }
-    for (const QJsonValue &value : readJson(directory + "/recent-previews.json").array())
+    for (const QJsonValue &value : readJson(directory + "/recent-previews.json", &data.problems).array())
         data.recent << normalizedPath(value.toString());
     return data;
 }
 
-void storeLegacyMarks(Library &library, const LegacyData &data)
+bool storeLegacyMarks(Library &library, const LegacyData &data)
 {
-    store(library, FavoritesKey, data.favorites);
-    store(library, RecentKey, data.recent);
+    // Newest first in the old file; give the newest the latest time.
+    QJsonArray recent;
+    const qint64 newest = QDateTime::currentMSecsSinceEpoch() - 1;
+    for (qsizetype i = 0; i < data.recent.size(); ++i)
+        recent.append(QJsonArray{data.recent[i], double(newest - i)});
+    return store(library, FavoritesKey, QJsonArray::fromStringList(data.favorites))
+        && store(library, RecentKey, recent);
 }
 
 int applyLegacyMarks(Library &library)
 {
-    const QStringList favorites = stored(library, FavoritesKey);
-    const QStringList recent = stored(library, RecentKey);
+    const QJsonArray favorites = stored(library, FavoritesKey);
+    const QJsonArray recent = stored(library, RecentKey);
     if (favorites.isEmpty() && recent.isEmpty())
         return 0;
 
@@ -94,35 +107,37 @@ int applyLegacyMarks(Library &library)
     for (const Asset &asset : library.assets())
         idByPath.insert(asset.path.toLower(), asset.id);
 
+    int marked = 0;
     QVector<qint64> found;
-    QStringList waitingFavorites;
-    for (const QString &path : favorites) {
-        const qint64 id = idByPath.value(path.toLower());
+    QJsonArray waitingFavorites;
+    for (const QJsonValue &value : favorites) {
+        const qint64 id = idByPath.value(value.toString().toLower());
         if (id)
             found << id;
         else
-            waitingFavorites << path;
+            waitingFavorites.append(value);
     }
-    if (!found.isEmpty())
-        library.setFavorite(found, true);
-    int marked = int(found.size());
+    if (!found.isEmpty()) {
+        if (!library.setFavorite(found, true))
+            return 0; // Could not be saved; everything stays for the next try.
+        marked += int(found.size());
+    }
 
-    // Oldest first, so the most recent one ends up with the latest time. An
-    // asset the user already opened in this version keeps its newer time.
-    QStringList waitingRecent;
-    // One millisecond apart, ending just before now, to keep the order.
-    qint64 when = QDateTime::currentMSecsSinceEpoch() - recent.size();
-    for (auto it = recent.crbegin(); it != recent.crend(); ++it) {
-        ++when;
-        const qint64 id = idByPath.value(it->toLower());
+    QJsonArray waitingRecent;
+    for (const QJsonValue &value : recent) {
+        const QJsonArray entry = value.toArray();
+        const qint64 id = idByPath.value(entry.at(0).toString().toLower());
         if (!id) {
-            waitingRecent.prepend(*it);
+            waitingRecent.append(value);
             continue;
         }
-        if (library.asset(id)->previewed == 0) {
-            library.recordPreview(id, when);
+        // An asset the user already opened in this version keeps its newer time.
+        if (library.asset(id)->previewed != 0)
+            continue;
+        if (library.recordPreview(id, qint64(entry.at(1).toDouble())))
             ++marked;
-        }
+        else
+            waitingRecent.append(value);
     }
     if (waitingFavorites != favorites)
         store(library, FavoritesKey, waitingFavorites);
