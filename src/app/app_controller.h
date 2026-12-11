@@ -34,8 +34,8 @@ class AppController : public QObject {
     Q_PROPERTY(bool sortDescending READ sortDescending WRITE setSortDescending NOTIFY viewChanged)
     Q_PROPERTY(bool favoritesOnly READ favoritesOnly WRITE setFavoritesOnly NOTIFY viewChanged)
     Q_PROPERTY(QStringList excludedFolders READ excludedFolders NOTIFY sidebarChanged)
-    // Set once another data folder was chosen; it is used from the next start.
-    Q_PROPERTY(QString pendingDataFolder READ pendingDataFolder NOTIFY dataFolderChanged)
+    // How many folders the library scans, including one hidden as the shared folder.
+    Q_PROPERTY(int folderCount READ folderCount NOTIFY sidebarChanged)
     Q_PROPERTY(QVariantMap current READ current NOTIFY currentChanged)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged)
     Q_PROPERTY(QString errorText READ errorText CONSTANT)
@@ -71,7 +71,7 @@ public:
     bool favoritesOnly() const { return model_->favoritesOnly(); }
     void setFavoritesOnly(bool only);
     QStringList excludedFolders() const;
-    QString pendingDataFolder() const { return pendingDataFolder_; }
+    int folderCount() const { return int(library_.folders().size()); }
     QVariantMap current() const;
     QString statusText() const;
     QString errorText() const { return error_; }
@@ -119,15 +119,18 @@ public:
     Q_INVOKABLE void setPreference(const QString &key, const QString &value);
     // Where the catalogue and the thumbnail cache are kept.
     Q_INVOKABLE QString dataFolder() const { return dataDirectory_; }
-    // Keeps the data in (a sub-folder of) `folder` from the next start on. The
-    // catalogue is copied there unless one already exists; the current data
-    // stays where it is. Returns what happened, for the user to read.
-    Q_INVOKABLE QString chooseDataFolder(const QUrl &folder);
-    Q_INVOKABLE QString useDefaultDataFolder();
+    // Moves the data to (a sub-folder of) `folder`: the catalogue is copied
+    // there unless one already exists, the place is remembered, and this
+    // library is closed so that nothing written afterwards can get lost. The
+    // caller restarts the app right away. Returns "" on success, otherwise
+    // what went wrong (then nothing has changed). The old data is not deleted.
+    Q_INVOKABLE QString switchDataFolder(const QUrl &folder);
+    Q_INVOKABLE QString switchToDefaultDataFolder();
     Q_INVOKABLE void restart();
     // Empties the catalogue (folders, favourites, tags, notes, collections)
-    // and the thumbnail cache. Image files are not touched.
-    Q_INVOKABLE bool clearLibrary();
+    // and the thumbnail cache. Image files are not touched. Returns "" when
+    // everything went through, otherwise what did not.
+    Q_INVOKABLE QString clearLibrary();
     // The data folder the user chose in an earlier run, empty for the default.
     static QString configuredDataFolder();
     static QString defaultDataFolder();
@@ -157,7 +160,9 @@ signals:
     void statusChanged();
     void problemChanged();
     void folderRemoved(const QString &path);
-    void dataFolderChanged();
+    // Unsaved input (a note being typed) must be written now.
+    void aboutToSwitchDataFolder();
+    void libraryCleared();
 
 private:
     void scanFinished(qint64 folderId, const QString &path, const ScanResult &result);
@@ -165,7 +170,7 @@ private:
     // The automatic look at every folder (start, window activated).
     void scanFolders();
     void startScan(const Folder &folder);
-    QString rememberDataFolder(const QString &directory);
+    QString switchDataTo(const QString &target, const QString &remembered);
 
     QString dataDirectory_;
     QString legacyProblem_; // why the 0.5.x import did not happen this time
@@ -176,7 +181,6 @@ private:
     AssetListModel *model_ = nullptr;
     QString error_;
     QString problem_;
-    QString pendingDataFolder_;
     QSet<QString> expanded_; // folders whose sub-folders show in the sidebar
     QTimer problemTimer_;
     QElapsedTimer sinceRescan_;

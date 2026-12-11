@@ -17,10 +17,34 @@ HsDialog {
     FolderDialog {
         id: dataDialog
         title: "选择保存数据的位置"
-        onAccepted: root.dataMessage = app.chooseDataFolder(selectedFolder)
+        onAccepted: {
+            confirmMove.target = selectedFolder
+            confirmMove.toDefault = false
+            confirmMove.open()
+        }
     }
-    // What the last change of the data location did, in words.
+    // What the last change of the data did, in words.
     property string dataMessage
+
+    // Moving and restarting happen in one step, so nothing can be changed
+    // in between and then be missing from the new place.
+    HsMessage {
+        id: confirmMove
+        property url target
+        property bool toDefault: false
+        title: "更改数据位置"
+        text: toDefault ? "改回默认的数据位置并重启 HDR Shelf？" : "把图库数据放到这个位置并重启 HDR Shelf？"
+        informativeText: (toDefault ? "" : decodeURIComponent(target.toString().replace(/^file:\/\/\/?/, "")) + "\n\n")
+            + "那里已经有图库数据的话会直接使用，没有就把现在的数据复制过去。现在位置的数据原样保留，不会被删除。缩略图会重新生成。"
+        acceptText: "更改并重启"
+        onAccepted: {
+            const problem = toDefault ? app.switchToDefaultDataFolder() : app.switchDataFolder(target)
+            if (problem === "")
+                app.restart()
+            else
+                root.dataMessage = problem
+        }
+    }
 
     HsMessage {
         id: confirmClear
@@ -30,10 +54,8 @@ HsDialog {
         acceptText: "清空"
         danger: true
         onAccepted: {
-            if (!app.clearLibrary())
-                root.dataMessage = "没能清空数据，什么都没有改变。"
-            else
-                root.dataMessage = "数据已清空。"
+            const problem = app.clearLibrary()
+            root.dataMessage = problem === "" ? "数据已清空。" : problem
         }
     }
 
@@ -102,7 +124,7 @@ HsDialog {
         }
         HsButton {
             text: "重新扫描全部文件夹"
-            enabled: app.folders.length > 0
+            enabled: app.folderCount > 0
             onClicked: app.rescanAll()
         }
 
@@ -110,18 +132,38 @@ HsDialog {
             visible: app.excludedFolders.length > 0
             text: "已排除的子文件夹"
         }
-        Repeater {
-            model: app.excludedFolders
-            RowLayout {
-                required property string modelData
-                Layout.fillWidth: true
-                spacing: 8
-                PathText {
-                    text: modelData
-                }
-                HsButton {
-                    text: "恢复显示"
-                    onClicked: app.includeFolder(modelData)
+        // A long list scrolls by itself instead of pushing the rest out of the window.
+        ScrollView {
+            id: excludedScroll
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(excludedColumn.implicitHeight, 132)
+            visible: app.excludedFolders.length > 0
+            contentWidth: availableWidth
+            clip: true
+            ScrollBar.vertical: HsScrollBar {
+                parent: excludedScroll
+                x: excludedScroll.width - width
+                height: excludedScroll.height
+                policy: excludedScroll.contentHeight > excludedScroll.height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+            }
+            ColumnLayout {
+                id: excludedColumn
+                width: parent.width - (excludedScroll.contentHeight > excludedScroll.height ? 14 : 0)
+                spacing: 6
+                Repeater {
+                    model: app.excludedFolders
+                    RowLayout {
+                        required property string modelData
+                        Layout.fillWidth: true
+                        spacing: 8
+                        PathText {
+                            text: modelData
+                        }
+                        HsButton {
+                            text: "恢复显示"
+                            onClicked: app.includeFolder(modelData)
+                        }
+                    }
                 }
             }
         }
@@ -144,26 +186,16 @@ HsDialog {
             }
             HsButton {
                 text: "恢复默认"
-                onClicked: root.dataMessage = app.useDefaultDataFolder()
+                onClicked: {
+                    confirmMove.toDefault = true
+                    confirmMove.open()
+                }
             }
         }
         Hint {
             visible: text !== ""
             color: Theme.accentInk
             text: root.dataMessage
-        }
-        RowLayout {
-            visible: app.pendingDataFolder !== ""
-            Layout.fillWidth: true
-            spacing: 8
-            Hint {
-                text: "重启后使用：" + app.pendingDataFolder
-            }
-            HsButton {
-                kind: "primary"
-                text: "现在重启"
-                onClicked: app.restart()
-            }
         }
         RowLayout {
             Layout.fillWidth: true

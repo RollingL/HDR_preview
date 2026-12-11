@@ -1,6 +1,7 @@
 #pragma once
 #include "asset.h"
 #include <QObject>
+#include <QHash>
 #include <QSet>
 #include <atomic>
 #include <memory>
@@ -25,7 +26,9 @@ public:
     explicit FolderScanner(QObject *parent = nullptr);
     ~FolderScanner() override;
 
-    // Starts a scan unless one for the same folder and path is already running.
+    // Starts a scan. When one for the same folder and path is already running,
+    // its result is thrown away and the scan runs once more with the newest
+    // `excluded`, so a change of the exclusions is never lost.
     void scan(qint64 folderId, const QString &path, const QStringList &excluded = {});
     bool busy() const { return !running_.isEmpty(); }
 
@@ -36,7 +39,10 @@ signals:
     void busyChanged();
 
 private:
+    void start(qint64 folderId, const QString &path, const QString &key, const QStringList &excluded);
+
     QSet<QString> running_; // "<id>|<path>"
+    QHash<QString, QStringList> again_; // scans to repeat, with the exclusions to use
     std::shared_ptr<std::atomic_bool> cancelled_;
 };
 

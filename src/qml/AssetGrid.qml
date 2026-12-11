@@ -131,15 +131,15 @@ FocusScope {
             acceptedModifiers: Qt.ControlModifier
             onWheel: event => root.resizeRequested(event.angleDelta.y > 0 ? 1 : -1)
         }
-        // A mouse wheel moves one row of thumbnails per notch (the built-in
-        // step is a few text lines, far too little here). Touchpads keep
+        // A mouse wheel moves one row of thumbnails per notch, or three of the
+        // much lower list rows (the built-in step is far too little here). Touchpads keep
         // their own pixel-exact scrolling.
         WheelHandler {
             acceptedModifiers: Qt.NoModifier
             acceptedDevices: PointerDevice.Mouse
             onWheel: event => {
                 const from = wheelScroll.running ? wheelScroll.to : grid.contentY
-                const step = Math.max(grid.cellHeight, 120) * event.angleDelta.y / 120
+                const step = grid.cellHeight * (root.listMode ? 3 : 1) * event.angleDelta.y / 120
                 const top = grid.originY
                 const bottom = Math.max(top, grid.originY + grid.contentHeight - grid.height)
                 wheelScroll.to = Math.max(top, Math.min(bottom, from - step))

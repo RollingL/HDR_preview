@@ -93,11 +93,18 @@ FolderScanner::~FolderScanner()
 void FolderScanner::scan(qint64 folderId, const QString &path, const QStringList &excluded)
 {
     const QString key = QString::number(folderId) + '|' + path;
-    if (running_.contains(key))
+    if (running_.contains(key)) {
+        again_.insert(key, excluded);
         return;
+    }
     running_.insert(key);
     if (running_.size() == 1)
         emit busyChanged();
+    start(folderId, path, key, excluded);
+}
+
+void FolderScanner::start(qint64 folderId, const QString &path, const QString &key, const QStringList &excluded)
+{
     const QPointer<FolderScanner> self(this);
     const auto cancelled = cancelled_;
     QThreadPool::globalInstance()->start([=] {
@@ -105,6 +112,13 @@ void FolderScanner::scan(qint64 folderId, const QString &path, const QStringList
         QMetaObject::invokeMethod(qApp, [=] {
             if (!self)
                 return;
+            // Asked for again meanwhile: this result may rest on old exclusions.
+            if (const auto repeat = self->again_.constFind(key); repeat != self->again_.constEnd()) {
+                const QStringList newest = *repeat;
+                self->again_.erase(repeat);
+                self->start(folderId, path, key, newest);
+                return;
+            }
             self->running_.remove(key);
             emit self->finished(folderId, path, result);
             if (self->running_.isEmpty())

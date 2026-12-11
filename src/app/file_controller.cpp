@@ -25,6 +25,7 @@ FileController::FileController(AppController *app)
 {
     // The shared folder is only useful while the library shows it. Once the
     // folder that holds it is removed, the entry would lead to an empty list.
+    connect(app_, &AppController::libraryCleared, this, &FileController::sharedFolderChanged);
     connect(app_, &AppController::folderRemoved, this, [this](const QString &path) {
         const QString shared = sharedFolder();
         if (!shared.isEmpty() && !path.isEmpty() && isInside(shared, path))
@@ -88,8 +89,14 @@ void FileController::setSharedFolder(const QUrl &folder)
         return;
     // The library has to know the folder to show what is in it. When the
     // library did not cover it before, it is there only as the shared folder.
+    // A folder the user had added before stays theirs, also when the shared
+    // folder now contains it: giving up the shared folder must not cost them
+    // its favourites, tags and notes.
+    bool containsOwn = false;
+    for (const Folder &folder : library->folders())
+        containsOwn = containsOwn || isInside(folder.path, path);
     const bool added = app_->addFolder(QUrl::fromLocalFile(path));
-    library->setSetting(SharedFolderOwnedKey, added ? "1" : "");
+    library->setSetting(SharedFolderOwnedKey, added && !containsOwn ? "1" : "");
     emit sharedFolderChanged();
     emit app_->sidebarChanged();
 }
@@ -212,7 +219,8 @@ void FileController::dragSelection()
         if (picture.isEmpty())
             picture = app_->thumbnailFile(id);
     }
-    if (urls.isEmpty() || dragging_)
+    // Not while files are being copied or cleaned up.
+    if (urls.isEmpty() || dragging_ || busy_)
         return;
     auto *data = new QMimeData;
     data->setUrls(urls);

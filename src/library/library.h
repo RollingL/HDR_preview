@@ -23,6 +23,8 @@ public:
     bool open(const QString &directory);
     // False after a failed open(): then nothing can be read or changed.
     bool isOpen() const { return database_.isValid() && database_.isOpen(); }
+    // Lets go of the database; nothing can be read or changed afterwards.
+    void close();
     QString errorString() const { return error_; }
 
     // Small named values kept with the catalogue (e.g. the shared-assets folder).
@@ -92,7 +94,6 @@ signals:
 
 private:
     bool migrate();
-    void close();
     // Runs `body` in a transaction; commits when it returns true.
     bool write(const std::function<bool()> &body);
     bool run(const QString &sql, const QVariantList &values = {});

@@ -42,6 +42,11 @@ Rectangle {
     onAssetChanged: syncNote()
     Component.onDestruction: flushNote()
 
+    Connections {
+        target: app
+        function onAboutToSwitchDataFolder() { root.flushNote() }
+    }
+
     Timer {
         id: noteTimer
         interval: 600

@@ -33,6 +33,13 @@ public:
     void cancel(qint64 assetId);
     int pending() const { return int(queue_.size()) + active_; }
 
+    // Stops all work, waits for the worker processes to exit and then deletes
+    // the pictures this service made. Refuses (and deletes nothing) when the
+    // cache folder is a link to somewhere else. Files that are not cache
+    // pictures are left alone. Returns false and fills `problems` when
+    // something could not be done.
+    bool clearCache(QStringList *problems = nullptr);
+
 signals:
     void ready(qint64 assetId, const QString &file, int width, int height, const QString &format);
     void failed(qint64 assetId, const QString &message);
@@ -56,6 +63,7 @@ private:
     void readReplies(Worker *worker);
     void workerStopped(Worker *worker, const QString &reason);
     void finishJob(Worker *worker);
+    void stopWorkers();
 
     QString cacheDirectory_;
     int workerCount_;

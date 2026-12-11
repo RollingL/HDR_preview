@@ -134,26 +134,103 @@ int runControllerSelfTest(QGuiApplication &)
     app.setFavoritesOnly(false);
     app.showScope("all");
 
-    // --- Data folder ---
-    const QString message = app.chooseDataFolder(QUrl::fromLocalFile(elsewhere.path()));
+    // --- A shared folder around a folder the user already had ---
+    {
+        QTemporaryDir parent, otherData;
+        const QString top = normalizedPath(parent.path());
+        writeFile(top + "/mine/kept.hdr", "kept");
+        writeFile(top + "/other.hdr", "other");
+        AppController second(otherData.path());
+        FileController secondFiles(&second);
+        second.addFolder(QUrl::fromLocalFile(top + "/mine"));
+        waitUntil([&] { return second.totalCount() == 1; });
+        second.setFavorite(second.assetIdForPath(top + "/mine/kept.hdr"), true);
+        secondFiles.setSharedFolder(QUrl::fromLocalFile(top));
+        waitUntil([&] { return second.totalCount() == 2; });
+        secondFiles.clearSharedFolder();
+        const Asset *kept = second.library()->asset(second.assetIdForPath(top + "/mine/kept.hdr"));
+        check(kept && kept->favorite, "giving up a shared folder keeps what the user had inside it before");
+
+        // --- A whole drive as a folder (paths like "D:/" end with a slash) ---
+        // Cannot be scanned here, so the assets are put in by hand.
+        second.clearLibrary();
+        const qint64 drive = second.library()->addFolder("Q:/");
+        second.library()->applyScan(drive, {{"Q:/HDR/a.hdr", 1, 1}, {"Q:/EXR/deep/b.exr", 1, 1}, {"Q:/top.hdr", 1, 1}}, true);
+        // Windows keeps the path as "Q:/"; elsewhere the slash is dropped.
+        second.toggleFolder(second.library()->folders().first().path);
+        const QVariantList rows = second.folders();
+        check(rows.size() == 3 && rows.at(0).toMap().value("root").toBool() && rows.at(0).toMap().value("count").toInt() == 3,
+              "a drive is one root that counts all of its assets");
+        check(rows.size() == 3 && !rows.at(1).toMap().value("root").toBool() && !rows.at(2).toMap().value("root").toBool()
+                  && rows.at(1).toMap().value("depth").toInt() == 1 && rows.at(2).toMap().value("path").toString() == "Q:/HDR",
+              "folders on a drive are sub-folders, not roots");
+        second.excludeFolder("Q:/HDR");
+        check(second.excludedFolders() == QStringList{"Q:/HDR"} && second.totalCount() == 2, "and can be excluded on their own");
+    }
+
+    // --- A shared folder inside a library folder ---
+    files.setSharedFolder(QUrl::fromLocalFile(root + "/c"));
+    if (!app.folders().first().toMap().value("expanded").toBool())
+        app.toggleFolder(root);
+    check(!names(app.folders()).contains(" c") && app.folders().first().toMap().value("count").toInt() == 2,
+          "a shared folder inside a library folder is hidden from the tree");
+    app.excludeFolder(root + "/c");
+    check(app.excludedFolders().isEmpty(), "and cannot be excluded");
+    files.clearSharedFolder();
+    check(names(app.folders()).contains(" c") && app.totalCount() == 4, "afterwards it is an ordinary sub-folder again");
+
+    // --- Excluding and including while a scan runs ---
+    app.excludeFolder(root + "/a/b");
+    app.includeFolder(root + "/a/b"); // the scan started by the line above still runs
+    check(waitUntil([&] { return !app.busy() && app.totalCount() == 4; }, 10000), "a sub-folder included during a scan comes back by itself");
+
+    // --- Dragging ---
+    check(!files.dragging(), "no drag is under way");
+
+    // --- Clearing everything (on a library of its own) ---
+    {
+        QTemporaryDir clearData, target;
+        writeFile(clearData.filePath("thumbnails-v1/0123456789abcdef0123456789abcdef01234567.png"), "picture");
+        writeFile(clearData.filePath("thumbnails-v1/notes.txt"), "not ours");
+        AppController third(clearData.path());
+        third.addFolder(QUrl::fromLocalFile(root));
+        waitUntil([&] { return third.totalCount() == 4; });
+        check(third.clearLibrary().isEmpty(), "the library can be cleared");
+        check(third.totalCount() == 0 && third.folders().isEmpty() && third.favoriteCount() == 0, "nothing is left in it");
+        check(!QFile::exists(clearData.filePath("thumbnails-v1/0123456789abcdef0123456789abcdef01234567.png")),
+              "the thumbnail cache is emptied");
+        check(QFile::exists(clearData.filePath("thumbnails-v1/notes.txt")), "files in the cache folder that are not thumbnails stay");
+        check(third.library()->setting("legacy.state") == "done", "old 0.5.x data will not be imported again");
+        check(QFile::exists(root + "/a/x.hdr") && QFile::exists(root + "/c/z.hdr"), "the image files are untouched");
+    }
+#ifndef Q_OS_WIN
+    {
+        // A cache folder that is really a link to the user's images.
+        QTemporaryDir linkData;
+        QFile::link(root + "/a", linkData.filePath("thumbnails-v1"));
+        writeFile(root + "/a/0123456789abcdef0123456789abcdef01234567.png", "looks like a thumbnail");
+        AppController fourth(linkData.path());
+        check(!fourth.clearLibrary().isEmpty(), "a cache folder that is a link is reported");
+        check(QFile::exists(root + "/a/x.hdr") && QFile::exists(root + "/a/0123456789abcdef0123456789abcdef01234567.png"),
+              "and nothing behind the link is deleted");
+        QFile::remove(root + "/a/0123456789abcdef0123456789abcdef01234567.png");
+    }
+#endif
+
+    // --- Data folder (last: the library is closed by it) ---
+    const qint64 noted = app.assetIdForPath(root + "/c/z.hdr");
+    QObject::connect(&app, &AppController::aboutToSwitchDataFolder, &app, [&] { app.setNote(noted, "typed just before moving"); });
+    const QString problem = app.switchDataFolder(QUrl::fromLocalFile(elsewhere.path()));
     const QString moved = normalizedPath(elsewhere.path()) + "/HDRShelfData";
-    check(AppController::configuredDataFolder() == moved && app.pendingDataFolder() == moved, "a chosen data folder is remembered for the next start");
+    check(problem.isEmpty() && AppController::configuredDataFolder() == moved, "a chosen data folder is remembered for the next start");
     {
         Library copy;
         check(copy.open(moved) && copy.assets().size() == 4 && copy.folders().size() == 1, "the catalogue was copied there completely");
+        const Asset *asset = copy.asset(noted);
+        check(asset && asset->note == "typed just before moving", "including what was typed last");
     }
-    check(QFile::exists(data.filePath("library.sqlite")) && app.totalCount() == 4, "the current data stays where it is");
-    app.useDefaultDataFolder();
-    check(AppController::configuredDataFolder().isEmpty(), "the default location can be restored");
-
-    // --- Clearing everything ---
-    writeFile(data.filePath("thumbnails-v1/old.png"), "picture");
-    check(app.clearLibrary(), "the library can be cleared");
-    check(app.totalCount() == 0 && app.folders().isEmpty() && app.favoriteCount() == 0 && app.excludedFolders().isEmpty(),
-          "nothing is left in it");
-    check(!QFile::exists(data.filePath("thumbnails-v1/old.png")), "the thumbnail cache is emptied");
-    check(app.library()->setting("legacy.state") == "done", "old 0.5.x data will not be imported again");
-    check(QFile::exists(root + "/a/x.hdr") && QFile::exists(root + "/c/z.hdr"), "the image files are untouched");
+    check(QFile::exists(data.filePath("library.sqlite")), "the old data stays where it is");
+    check(!app.setNote(noted, "too late") && !app.library()->isOpen(), "after the switch nothing more is written to the old place");
 
     out << (failures == 0 ? "controller test passed\n" : "controller test FAILED\n");
     return failures == 0 ? 0 : 1;
