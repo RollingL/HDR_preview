@@ -25,6 +25,11 @@ enum class SameFile {
 };
 SameFile sameFile(const QString &a, const QString &b);
 
+// Whether `path` lies in `folder` or below it, judged by what the folders are
+// on disk and not by how the paths are spelled (so a link or a second route
+// to the folder counts). `stopAt` is where climbing up from `path` ends.
+SameFile insideByIdentity(const QString &path, const QString &folder, const QString &stopAt);
+
 enum class CopyOutcome {
     Copied,        // a new file was written
     AlreadyThere,  // an identical file with that name already exists

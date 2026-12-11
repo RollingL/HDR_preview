@@ -57,12 +57,22 @@ bool ThumbnailService::clearCache(QStringList *problems)
     if (folder.isSymLink() || folder.isJunction()) {
         found.append(QDir::toNativeSeparators(cacheDirectory_) + "：缓存文件夹是一个链接，没有清理");
     } else {
-        // Only what this service writes: forty hex digits and ".png".
-        static const QRegularExpression ours("^[0-9a-f]{40}\\.png(\\..*)?$");
+        // Only what this service writes: forty hex digits and ".png" (or
+        // such a name with the six characters a half-written file carries),
+        // and inside it a PNG picture or nothing yet.
+        static const QRegularExpression ours("^[0-9a-f]{40}\\.png(\\.[A-Za-z0-9]{6})?$");
+        static const QByteArray signature("\x89PNG\r\n\x1a\n", 8);
         const QDir directory(cacheDirectory_);
         for (const QFileInfo &entry : directory.entryInfoList(QDir::Files | QDir::Hidden | QDir::System)) {
             if (entry.isSymLink() || !ours.match(entry.fileName()).hasMatch())
                 continue;
+            QFile file(entry.filePath());
+            if (!file.open(QIODevice::ReadOnly))
+                continue;
+            const QByteArray start = file.read(signature.size());
+            file.close();
+            if (!start.isEmpty() && start != signature)
+                continue; // Named like a thumbnail, but something else.
             if (!QFile::remove(entry.filePath()))
                 found.append(QDir::toNativeSeparators(entry.filePath()) + "：删不掉");
         }

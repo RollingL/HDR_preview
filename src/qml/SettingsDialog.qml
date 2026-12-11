@@ -41,7 +41,9 @@ HsDialog {
         title: "更改数据位置"
         text: toDefault ? "改回默认的数据位置并重启 HDR Shelf？" : "把图库数据放到这个位置并重启 HDR Shelf？"
         informativeText: (toDefault ? "" : decodeURIComponent(target.toString().replace(/^file:\/\/\/?/, "")) + "\n\n")
-            + "那里已经有图库数据的话会直接使用，没有就把现在的数据复制过去。现在位置的数据原样保留，不会被删除。缩略图会重新生成。"
+            + (app.errorText !== "" && toDefault
+                ? "现在的图库数据打不开。默认位置如果还有以前的数据会直接使用，没有的话会从一个空图库开始。"
+                : "那里已经有图库数据的话会直接使用，没有就把现在的数据复制过去。现在位置的数据原样保留，不会被删除。缩略图会重新生成。")
         acceptText: "更改并重启"
         onAccepted: {
             const problem = toDefault ? app.switchToDefaultDataFolder() : app.switchDataFolder(target)

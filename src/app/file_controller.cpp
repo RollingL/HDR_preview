@@ -17,7 +17,41 @@ namespace hdr {
 namespace {
 const QString SharedFolderKey = QStringLiteral("shared_folder");
 // "1" when the shared folder was added to the library just for this role.
-const QString SharedFolderOwnedKey = QStringLiteral("shared_folder_owned");
+// The key of an earlier build ("shared_folder_owned") is no longer trusted:
+// it could be set for a folder that had absorbed one of the user's own.
+const QString SharedFolderOwnedKey = QStringLiteral("shared_folder_added");
+
+// Folders are compared once each; many assets share a folder.
+class SharedCheck {
+public:
+    SharedCheck(const QString &shared, const QVector<Folder> &folders) : shared_(shared), folders_(folders) {}
+
+    // Also true when it cannot be ruled out: such files are left alone.
+    bool contains(const QString &path)
+    {
+        if (shared_.isEmpty())
+            return false;
+        if (isInside(path, shared_))
+            return true;
+        const QString directory = path.left(path.lastIndexOf('/'));
+        const auto known = cache_.constFind(directory);
+        if (known != cache_.constEnd())
+            return *known;
+        QString root;
+        for (const Folder &folder : folders_) {
+            if (isInside(path, folder.path))
+                root = folder.path;
+        }
+        const bool inside = insideByIdentity(path, shared_, root) != SameFile::No;
+        cache_.insert(directory, inside);
+        return inside;
+    }
+
+private:
+    QString shared_;
+    QVector<Folder> folders_;
+    QHash<QString, bool> cache_;
+};
 }
 
 FileController::FileController(AppController *app)
@@ -80,7 +114,7 @@ QString FileController::sharedFolder() const
 
 void FileController::setSharedFolder(const QUrl &folder)
 {
-    const QString path = trueCasePath(folder.isLocalFile() ? folder.toLocalFile() : folder.toString());
+    const QString path = normalizedPath(folder.isLocalFile() ? folder.toLocalFile() : folder.toString());
     if (path.isEmpty() || path.compare(sharedFolder(), Qt::CaseInsensitive) == 0)
         return;
     clearSharedFolder();
@@ -112,10 +146,20 @@ void FileController::clearSharedFolder()
     library->setSetting(SharedFolderOwnedKey, {});
     if (app_->scopeKind() == "folder" && isInside(app_->scopeValue().toString(), shared))
         app_->showScope("all");
+    library->setSetting(QStringLiteral("shared_folder_owned"), {}); // left by an earlier build
     // A folder that was in the library before stays there as a normal folder.
+    // So does one that holds anything the user attached (favourites, tags,
+    // notes, collections): when in doubt, nothing of theirs is dropped.
     if (owned) {
         for (const Folder &folder : library->folders()) {
-            if (folder.path.compare(shared, Qt::CaseInsensitive) == 0)
+            if (folder.path.compare(shared, Qt::CaseInsensitive) != 0)
+                continue;
+            bool marked = false;
+            for (const Asset &asset : library->assets()) {
+                marked = marked || (asset.folderId == folder.id
+                                    && (asset.hasUserData() || !library->collectionsOf(asset.id).isEmpty()));
+            }
+            if (!marked)
                 app_->removeFolder(folder.id);
         }
     }
@@ -125,12 +169,10 @@ void FileController::clearSharedFolder()
 
 bool FileController::selectionInShared() const
 {
-    const QString shared = sharedFolder();
-    if (shared.isEmpty())
-        return false;
+    SharedCheck shared(sharedFolder(), app_->library()->folders());
     for (qint64 id : app_->assets()->selectedIds()) {
         const Asset *asset = app_->library()->asset(id);
-        if (asset && isInside(asset->path, shared))
+        if (asset && shared.contains(asset->path))
             return true;
     }
     return false;
@@ -307,12 +349,12 @@ QVariantList FileController::duplicateGroups() const
 void FileController::findDuplicates()
 {
     QVector<FileEntry> files;
-    // The shared folder holds copies on purpose; they are not duplicates.
-    const QString shared = sharedFolder();
     for (const Asset &asset : app_->library()->assets()) {
-        if (!asset.missing && (shared.isEmpty() || !isInside(asset.path, shared)))
+        if (!asset.missing)
             files.append({asset.id, asset.path, asset.size});
     }
+    const QString shared = sharedFolder();
+    const QVector<Folder> folders = app_->library()->folders();
     if (!begin("正在查找重复文件…"))
         return;
     duplicates_.clear();
@@ -321,7 +363,15 @@ void FileController::findDuplicates()
     const QPointer<FileController> self(this);
     const auto cancelled = cancelled_;
     QThreadPool::globalInstance()->start([=] {
-        const DuplicateReport report = hdr::findDuplicates(files, *cancelled, [=](double done) {
+        // The shared folder holds copies on purpose; they are not duplicates,
+        // by whichever path the library reaches them.
+        SharedCheck sharedCheck(shared, folders);
+        QVector<FileEntry> candidates;
+        for (const FileEntry &file : files) {
+            if (!sharedCheck.contains(file.path))
+                candidates.append(file);
+        }
+        const DuplicateReport report = hdr::findDuplicates(candidates, *cancelled, [=](double done) {
             QMetaObject::invokeMethod(qApp, [=] {
                 if (self)
                     self->setProgress(done);
@@ -382,11 +432,14 @@ void FileController::trashMarkedDuplicates()
     if (!begin("正在清理重复文件…"))
         return;
     const QVector<MarkedGroup> groups = duplicates_;
+    const QString shared = sharedFolder();
+    const QVector<Folder> folders = app_->library()->folders();
     const QPointer<FileController> self(this);
     const auto cancelled = cancelled_;
     QThreadPool::globalInstance()->start([=] {
         QVector<qint64> removed;
         QStringList problems;
+        SharedCheck sharedCheck(shared, folders);
         for (const MarkedGroup &entry : groups) {
             const qsizetype keep = entry.marked.indexOf(false);
             if (keep < 0)
@@ -396,6 +449,11 @@ void FileController::trashMarkedDuplicates()
                 if (!entry.marked[index])
                     continue;
                 const FileEntry &file = entry.group.files[index];
+                // The shared folder may have been set since the search.
+                if (sharedCheck.contains(file.path)) {
+                    problems.append(QDir::toNativeSeparators(file.path) + "：属于公用素材，没有删除");
+                    continue;
+                }
                 // Never remove a path that leads to the very file being kept.
                 if (sameFile(kept, file.path) != SameFile::No) {
                     problems.append(QDir::toNativeSeparators(file.path) + "：和保留的那份是同一个文件，没有删除");

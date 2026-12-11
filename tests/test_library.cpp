@@ -593,6 +593,32 @@ private slots:
         QVERIFY(reopened.open(data.path()));
         QCOMPARE(reopened.asset(id)->path, trueCasePath(real) + "/Sky.HDR");
     }
+
+    void recasingKeepsPathsWithEmojiWhole()
+    {
+        // Qt and SQLite measure "🌅" differently (two units, one character).
+        QTemporaryDir data;
+        Library library;
+        QVERIFY(library.open(data.path()));
+        const QString typed = QString::fromUtf8("/volumes/hdri🌅");
+        const QString spelled = QString::fromUtf8("/Volumes/HDRI🌅");
+        const qint64 folder = library.addFolder(typed);
+        library.applyScan(folder, {{typed + "/Sky.HDR", 1, 1}, {typed + QString::fromUtf8("/子目录🌙/Moon.exr"), 1, 1}}, true);
+        const qint64 id = idOf(library, "Sky.HDR");
+        QVERIFY(library.setFavorite({id}, true));
+        QVERIFY(library.recaseFolder(folder, spelled));
+        QCOMPARE(library.asset(id)->path, spelled + "/Sky.HDR");
+
+        Library reopened;
+        QVERIFY(reopened.open(data.path()));
+        QCOMPARE(reopened.asset(id)->path, spelled + "/Sky.HDR");
+        QCOMPARE(reopened.asset(idOf(reopened, "Moon.exr"))->path, spelled + QString::fromUtf8("/子目录🌙/Moon.exr"));
+        QVERIFY(reopened.asset(id)->favorite);
+        // A scan of the same files finds the same assets again.
+        reopened.applyScan(folder, {{spelled + "/Sky.HDR", 1, 1}, {spelled + QString::fromUtf8("/子目录🌙/Moon.exr"), 1, 1}}, true);
+        QCOMPARE(reopened.assets().size(), 2);
+        QCOMPARE(idOf(reopened, "Sky.HDR"), id);
+    }
 };
 
 QTEST_GUILESS_MAIN(LibraryTest)

@@ -76,6 +76,26 @@ SameFile sameFile(const QString &a, const QString &b)
     return same ? SameFile::Yes : SameFile::No;
 }
 
+SameFile insideByIdentity(const QString &path, const QString &folder, const QString &stopAt)
+{
+    // A folder that is not there (share offline) cannot be compared with.
+    if (!QFileInfo(folder).isDir())
+        return SameFile::No;
+    bool unknown = false;
+    QString directory = QFileInfo(path).path();
+    while (!directory.isEmpty()) {
+        const SameFile same = sameFile(directory, folder);
+        if (same == SameFile::Yes)
+            return SameFile::Yes;
+        unknown = unknown || same == SameFile::Unknown;
+        const qsizetype slash = directory.lastIndexOf('/');
+        if (slash <= 0 || directory.compare(stopAt, Qt::CaseInsensitive) == 0 || directory.size() <= stopAt.size())
+            break;
+        directory.truncate(slash);
+    }
+    return unknown ? SameFile::Unknown : SameFile::No;
+}
+
 CopyResult copyInto(const QString &source, const QString &directory, const std::atomic_bool &cancelled)
 {
     CopyResult result;

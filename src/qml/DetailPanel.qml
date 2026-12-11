@@ -44,7 +44,11 @@ Rectangle {
 
     Connections {
         target: app
-        function onAboutToSwitchDataFolder() { root.flushNote() }
+        function onAboutToSwitchDataFolder() {
+            root.flushNote()
+            if (root.noteUnsaved)
+                app.reportUnsaved("备注")
+        }
     }
 
     Timer {

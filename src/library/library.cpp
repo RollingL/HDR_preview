@@ -374,8 +374,11 @@ bool Library::recaseFolder(qint64 folderId, const QString &path)
     const QString old = folder->path;
     const bool saved = write([&] {
         return run("UPDATE folders SET path = ? WHERE id = ?", {path, folderId})
-            && run("UPDATE assets SET path = ? || substr(path, ?) WHERE folder_id = ? AND length(path) >= ?",
-                   {path, old.size() + 1, folderId, old.size()});
+            // Qt counts UTF-16 units, SQLite counts characters; an emoji in the
+            // folder name makes the two differ. So SQLite measures the old
+            // path itself.
+            && run("UPDATE assets SET path = ? || substr(path, length(?) + 1) WHERE folder_id = ? AND length(path) >= length(?)",
+                   {path, old, folderId, old});
     });
     if (!saved)
         return false;
