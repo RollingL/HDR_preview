@@ -12,11 +12,13 @@ ApplicationWindow {
     property url initialSource
 
     function openAsset(assetId) {
+        clearPreviewTimer.stop()
         previewPage.showAsset(assetId)
         pages.currentIndex = 1
         previewPage.forceActiveFocus()
     }
     function openFile(url) {
+        clearPreviewTimer.stop()
         previewPage.showFile(url)
         pages.currentIndex = 1
         previewPage.forceActiveFocus()
@@ -27,9 +29,19 @@ ApplicationWindow {
     }
     function closePreview() {
         pages.currentIndex = 0
-        previewPage.clear() // frees the image's memory
+        // Let the fade-out show the current image before releasing its GPU memory.
+        clearPreviewTimer.restart()
         libraryPage.forceActiveFocus()
         libraryPage.resumed()
+    }
+
+    Timer {
+        id: clearPreviewTimer
+        interval: 170
+        onTriggered: {
+            if (pages.currentIndex === 0)
+                previewPage.clear()
+        }
     }
 
     width: 1440
@@ -83,18 +95,33 @@ ApplicationWindow {
         }
     }
 
-    StackLayout {
+    // Both pages stay instantiated so C++ screenshot hooks always find PreviewItem
+    // and switching between library and full-screen preview cross-fades cleanly.
+    Item {
         id: pages
         anchors.fill: parent
+        property int currentIndex: 0
 
         LibraryPage {
             id: libraryPage
+            anchors.fill: parent
             focus: true
+            visible: pages.currentIndex === 0 || previewPage.opacity < 1
+            enabled: pages.currentIndex === 0
             onOpenRequested: assetId => window.openAsset(assetId)
         }
         PreviewPage {
             id: previewPage
+            anchors.fill: parent
+            z: 1
+            opacity: pages.currentIndex === 1 ? 1 : 0
+            visible: pages.currentIndex === 1 || opacity > 0
+            enabled: pages.currentIndex === 1
             onCloseRequested: window.closePreview()
+
+            Behavior on opacity {
+                NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+            }
         }
     }
 }

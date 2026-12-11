@@ -107,9 +107,12 @@ Rectangle {
         }
     }
 
-    ToolTip.visible: tip !== "" && mouse.containsMouse
-    ToolTip.delay: 600
-    ToolTip.text: tip
+    HsToolTip {
+        parent: root
+        visible: root.tip !== "" && mouse.containsMouse
+        delay: 600
+        text: root.tip
+    }
 
     MouseArea {
         id: mouse

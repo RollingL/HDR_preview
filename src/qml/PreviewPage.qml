@@ -13,6 +13,8 @@ FocusScope {
     property string title
     // Bumped whenever the list or the asset's data may have changed.
     property int revision: 0
+    // Hides all floating HUD chrome for unobstructed inspection (toggled via H).
+    property bool hudHidden: false
     readonly property int row: (revision, assetId !== 0 ? app.assets.rowOf(assetId) : -1)
     readonly property bool favorite: (revision, assetId !== 0 && app.current.id === assetId && app.current.favorite)
     signal closeRequested()
@@ -41,6 +43,7 @@ FocusScope {
             preview.exposure = 0
     }
     function clear() {
+        hudHidden = false
         preview.source = ""
     }
     function step(delta) {
@@ -79,6 +82,8 @@ FocusScope {
             preview.exposure = Math.max(-10, Math.min(10, preview.exposure + (event.key === Qt.Key_Up ? 0.25 : -0.25)))
         } else if (event.key === Qt.Key_A)
             autoExposure.checked = !autoExposure.checked
+        else if (event.key === Qt.Key_H)
+            root.hudHidden = !root.hudHidden
         else
             return
         event.accepted = true
@@ -142,14 +147,68 @@ FocusScope {
         }
     }
 
-    // Top HUD: back, info pill, and grouped favourite + prev/next cluster.
+    // Subtle restore pill shown in the top-right corner while HUD chrome is hidden.
+    Plate {
+        id: restoreHudPill
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: 14
+        z: 6
+        radius: 16
+        implicitHeight: 32
+        implicitWidth: restoreRow.implicitWidth + 20
+        opacity: root.hudHidden ? (restoreMouse.containsMouse ? 0.96 : 0.42) : 0
+        visible: opacity > 0.01
+
+        Behavior on opacity {
+            NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+        }
+
+        Row {
+            id: restoreRow
+            anchors.centerIn: parent
+            spacing: 6
+            Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                name: "eye"
+                size: 13
+                color: restoreMouse.containsMouse ? Theme.accent : Theme.textBody
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "显示界面 (H)"
+                color: Theme.textPrimary
+                font.pixelSize: 12
+            }
+        }
+        MouseArea {
+            id: restoreMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.hudHidden = false
+        }
+    }
+
+    // Top HUD: back, info pill, and grouped favourite + prev/next + clean-HUD cluster.
     RowLayout {
         id: topBar
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.margins: 14
+        anchors.leftMargin: 14
+        anchors.rightMargin: 14
+        anchors.topMargin: root.hudHidden ? -20 : 14
         spacing: 10
+        opacity: root.hudHidden ? 0 : 1
+        enabled: !root.hudHidden
+
+        Behavior on opacity {
+            NumberAnimation { duration: 170; easing.type: Easing.OutCubic }
+        }
+        Behavior on anchors.topMargin {
+            NumberAnimation { duration: 190; easing.type: Easing.OutCubic }
+        }
 
         HsButton {
             focusPolicy: Qt.TabFocus
@@ -161,7 +220,7 @@ FocusScope {
         }
 
         Plate {
-            Layout.maximumWidth: root.width - 330
+            Layout.maximumWidth: root.width - 370
             implicitHeight: 36
             implicitWidth: facts.implicitWidth + 28
 
@@ -207,9 +266,8 @@ FocusScope {
             Layout.fillWidth: true
         }
 
-        // Unified floating action cluster for favourite & stepping through assets.
+        // Unified floating action cluster for favourite, stepping, and hiding HUD chrome.
         Plate {
-            visible: root.assetId !== 0
             implicitHeight: 36
             implicitWidth: navCluster.implicitWidth + 8
 
@@ -219,6 +277,7 @@ FocusScope {
                 spacing: 2
 
                 HsButton {
+                    visible: root.assetId !== 0
                     focusPolicy: Qt.TabFocus
                     kind: "ghost"
                     implicitHeight: 28
@@ -227,11 +286,40 @@ FocusScope {
                     iconFilled: root.favorite
                     iconColor: root.favorite ? Theme.sun : Theme.textBody
                     Accessible.name: root.favorite ? "取消收藏" : "收藏"
-                    ToolTip.visible: hovered
-                    ToolTip.text: root.favorite ? "取消收藏" : "收藏"
+                    tip: root.favorite ? "取消收藏" : "收藏"
                     onClicked: app.setFavorite(root.assetId, !root.favorite)
                 }
                 HudDivider {
+                    visible: root.assetId !== 0
+                    Layout.leftMargin: 2
+                    Layout.rightMargin: 2
+                }
+                HsButton {
+                    visible: root.assetId !== 0
+                    focusPolicy: Qt.TabFocus
+                    kind: "ghost"
+                    implicitHeight: 28
+                    implicitWidth: 32
+                    iconName: "back"
+                    enabled: root.row > 0
+                    Accessible.name: "上一张"
+                    tip: "上一张（←）"
+                    onClicked: root.step(-1)
+                }
+                HsButton {
+                    visible: root.assetId !== 0
+                    focusPolicy: Qt.TabFocus
+                    kind: "ghost"
+                    implicitHeight: 28
+                    implicitWidth: 32
+                    iconName: "forward"
+                    enabled: root.row >= 0 && root.row < app.assets.count - 1
+                    Accessible.name: "下一张"
+                    tip: "下一张（→）"
+                    onClicked: root.step(1)
+                }
+                HudDivider {
+                    visible: root.assetId !== 0
                     Layout.leftMargin: 2
                     Layout.rightMargin: 2
                 }
@@ -240,24 +328,11 @@ FocusScope {
                     kind: "ghost"
                     implicitHeight: 28
                     implicitWidth: 32
-                    iconName: "back"
-                    enabled: root.row > 0
-                    Accessible.name: "上一张"
-                    ToolTip.visible: hovered
-                    ToolTip.text: "上一张（←）"
-                    onClicked: root.step(-1)
-                }
-                HsButton {
-                    focusPolicy: Qt.TabFocus
-                    kind: "ghost"
-                    implicitHeight: 28
-                    implicitWidth: 32
-                    iconName: "forward"
-                    enabled: root.row >= 0 && root.row < app.assets.count - 1
-                    Accessible.name: "下一张"
-                    ToolTip.visible: hovered
-                    ToolTip.text: "下一张（→）"
-                    onClicked: root.step(1)
+                    iconName: "eyeOff"
+                    iconColor: Theme.textBody
+                    Accessible.name: "隐藏界面浮层"
+                    tip: "纯净模式：隐藏界面浮层（H）"
+                    onClicked: root.hudHidden = true
                 }
             }
         }
@@ -271,21 +346,90 @@ FocusScope {
         anchors.leftMargin: 14
         anchors.topMargin: 8
         radius: 7
+        opacity: root.hudHidden ? 0 : 1
         // The plain texture facts are only for wide windows; progress and warnings always show.
-        visible: stateText.text !== "" && (!preview.sharp || root.width > 1560)
+        visible: stateText.text !== "" && (!preview.sharp || root.width > 1560) && opacity > 0.01
         implicitWidth: stateRow.implicitWidth + 20
         implicitHeight: 26
+
+        Behavior on opacity {
+            NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+        }
 
         RowLayout {
             id: stateRow
             anchors.centerIn: parent
             spacing: 7
 
-            Rectangle {
-                implicitWidth: 6
-                implicitHeight: 6
-                radius: 3
-                color: preview.degraded ? Theme.warning : !preview.sharp ? Theme.accent : Theme.good
+            Item {
+                implicitWidth: 12
+                implicitHeight: 12
+                readonly property color dotColor: preview.degraded ? Theme.warning : !preview.sharp ? Theme.accent : Theme.good
+                readonly property bool pulsing: preview.status === PreviewItem.Ready && !preview.sharp && !preview.degraded
+
+                Rectangle {
+                    id: sharpHalo
+                    anchors.centerIn: parent
+                    width: 12
+                    height: 12
+                    radius: 6
+                    color: parent.dotColor
+                    opacity: parent.pulsing ? 0.35 : 0.2
+
+                    SequentialAnimation {
+                        running: sharpHalo.parent.pulsing
+                        loops: Animation.Infinite
+                        onRunningChanged: {
+                            if (!running) {
+                                sharpHalo.scale = 1.0
+                                sharpHalo.opacity = 0.2
+                            }
+                        }
+                        ParallelAnimation {
+                            NumberAnimation {
+                                target: sharpHalo
+                                property: "scale"
+                                from: 1.0
+                                to: 1.55
+                                duration: 750
+                                easing.type: Easing.InOutSine
+                            }
+                            NumberAnimation {
+                                target: sharpHalo
+                                property: "opacity"
+                                from: 0.42
+                                to: 0.08
+                                duration: 750
+                                easing.type: Easing.InOutSine
+                            }
+                        }
+                        ParallelAnimation {
+                            NumberAnimation {
+                                target: sharpHalo
+                                property: "scale"
+                                from: 1.55
+                                to: 1.0
+                                duration: 750
+                                easing.type: Easing.InOutSine
+                            }
+                            NumberAnimation {
+                                target: sharpHalo
+                                property: "opacity"
+                                from: 0.08
+                                to: 0.42
+                                duration: 750
+                                easing.type: Easing.InOutSine
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 6
+                    height: 6
+                    radius: 3
+                    color: parent.dotColor
+                }
             }
             Text {
                 id: stateText
@@ -315,7 +459,13 @@ FocusScope {
         anchors.bottomMargin: 4
         width: probeRow.implicitWidth
         height: probeRow.implicitHeight
-        visible: preview.environmentProbe !== "" && preview.status === PreviewItem.Ready
+        opacity: root.hudHidden ? 0 : 1
+        enabled: !root.hudHidden
+        visible: preview.environmentProbe !== "" && preview.status === PreviewItem.Ready && opacity > 0.01
+
+        Behavior on opacity {
+            NumberAnimation { duration: 170; easing.type: Easing.OutCubic }
+        }
 
         HoverHandler {
             id: probeHover
@@ -401,9 +551,15 @@ FocusScope {
         anchors.rightMargin: 18
         anchors.bottomMargin: 14
         radius: 12
-        visible: preview.panorama && preview.status === PreviewItem.Ready
+        opacity: root.hudHidden ? 0 : 1
+        enabled: !root.hudHidden
+        visible: preview.panorama && preview.status === PreviewItem.Ready && opacity > 0.01
         implicitWidth: 82
         implicitHeight: 94
+
+        Behavior on opacity {
+            NumberAnimation { duration: 170; easing.type: Easing.OutCubic }
+        }
 
         Column {
             anchors.centerIn: parent
@@ -426,14 +582,19 @@ FocusScope {
     // Floating keyboard shortcuts popover above the bottom-right help icon.
     Plate {
         id: shortcutCard
-        visible: helpHover.hovered
+        opacity: helpHover.hovered && !root.hudHidden ? 1 : 0
+        visible: opacity > 0.01
         anchors.right: controls.right
         anchors.bottom: controls.top
         anchors.bottomMargin: 10
         radius: 12
-        implicitWidth: 238
+        implicitWidth: 244
         implicitHeight: shortcutCol.implicitHeight + 22
         z: 5
+
+        Behavior on opacity {
+            NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+        }
 
         ColumnLayout {
             id: shortcutCol
@@ -454,6 +615,7 @@ FocusScope {
                     { label: "适应窗口 / 原始大小", key: "F / 1" },
                     { label: "微调曝光 / 自动曝光", key: "↑ ↓ / A" },
                     { label: "上一张 / 下一张", key: "← →" },
+                    { label: "隐藏 / 显示界面", key: "H" },
                     { label: "返回图库", key: "Esc" }
                 ]
                 RowLayout {
@@ -481,10 +643,19 @@ FocusScope {
         id: controls
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 16
+        anchors.bottomMargin: root.hudHidden ? -26 : 16
         width: Math.min(1040, parent.width - 28)
         implicitHeight: 66
         radius: 14
+        opacity: root.hudHidden ? 0 : 1
+        enabled: !root.hudHidden
+
+        Behavior on opacity {
+            NumberAnimation { duration: 170; easing.type: Easing.OutCubic }
+        }
+        Behavior on anchors.bottomMargin {
+            NumberAnimation { duration: 190; easing.type: Easing.OutCubic }
+        }
 
         RowLayout {
             anchors.fill: parent
@@ -492,7 +663,7 @@ FocusScope {
             anchors.rightMargin: 14
             spacing: 12
 
-            // Segmented Flat / 360° switch.
+            // Segmented Flat / 360° switch with a smooth sliding amber knob.
             Rectangle {
                 implicitWidth: 128
                 implicitHeight: 38
@@ -501,21 +672,61 @@ FocusScope {
                 border.width: 1
                 border.color: Theme.line
 
+                Rectangle {
+                    x: preview.panorama ? 65 : 3
+                    y: 3
+                    width: 60
+                    height: 32
+                    radius: Theme.radiusSmall
+                    color: Theme.accent
+
+                    Behavior on x {
+                        NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                    }
+                }
+
                 Row {
                     anchors.centerIn: parent
                     spacing: 2
                     Repeater {
                         model: [{ text: "平面", panorama: false }, { text: "360°", panorama: true }]
-                        HsButton {
+                        AbstractButton {
+                            id: modeBtn
                             focusPolicy: Qt.TabFocus
                             required property var modelData
                             readonly property bool on: preview.panorama === modelData.panorama
                             width: 60
-                            implicitHeight: 32
-                            kind: on ? "primary" : "ghost"
-                            text: modelData.text
+                            height: 32
                             enabled: !modelData.panorama || preview.panoramaAvailable
+                            opacity: enabled ? 1 : 0.4
+                            Accessible.name: modelData.text
                             onClicked: preview.panorama = modelData.panorama
+
+                            background: Rectangle {
+                                radius: Theme.radiusSmall
+                                color: !modeBtn.on && modeBtn.hovered ? Theme.overlayControl : "transparent"
+                                border.width: modeBtn.visualFocus ? 1 : 0
+                                border.color: Theme.accent
+
+                                Behavior on color {
+                                    ColorAnimation { duration: 110 }
+                                }
+                            }
+                            contentItem: Text {
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                text: modeBtn.modelData.text
+                                color: modeBtn.on ? Theme.inkOnAccent
+                                    : modeBtn.hovered ? Theme.textPrimary : Theme.textBody
+                                font.weight: modeBtn.on ? Font.DemiBold : Font.Normal
+
+                                Behavior on color {
+                                    ColorAnimation { duration: 120 }
+                                }
+                            }
+                            HoverHandler {
+                                cursorShape: modeBtn.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            }
                         }
                     }
                 }
@@ -576,8 +787,12 @@ FocusScope {
                 rightPadding: 12
                 implicitWidth: autoRow.implicitWidth + leftPadding + rightPadding
                 Accessible.name: "自动曝光"
-                ToolTip.visible: hovered
-                ToolTip.text: "自动曝光（A）"
+
+                HsToolTip {
+                    parent: autoExposure
+                    visible: autoExposure.hovered
+                    text: "自动曝光（A）"
+                }
 
                 contentItem: Item {
                     implicitWidth: autoRow.implicitWidth
@@ -647,8 +862,7 @@ FocusScope {
                 font.family: Theme.monoFamily
                 font.pixelSize: 12
                 text: preview.status === PreviewItem.Ready ? Math.round(preview.zoom * 100) + "%" : "100%"
-                ToolTip.visible: hovered
-                ToolTip.text: "点一下按原始大小显示（1）"
+                tip: "点一下按原始大小显示（1）"
                 onClicked: preview.actualSize()
             }
 

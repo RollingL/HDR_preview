@@ -72,7 +72,7 @@ qt_add_executable(HDRShelf WIN32
   src/app/self_test.cpp
   src/app/self_test.h
 )
-set(qml_files AssetGrid Chip ColorMatchButton Compass DetailPanel DuplicatesDialog ExposureRuler HsButton HsCheckBox HsComboBox HsDialog HsMenu HsMenuItem HsMenuSeparator HsMessage HsProgressBar HsScrollBar HsSlider HsTextField Icon LibraryPage LightBall Main NameDialog PreviewPage SettingsDialog Sidebar SidebarItem Theme)
+set(qml_files AssetGrid Chip ColorMatchButton Compass DetailPanel DuplicatesDialog ExposureRuler HsButton HsCheckBox HsComboBox HsDialog HsMenu HsMenuItem HsMenuSeparator HsMessage HsProgressBar HsScrollBar HsSlider HsTextField HsToast HsToolTip Icon LibraryPage LightBall Main NameDialog PreviewPage SettingsDialog Sidebar SidebarItem Theme)
 list(TRANSFORM qml_files PREPEND src/qml/)
 list(TRANSFORM qml_files APPEND .qml)
 foreach(file IN LISTS qml_files)

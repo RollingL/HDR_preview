@@ -11,10 +11,13 @@ FocusScope {
     property int tileSize: 200
     // One asset per line with its facts in columns, instead of large thumbnails.
     property bool listMode: false
+    property bool hasActiveFilters: false
     signal openRequested(var assetId)
     signal newCollectionRequested()
     signal copyToRequested()
     signal trashRequested()
+    signal clearFiltersRequested()
+    signal feedback(string message)
     // Ctrl + wheel: positive steps mean larger thumbnails.
     signal resizeRequested(int steps)
 
@@ -99,7 +102,10 @@ FocusScope {
             iconName: "copy"
             text: "复制文件路径"
             enabled: app.assets.selectionCount === 1
-            onTriggered: files.copyPath(app.assets.currentId)
+            onTriggered: {
+                files.copyPath(app.assets.currentId)
+                root.feedback("已复制完整文件路径")
+            }
         }
         HsMenuSeparator {}
         // --- Copies ---
@@ -305,6 +311,7 @@ FocusScope {
                 return width >= 1536 ? formatCode + " · " + Math.round(width / 1024) + "K" : formatCode
             }
             readonly property string facts: parts.slice(-2).join(" · ")
+            readonly property bool tileHovered: tileMouse.containsMouse || favMouse.containsMouse
 
             width: grid.cellWidth
             height: grid.cellHeight
@@ -327,13 +334,47 @@ FocusScope {
                         height: Math.round(width / 2)
                         color: tile.broken ? Theme.dangerSoft : Theme.imageWell
 
+                        // Subtle darkroom shimmer while a newly imported thumbnail is being built.
+                        Item {
+                            id: shimmerBox
+                            anchors.fill: parent
+                            clip: true
+                            visible: tile.thumbnail === "" && !tile.broken && !tile.missing
+
+                            Rectangle {
+                                id: shimmerBand
+                                width: Math.max(64, parent.width * 0.48)
+                                height: parent.height
+                                x: -width
+                                gradient: Gradient {
+                                    orientation: Gradient.Horizontal
+                                    GradientStop { position: 0.0; color: "transparent" }
+                                    GradientStop { position: 0.5; color: "#14ffffff" }
+                                    GradientStop { position: 1.0; color: "transparent" }
+                                }
+
+                                NumberAnimation on x {
+                                    running: shimmerBox.visible
+                                    loops: Animation.Infinite
+                                    from: -shimmerBand.width
+                                    to: shimmerBox.width
+                                    duration: 1350
+                                    easing.type: Easing.InOutQuad
+                                }
+                            }
+                        }
+
                         Image {
                             anchors.fill: parent
                             source: tile.thumbnail
                             asynchronous: true
                             fillMode: Image.PreserveAspectCrop
                             sourceSize.width: 512
-                            opacity: tile.missing ? 0.35 : 1
+                            opacity: tile.missing ? 0.35 : status === Image.Ready ? 1 : 0
+
+                            Behavior on opacity {
+                                NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                            }
                         }
 
                         // Subtle bottom scrim so corner badges stay readable over bright skies.
@@ -420,31 +461,10 @@ FocusScope {
                             border.width: tile.selected ? 2 : 1
                             border.color: tile.selected ? Theme.accent
                                 : tile.broken ? Theme.dangerLine
-                                : tileMouse.containsMouse ? Theme.borderStrong : Theme.line
+                                : tile.tileHovered ? Theme.borderStrong : Theme.line
 
                             Behavior on border.color {
                                 ColorAnimation { duration: 110 }
-                            }
-                        }
-
-                        // Favourite star badge.
-                        Rectangle {
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.margins: 7
-                            visible: tile.favorite
-                            width: 22
-                            height: 22
-                            radius: 11
-                            color: "#b80c0d10"
-                            border.width: 1
-                            border.color: "#24ffffff"
-                            Icon {
-                                anchors.centerIn: parent
-                                name: "star"
-                                filled: true
-                                color: Theme.sun
-                                size: 12
                             }
                         }
 
@@ -551,7 +571,11 @@ FocusScope {
                                 asynchronous: true
                                 fillMode: Image.PreserveAspectCrop
                                 sourceSize.width: 256
-                                opacity: tile.missing ? 0.35 : 1
+                                opacity: tile.missing ? 0.35 : status === Image.Ready ? 1 : 0
+
+                                Behavior on opacity {
+                                    NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                                }
                             }
                             Icon {
                                 anchors.centerIn: parent
@@ -690,6 +714,63 @@ FocusScope {
                         root.openRequested(tile.assetId)
                 }
             }
+
+            // Quick favourite toggle placed above tileMouse at the top-right corner of
+            // the frameless image so hovering reveals a hollow star without blocking drag-out.
+            Rectangle {
+                id: favBadge
+                anchors.right: parent.right
+                anchors.rightMargin: 15
+                anchors.top: parent.top
+                anchors.topMargin: 13
+                z: 2
+                width: 24
+                height: 24
+                radius: 12
+                opacity: tile.favorite ? 1 : tile.tileHovered ? 0.92 : 0
+                visible: !root.listMode && !tile.missing
+                scale: favMouse.pressed ? 0.88 : favMouse.containsMouse ? 1.08 : 1.0
+                color: favMouse.containsMouse ? "#dc1a1d24" : "#b80c0d10"
+                border.width: 1
+                border.color: tile.favorite ? Theme.accentLine : favMouse.containsMouse ? Theme.borderStrong : "#24ffffff"
+
+                Behavior on opacity {
+                    NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                }
+                Behavior on scale {
+                    NumberAnimation { duration: 100; easing.type: Easing.OutCubic }
+                }
+                Behavior on border.color {
+                    ColorAnimation { duration: 110 }
+                }
+
+                Icon {
+                    anchors.centerIn: parent
+                    name: "star"
+                    filled: tile.favorite
+                    color: tile.favorite || favMouse.containsMouse ? Theme.sun : Theme.textPrimary
+                    size: 12
+                }
+
+                MouseArea {
+                    id: favMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        const next = !tile.favorite
+                        app.setFavorite(tile.assetId, next)
+                        root.feedback(next ? "已加入收藏" : "已取消收藏")
+                    }
+                }
+
+                HsToolTip {
+                    parent: favBadge
+                    visible: favMouse.containsMouse
+                    delay: 450
+                    text: tile.favorite ? "取消收藏" : "加入收藏"
+                }
+            }
         }
     }
 
@@ -725,8 +806,18 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
             color: Theme.textSecondary
             font.pixelSize: 12
-            visible: app.folders.length === 0
-            text: "在左边“文件夹”旁点 +，添加存放 HDR / EXR 的文件夹"
+            visible: app.folders.length === 0 || root.hasActiveFilters
+            text: app.folders.length === 0
+                ? "在左边“文件夹”旁点 +，添加存放 HDR / EXR 的文件夹"
+                : "当前筛选条件没有匹配到素材，可以一键清除后查看全部"
+        }
+        HsButton {
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: app.folders.length > 0 && root.hasActiveFilters
+            kind: "tinted"
+            iconName: "close"
+            text: "清除筛选条件"
+            onClicked: root.clearFiltersRequested()
         }
     }
 }

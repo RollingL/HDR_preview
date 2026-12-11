@@ -16,6 +16,44 @@ Dialog {
     padding: 20
     topPadding: 14
 
+    enter: Transition {
+        ParallelAnimation {
+            NumberAnimation {
+                property: "opacity"
+                from: 0.0
+                to: 1.0
+                duration: 140
+                easing.type: Easing.OutCubic
+            }
+            NumberAnimation {
+                property: "scale"
+                from: 0.96
+                to: 1.0
+                duration: 140
+                easing.type: Easing.OutCubic
+            }
+        }
+    }
+
+    exit: Transition {
+        ParallelAnimation {
+            NumberAnimation {
+                property: "opacity"
+                from: 1.0
+                to: 0.0
+                duration: 110
+                easing.type: Easing.InCubic
+            }
+            NumberAnimation {
+                property: "scale"
+                from: 1.0
+                to: 0.97
+                duration: 110
+                easing.type: Easing.InCubic
+            }
+        }
+    }
+
     Overlay.modal: Rectangle {
         color: "#aa000000"
     }

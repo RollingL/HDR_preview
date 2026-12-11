@@ -78,6 +78,35 @@ ComboBox {
         padding: 5
         implicitHeight: Math.min(contentItem.implicitHeight + 10, 320)
 
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation {
+                    property: "opacity"
+                    from: 0.0
+                    to: 1.0
+                    duration: 120
+                    easing.type: Easing.OutCubic
+                }
+                NumberAnimation {
+                    property: "scale"
+                    from: 0.97
+                    to: 1.0
+                    duration: 120
+                    easing.type: Easing.OutCubic
+                }
+            }
+        }
+
+        exit: Transition {
+            NumberAnimation {
+                property: "opacity"
+                from: 1.0
+                to: 0.0
+                duration: 90
+                easing.type: Easing.InCubic
+            }
+        }
+
         contentItem: ListView {
             clip: true
             implicitHeight: contentHeight

@@ -15,6 +15,7 @@ Item {
     readonly property real clamped: Math.max(from, Math.min(to, value))
     readonly property real zeroX: positionOf(0)
     readonly property real valueX: positionOf(clamped)
+    readonly property bool dragging: rulerMouse.pressed
 
     implicitHeight: 28
     implicitWidth: 320
@@ -93,7 +94,41 @@ Item {
         color: Theme.sun
     }
 
+    // Live EV callout pill floating above the bottom dock while dragging the ruler.
+    Rectangle {
+        id: evBubble
+        z: 10
+        width: evBubbleText.implicitWidth + 16
+        height: 24
+        x: Math.max(0, Math.min(root.width - width, root.valueX - width / 2))
+        y: root.dragging ? -height - 28 : -height - 22
+        radius: Theme.radiusSmall
+        color: "#ee15181e"
+        border.width: 1
+        border.color: Theme.accentLine
+        opacity: root.dragging ? 1 : 0
+        visible: opacity > 0.01
+
+        Behavior on opacity {
+            NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
+        }
+        Behavior on y {
+            NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+        }
+
+        Text {
+            id: evBubbleText
+            anchors.centerIn: parent
+            text: (root.clamped >= 0 ? "+" : "−") + Math.abs(root.clamped).toFixed(2) + " EV"
+            color: Theme.sun
+            font.family: Theme.monoFamily
+            font.pixelSize: 12
+            font.weight: Font.DemiBold
+        }
+    }
+
     MouseArea {
+        id: rulerMouse
         anchors.fill: parent
         cursorShape: Qt.SizeHorCursor
         onPressed: event => root.moved(root.valueAt(event.x))

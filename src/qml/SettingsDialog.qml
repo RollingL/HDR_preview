@@ -242,7 +242,25 @@ HsDialog {
                 onClicked: root.close()
             }
 
+            Connections {
+                target: root
+                function onPageChanged() {
+                    pageFade.restart()
+                }
+            }
+
+            NumberAnimation {
+                id: pageFade
+                target: settingsStack
+                property: "opacity"
+                from: 0.35
+                to: 1.0
+                duration: 140
+                easing.type: Easing.OutCubic
+            }
+
             StackLayout {
+                id: settingsStack
                 anchors.fill: parent
                 anchors.margins: 24
                 anchors.topMargin: 22

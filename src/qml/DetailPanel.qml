@@ -8,6 +8,9 @@ import QtQuick.Layouts
 Rectangle {
     id: root
 
+    signal openRequested(var assetId)
+    signal feedback(string message)
+
     readonly property var asset: app.current
     readonly property bool hasAsset: asset.id !== undefined
     readonly property bool many: app.assets.selectionCount > 1
@@ -17,6 +20,13 @@ Rectangle {
         const w = parseInt(asset.resolution)
         return w >= 1536 ? Math.round(w / 1024) + "K" : ""
     }
+    property bool nameCopied: false
+    property bool pathCopied: false
+    property int hoveredSwatch: -1
+    readonly property var hoveredColor: hasAsset && asset.colors !== undefined
+        && hoveredSwatch >= 0 && hoveredSwatch < asset.colors.length
+        ? asset.colors[hoveredSwatch] : null
+
     color: Theme.panel
 
     // The note is saved a moment after typing stops, and always before the
@@ -45,7 +55,14 @@ Rectangle {
             noteArea.text = shown.note
         }
     }
-    onAssetChanged: syncNote()
+    onAssetChanged: {
+        syncNote()
+        nameCopyReset.stop()
+        pathCopyReset.stop()
+        nameCopied = false
+        pathCopied = false
+        hoveredSwatch = -1
+    }
     Component.onDestruction: flushNote()
 
     Connections {
@@ -61,6 +78,16 @@ Rectangle {
         id: noteTimer
         interval: 600
         onTriggered: root.saveNote()
+    }
+    Timer {
+        id: nameCopyReset
+        interval: 1400
+        onTriggered: root.nameCopied = false
+    }
+    Timer {
+        id: pathCopyReset
+        interval: 1400
+        onTriggered: root.pathCopied = false
     }
 
     component Heading: Text {
@@ -206,7 +233,7 @@ Rectangle {
                 }
             }
 
-            // --- One asset: hero preview on top ---
+            // --- One asset: hero preview on top (double-click to open full preview) ---
             Rectangle {
                 visible: !root.many
                 Layout.fillWidth: true
@@ -218,16 +245,21 @@ Rectangle {
                     source: root.hasAsset ? root.asset.thumbnail : ""
                     asynchronous: true
                     fillMode: Image.PreserveAspectCrop
+                    opacity: status === Image.Ready ? 1 : 0
+
+                    Behavior on opacity {
+                        NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                    }
                 }
                 Rectangle {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
-                    height: 28
+                    height: 30
                     visible: root.hasAsset && root.asset.thumbnail !== ""
                     gradient: Gradient {
                         GradientStop { position: 0.0; color: "transparent" }
-                        GradientStop { position: 1.0; color: "#80000000" }
+                        GradientStop { position: 1.0; color: "#88000000" }
                     }
                 }
                 // Rounds the picture's corners seamlessly into Theme.panel.
@@ -244,7 +276,48 @@ Rectangle {
                     radius: Theme.radius
                     color: "transparent"
                     border.width: 1
-                    border.color: Theme.fieldLine
+                    border.color: heroMouse.containsMouse && root.hasAsset && !root.asset.missing
+                        ? Theme.borderStrong : Theme.fieldLine
+
+                    Behavior on border.color {
+                        ColorAnimation { duration: 110 }
+                    }
+                }
+                // Subtle hover affordance telling the user double-click opens full preview.
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 7
+                    width: heroHintRow.implicitWidth + 12
+                    height: 19
+                    radius: 5
+                    color: "#c80c0d10"
+                    border.width: 1
+                    border.color: "#22ffffff"
+                    opacity: heroMouse.containsMouse && root.hasAsset && !root.asset.missing ? 1 : 0
+                    visible: opacity > 0.01
+
+                    Behavior on opacity {
+                        NumberAnimation { duration: 130; easing.type: Easing.OutCubic }
+                    }
+
+                    Row {
+                        id: heroHintRow
+                        anchors.centerIn: parent
+                        spacing: 4
+                        Icon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "eye"
+                            size: 10
+                            color: Theme.accent
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "双击预览"
+                            color: Theme.textPrimary
+                            font.pixelSize: 10
+                        }
+                    }
                 }
                 Rectangle {
                     anchors.right: parent.right
@@ -267,9 +340,19 @@ Rectangle {
                         font.weight: Font.DemiBold
                     }
                 }
+                MouseArea {
+                    id: heroMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: root.hasAsset && !root.asset.missing ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onDoubleClicked: {
+                        if (root.hasAsset && !root.asset.missing)
+                            root.openRequested(root.asset.id)
+                    }
+                }
             }
 
-            // Name (mouse-selectable) + framed copy button.
+            // Name (mouse-selectable) + framed copy button with instant confirmation.
             RowLayout {
                 visible: !root.many
                 Layout.fillWidth: true
@@ -289,17 +372,22 @@ Rectangle {
                 }
                 HsButton {
                     Layout.alignment: Qt.AlignTop
-                    iconName: "copy"
+                    iconName: root.nameCopied ? "check" : "copy"
+                    iconColor: root.nameCopied ? Theme.good : contentColor
                     implicitWidth: 26
                     implicitHeight: 26
                     Accessible.name: "复制文件名"
-                    ToolTip.visible: hovered
-                    ToolTip.text: "复制文件名"
-                    onClicked: files.copyText(root.asset.name)
+                    tip: root.nameCopied ? "已复制文件名" : "复制文件名"
+                    onClicked: {
+                        files.copyText(root.asset.name)
+                        root.nameCopied = true
+                        nameCopyReset.restart()
+                        root.feedback("已复制文件名")
+                    }
                 }
             }
 
-            // Recessed path well with an unambiguous "复制路径" action.
+            // Recessed path well with an unambiguous "复制路径" action and checkmark confirmation.
             Rectangle {
                 visible: !root.many
                 Layout.fillWidth: true
@@ -337,10 +425,16 @@ Rectangle {
                         leftPadding: 6
                         rightPadding: 6
                         font.pixelSize: 11
-                        text: "复制路径"
-                        ToolTip.visible: hovered
-                        ToolTip.text: "复制完整文件路径"
-                        onClicked: files.copyPath(root.asset.id)
+                        iconName: root.pathCopied ? "check" : ""
+                        iconColor: root.pathCopied ? Theme.good : contentColor
+                        text: root.pathCopied ? "已复制" : "复制路径"
+                        tip: "复制完整文件路径"
+                        onClicked: {
+                            files.copyPath(root.asset.id)
+                            root.pathCopied = true
+                            pathCopyReset.restart()
+                            root.feedback("已复制完整文件路径")
+                        }
                     }
                 }
             }
@@ -370,19 +464,45 @@ Rectangle {
                 }
             }
 
-            // The picture's dominant colours, as wide as their share. A click
-            // orders the library by that colour.
+            // The picture's dominant colours, as wide as their share. Hover reads out
+            // the share & hex; clicking orders the library by that colour.
             ColumnLayout {
                 visible: !root.many && root.hasAsset && root.asset.colors !== undefined && root.asset.colors.length > 0
                 Layout.fillWidth: true
                 spacing: 6
 
-                Heading {
-                    text: "主色"
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 8
+                    spacing: 6
+
+                    Heading {
+                        Layout.topMargin: 0
+                        text: "主色"
+                    }
+                    Item {
+                        Layout.fillWidth: true
+                    }
+                    Text {
+                        id: swatchReadout
+                        text: root.hoveredColor !== null
+                            ? "占 " + root.hoveredColor.share + "% · " + root.hoveredColor.color.toString().toUpperCase()
+                            : "点色块按相似色排序"
+                        color: root.hoveredColor !== null ? Theme.accentInk : Theme.textSecondary
+                        font.pixelSize: 11
+
+                        Binding {
+                            target: swatchReadout
+                            property: "font.family"
+                            when: root.hoveredColor !== null
+                            value: Theme.monoFamily
+                        }
+                    }
                 }
                 Row {
                     id: swatchRow
                     Layout.fillWidth: true
+                    Layout.topMargin: 2
                     spacing: 3
                     Repeater {
                         model: root.hasAsset && root.asset.colors !== undefined ? root.asset.colors : []
@@ -394,21 +514,55 @@ Rectangle {
                             // what is left of the row is shared out by area.
                             readonly property int count: root.hasAsset && root.asset.colors !== undefined ? root.asset.colors.length : 1
                             readonly property real spare: swatchRow.width - swatchRow.spacing * (count - 1) - 18 * count
+                            readonly property bool matched: app.matchingColor && Qt.colorEqual(app.matchColor, modelData.color)
                             width: 18 + Math.max(0, spare) * modelData.share / 100
                             height: 22
+                            y: swatchArea.containsMouse ? -2 : 0
                             radius: 5
                             color: modelData.color
-                            border.width: 1
-                            border.color: swatchArea.containsMouse ? Theme.textPrimary : Theme.fieldLine
+                            border.width: matched ? 2 : 1
+                            border.color: matched ? Theme.accent
+                                : swatchArea.containsMouse ? Theme.textPrimary : Theme.fieldLine
                             Accessible.name: "主色，占 " + modelData.share + "%"
-                            ToolTip.visible: swatchArea.containsMouse
-                            ToolTip.delay: 400
-                            ToolTip.text: "约占 " + modelData.share + "%，点一下按这个颜色排序"
+
+                            Behavior on y {
+                                NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
+                            }
+                            Behavior on border.color {
+                                ColorAnimation { duration: 110 }
+                            }
+
+                            // Dark inner inset keeps the amber active ring crisp over bright colours.
+                            Rectangle {
+                                anchors.fill: parent
+                                anchors.margins: 2
+                                visible: swatch.matched
+                                radius: 3
+                                color: "transparent"
+                                border.width: 1
+                                border.color: "#cc0c0d0f"
+                            }
+
+                            HsToolTip {
+                                parent: swatch
+                                visible: swatchArea.containsMouse
+                                delay: 380
+                                text: "约占 " + swatch.modelData.share + "% · "
+                                    + swatch.modelData.color.toString().toUpperCase()
+                                    + (swatch.matched ? "（当前按此色排序）" : "，点一下按这个颜色排序")
+                            }
+
                             MouseArea {
                                 id: swatchArea
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
+                                onContainsMouseChanged: {
+                                    if (containsMouse)
+                                        root.hoveredSwatch = swatch.index
+                                    else if (root.hoveredSwatch === swatch.index)
+                                        root.hoveredSwatch = -1
+                                }
                                 onClicked: app.matchColor = swatch.modelData.color
                             }
                         }

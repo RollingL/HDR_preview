@@ -18,6 +18,9 @@ Button {
     property bool iconFilled: false
     property real iconRotation: 0
     property color iconColor: contentColor
+    property string tip: ""
+    property int tipDelay: 500
+    property bool tipEnabled: true
     readonly property color contentColor: !enabled ? Theme.textSecondary
         : kind === "primary" || kind === "danger" ? Theme.inkOnAccent
         : kind === "tinted" ? Theme.accentInk
@@ -31,6 +34,13 @@ Button {
     implicitWidth: text === "" ? implicitHeight + 4 : implicitContentWidth + leftPadding + rightPadding
     font.weight: kind === "primary" || kind === "danger" ? Font.DemiBold : Font.Normal
     opacity: enabled ? 1 : 0.5
+
+    HsToolTip {
+        parent: root
+        visible: root.tip !== "" && root.tipEnabled && root.hovered
+        delay: root.tipDelay
+        text: root.tip
+    }
 
     contentItem: Item {
         implicitWidth: row.implicitWidth

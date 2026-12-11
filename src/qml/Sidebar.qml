@@ -53,9 +53,8 @@ Rectangle {
             implicitWidth: 22
             implicitHeight: 22
             Accessible.name: addLabel
-            ToolTip.visible: hovered
-            ToolTip.delay: 600
-            ToolTip.text: addLabel
+            tip: addLabel
+            tipDelay: 600
             onClicked: add()
         }
     }
@@ -264,6 +263,13 @@ Rectangle {
             Keys.onEscapePressed: {
                 app.search = ""
                 focus = false
+            }
+        }
+        Connections {
+            target: app
+            function onViewChanged() {
+                if (searchField.text !== app.search)
+                    searchField.text = app.search
             }
         }
         Shortcut {
