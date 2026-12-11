@@ -31,7 +31,7 @@ Slider {
         height: width
         radius: width / 2
         color: root.pressed || root.hovered ? Theme.textPrimary : "#e4e6eb"
-        border.width: 1.5
+        border.width: 1
         border.color: root.pressed ? Theme.accent : "#80000000"
 
         Behavior on width {

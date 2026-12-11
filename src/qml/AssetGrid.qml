@@ -417,7 +417,7 @@ FocusScope {
                             anchors.margins: tile.selected ? -1 : 0
                             radius: Theme.radius + (tile.selected ? 1 : 0)
                             color: "transparent"
-                            border.width: tile.selected ? 1.5 : 1
+                            border.width: tile.selected ? 2 : 1
                             border.color: tile.selected ? Theme.accent
                                 : tile.broken ? Theme.dangerLine
                                 : tileMouse.containsMouse ? Theme.borderStrong : Theme.line
