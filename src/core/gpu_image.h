@@ -1,6 +1,7 @@
 #pragma once
 #include <QByteArray>
 #include <QSize>
+#include <atomic>
 #include <memory>
 #include <vector>
 
@@ -65,7 +66,9 @@ void packValues(const float *values, qsizetype count, TexelFormat format, char *
 TileSet planTiles(int width, int height, int maximumTileEdge);
 
 // Cuts the image into pieces at full resolution.
-std::shared_ptr<TileSet> makeTileSet(const float *rgba, int width, int height, int maximumTileEdge);
+// Returns nothing when `cancelled` turns true; that is checked before every piece.
+std::shared_ptr<TileSet> makeTileSet(const float *rgba, int width, int height, int maximumTileEdge,
+                                     const std::atomic_bool *cancelled = nullptr);
 
 // Complete pipeline: reduce to fit maximumEdge if necessary, choose the format, pack.
 std::shared_ptr<GpuImage> makeGpuImage(const float *rgba, int width, int height, int maximumEdge);

@@ -12,14 +12,18 @@ const double Pi = 3.14159265358979323846;
 // can cross the panorama's seam without the texture having to wrap.
 QImage encode(const std::vector<float> &rgb, int width, int height, float scale)
 {
-    QImage image(width + 2, height, QImage::Format_RGB888);
+    const int padded = width + 2;
+    QImage image(padded * 2, height, QImage::Format_RGB888);
     for (int y = 0; y < height; ++y) {
         uchar *row = image.scanLine(y);
         const float *source = rgb.data() + size_t(y) * width * 3;
         for (int x = -1; x <= width; ++x) {
             const float *pixel = source + size_t((x + width) % width) * 3;
-            for (int c = 0; c < 3; ++c)
-                row[(x + 1) * 3 + c] = encodeProbeValue(pixel[c] * scale);
+            for (int c = 0; c < 3; ++c) {
+                const quint16 value = encodeProbeValue(pixel[c] * scale);
+                row[(x + 1) * 3 + c] = uchar(value >> 8);
+                row[(x + 1 + padded) * 3 + c] = uchar(value & 0xff);
+            }
         }
     }
     return image;
@@ -27,20 +31,25 @@ QImage encode(const std::vector<float> &rgb, int width, int height, float scale)
 
 } // namespace
 
-uchar encodeProbeValue(float linear)
+quint16 encodeProbeValue(float linear)
 {
     if (!(linear > 0.f)) // also catches NaN
         return 0;
-    const float stored = std::sqrt(linear / (1.f + linear));
-    // 255 would decode to infinity.
-    return uchar(std::min(254.f, std::round(stored * 255.f)));
+    const double stored = std::pow(std::min(double(linear), double(ProbeMaximum)) / ProbeMaximum, 0.25);
+    return quint16(std::round(stored * 65535.0));
 }
 
-float decodeProbeValue(uchar stored)
+float decodeProbeValue(quint16 stored)
 {
-    const float s = float(std::min<uchar>(stored, 254)) / 255.f;
-    const float e = s * s;
-    return e / (1.f - e);
+    const double s = double(stored) / 65535.0;
+    return float(s * s * s * s * ProbeMaximum);
+}
+
+quint16 probeValue(const QImage &picture, int x, int y, int channel)
+{
+    const int padded = picture.width() / 2;
+    const uchar *row = picture.constScanLine(y);
+    return quint16(row[(x + 1) * 3 + channel] << 8 | row[(x + 1 + padded) * 3 + channel]);
 }
 
 void latLongDirection(double u, double v, double direction[3])

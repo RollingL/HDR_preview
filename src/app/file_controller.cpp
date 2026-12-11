@@ -17,6 +17,13 @@ const QString SharedFolderKey = QStringLiteral("shared_folder");
 FileController::FileController(AppController *app)
     : app_(app), cancelled_(std::make_shared<std::atomic_bool>(false))
 {
+    // The shared folder is only useful while the library shows it. Once the
+    // folder that holds it is removed, the entry would lead to an empty list.
+    connect(app_, &AppController::folderRemoved, this, [this](const QString &path) {
+        const QString shared = sharedFolder();
+        if (!shared.isEmpty() && !path.isEmpty() && isInside(shared, path))
+            clearSharedFolder();
+    });
 }
 
 FileController::~FileController()
@@ -239,6 +246,8 @@ void FileController::findDuplicates()
             self->duplicateSummary_ = report.cancelled ? QStringLiteral("已取消")
                 : report.groups.isEmpty() ? QStringLiteral("没有发现重复文件")
                 : QString("发现 %1 组重复文件，多占用 %2").arg(report.groups.size()).arg(humanSize(wasted));
+            if (!report.aliases.isEmpty())
+                self->duplicateSummary_ += QString("；%1 个路径指向的是同一个文件，不算重复").arg(report.aliases.size());
             if (!report.unreadable.isEmpty())
                 self->duplicateSummary_ += QString("；%1 个文件读不了，没有参与比较").arg(report.unreadable.size());
             emit self->duplicatesChanged();
@@ -295,6 +304,11 @@ void FileController::trashMarkedDuplicates()
                 if (!entry.marked[index])
                     continue;
                 const FileEntry &file = entry.group.files[index];
+                // Never remove a path that leads to the very file being kept.
+                if (sameFile(kept, file.path) != SameFile::No) {
+                    problems.append(QDir::toNativeSeparators(file.path) + "：和保留的那份是同一个文件，没有删除");
+                    continue;
+                }
                 // Files may have changed since the search: compare again right before deleting.
                 if (!filesIdentical(kept, file.path, *cancelled)) {
                     problems.append(QDir::toNativeSeparators(file.path) + "：和保留的那份已经不一样了，没有删除");

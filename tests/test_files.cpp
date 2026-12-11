@@ -1,4 +1,5 @@
 #include "duplicates.h"
+#include <filesystem>
 #include "file_operations.h"
 #include <QTemporaryDir>
 #include <QtTest>
@@ -87,6 +88,41 @@ private slots:
         const std::atomic_bool stop{true};
         QCOMPARE(copyInto(dir.filePath("a.hdr"), dir.filePath("to"), stop).outcome, CopyOutcome::Cancelled);
         QVERIFY(QDir(dir.filePath("to")).entryList(QDir::Files).isEmpty());
+    }
+
+    void sameFileUnderTwoPathsIsNotADuplicate()
+    {
+        QTemporaryDir dir;
+        QDir(dir.path()).mkpath("real");
+        write(dir.filePath("real/a.hdr"), QByteArray(5000, 'x'));
+        write(dir.filePath("real/copy.hdr"), QByteArray(5000, 'x'));
+        std::error_code error;
+        std::filesystem::create_directory_symlink(dir.filePath("real").toStdU16String(),
+                                                  dir.filePath("alias").toStdU16String(), error);
+        if (error)
+            QSKIP("Cannot create a folder link here");
+
+        QCOMPARE(sameFile(dir.filePath("real/a.hdr"), dir.filePath("alias/a.hdr")), SameFile::Yes);
+        QCOMPARE(sameFile(dir.filePath("real/a.hdr"), dir.filePath("real/copy.hdr")), SameFile::No);
+        QCOMPARE(sameFile(dir.filePath("real/a.hdr"), dir.filePath("real/gone.hdr")), SameFile::Unknown);
+
+        // Only one file, seen through two paths: nothing to clean up.
+        std::atomic_bool cancelled{false};
+        DuplicateReport report = findDuplicates({{1, dir.filePath("real/a.hdr"), 0}, {2, dir.filePath("alias/a.hdr"), 0}},
+                                                cancelled);
+        QVERIFY(report.groups.isEmpty());
+        QCOMPARE(report.aliases.size(), 1);
+
+        // A real copy next to it is still found, and the alias stays out of the group.
+        report = findDuplicates({{1, dir.filePath("real/a.hdr"), 0},
+                                 {2, dir.filePath("alias/a.hdr"), 0},
+                                 {3, dir.filePath("real/copy.hdr"), 0},
+                                 {4, dir.filePath("alias/copy.hdr"), 0}},
+                                cancelled);
+        QCOMPARE(report.groups.size(), 1);
+        QCOMPARE(report.groups.first().files.size(), 2);
+        QCOMPARE(report.aliases.size(), 2);
+        QCOMPARE(sameFile(report.groups.first().files[0].path, report.groups.first().files[1].path), SameFile::No);
     }
 
     void duplicatesNeedIdenticalBytes()

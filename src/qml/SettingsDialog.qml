@@ -94,6 +94,11 @@ HsDialog {
         }
 
         Hint {
+            visible: text !== ""
+            text: app.legacySummary()
+        }
+
+        Hint {
             Layout.topMargin: 10
             text: "HDR Shelf " + Qt.application.version
         }

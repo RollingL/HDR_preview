@@ -233,11 +233,13 @@ FocusScope {
 
         Image {
             id: environmentPicture
+            smooth: false // sphere.frag reads single texels and blends them itself
             source: preview.environmentProbe
             visible: false
         }
         Image {
             id: irradiancePicture
+            smooth: false // sphere.frag reads single texels and blends them itself
             source: preview.irradianceProbe
             visible: false
         }
@@ -280,22 +282,25 @@ FocusScope {
         }
     }
 
-    // Bottom left: image state (still sharpening, or what is on the graphics card).
+    // Top left, under the bar: image state (still sharpening, what is on the
+    // graphics card, or a warning that only a reduced image could be shown).
     Plate {
         anchors.left: parent.left
-        anchors.bottom: parent.bottom
+        anchors.top: topBar.bottom
         anchors.leftMargin: 14
-        anchors.bottomMargin: 22
-        visible: stateText.text !== "" && root.width > 1560
+        anchors.topMargin: 10
+        // The plain texture facts are only for wide windows; progress and warnings always show.
+        visible: stateText.text !== "" && (!preview.sharp || root.width > 1560)
         implicitWidth: stateText.implicitWidth + 20
         implicitHeight: 28
 
         Text {
             id: stateText
             anchors.centerIn: parent
-            color: Theme.textBody
+            color: preview.degraded ? Theme.warning : Theme.textBody
             font.pixelSize: 12
             text: preview.status !== PreviewItem.Ready ? ""
+                : preview.degraded ? preview.textureDescription
                 : !preview.sharp ? "正在载入高清图像 " + Math.round(preview.progress * 100) + "%"
                 : "显存 " + preview.textureDescription.split(" · ").join("　")
         }

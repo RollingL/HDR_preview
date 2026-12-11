@@ -110,6 +110,15 @@ private slots:
         QCOMPARE(red(5, 3, 1), 0.f + 300.f); // one past the image wraps to column 0
         QCOMPARE(red(5, 2, 4), 9.f + 500.f); // below the image repeats the last row
     }
+
+    void cancelledTilingStopsEarly()
+    {
+        std::vector<float> pixels(64 * 32 * 4, 1.f);
+        std::atomic_bool cancelled{true};
+        QVERIFY(!makeTileSet(pixels.data(), 64, 32, 4, &cancelled));
+        cancelled = false;
+        QVERIFY(makeTileSet(pixels.data(), 64, 32, 4, &cancelled));
+    }
 };
 
 QTEST_APPLESS_MAIN(GpuImageTest)

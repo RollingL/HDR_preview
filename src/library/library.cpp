@@ -4,6 +4,7 @@
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QUuid>
+#include <QSet>
 #include <algorithm>
 
 namespace hdr {
@@ -45,11 +46,7 @@ Library::Library(QObject *parent) : QObject(parent) {}
 
 Library::~Library()
 {
-    if (database_.isValid()) {
-        database_.close();
-        database_ = {};
-        QSqlDatabase::removeDatabase(connectionName_);
-    }
+    close();
 }
 
 bool Library::open(const QString &directory)
@@ -61,16 +58,57 @@ bool Library::open(const QString &directory)
     connectionName_ = "library-" + QUuid::createUuid().toString(QUuid::Id128);
     database_ = QSqlDatabase::addDatabase("QSQLITE", connectionName_);
     database_.setDatabaseName(QDir(directory).filePath("library.sqlite"));
+    // A database another program holds locked should fail a write soon, not
+    // freeze the window for seconds.
+    database_.setConnectOptions("QSQLITE_BUSY_TIMEOUT=1500");
     if (!database_.open()) {
         error_ = database_.lastError().text();
+        close();
         return false;
     }
     run("PRAGMA journal_mode = WAL");
     run("PRAGMA foreign_keys = ON");
-    if (!migrate())
+    if (!migrate()) {
+        // Never leave a connection that could write to data this version does
+        // not understand.
+        const QString reason = error_;
+        close();
+        error_ = reason;
         return false;
+    }
     loadAll();
     return true;
+}
+
+void Library::close()
+{
+    if (!database_.isValid())
+        return;
+    database_.close();
+    database_ = {};
+    QSqlDatabase::removeDatabase(connectionName_);
+    folders_.clear();
+    assets_.clear();
+    indexById_.clear();
+}
+
+bool Library::write(const std::function<bool()> &body)
+{
+    if (!isOpen())
+        return false;
+    bool ok = database_.transaction();
+    if (!ok)
+        error_ = database_.lastError().text();
+    ok = ok && body();
+    if (ok && !database_.commit()) {
+        error_ = database_.lastError().text();
+        ok = false;
+    }
+    if (!ok) {
+        database_.rollback();
+        emit writeFailed(error_);
+    }
+    return ok;
 }
 
 bool Library::run(const QString &sql, const QVariantList &values)
@@ -197,6 +235,8 @@ const Asset *Library::asset(qint64 id) const
 
 QString Library::setting(const QString &key) const
 {
+    if (!isOpen())
+        return {};
     QSqlQuery query(database_);
     query.prepare("SELECT value FROM settings WHERE key = ?");
     query.addBindValue(key);
@@ -204,18 +244,25 @@ QString Library::setting(const QString &key) const
     return query.next() ? query.value(0).toString() : QString();
 }
 
-void Library::setSetting(const QString &key, const QString &value)
+bool Library::setSetting(const QString &key, const QString &value)
 {
-    run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        {key, value});
+    return write([&] {
+        return run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                   {key, value});
+    });
 }
 
 // --- Folders -----------------------------------------------------------------
+//
+// Every change below is written to the database first, in one transaction, and
+// only then applied to the copies in memory. When the write fails nothing
+// changes and writeFailed() is emitted, so the window never shows something
+// that is not saved.
 
 qint64 Library::addFolder(const QString &path)
 {
     const QString clean = normalizedPath(path);
-    if (clean.isEmpty())
+    if (clean.isEmpty() || !isOpen())
         return 0;
     for (const Folder &folder : folders_) {
         if (isInside(clean, folder.path))
@@ -228,20 +275,25 @@ qint64 Library::addFolder(const QString &path)
             absorbed.append(folder.id);
     }
 
-    database_.transaction();
-    QSqlQuery insert(database_);
-    insert.prepare("INSERT INTO folders (path) VALUES (?)");
-    insert.addBindValue(clean);
-    if (!insert.exec()) {
-        database_.rollback();
+    qint64 id = 0;
+    const bool saved = write([&] {
+        QSqlQuery insert(database_);
+        insert.prepare("INSERT INTO folders (path) VALUES (?)");
+        insert.addBindValue(clean);
+        if (!insert.exec()) {
+            error_ = insert.lastError().text();
+            return false;
+        }
+        id = insert.lastInsertId().toLongLong();
+        for (qint64 old : absorbed) {
+            if (!run("UPDATE assets SET folder_id = ? WHERE folder_id = ?", {id, old})
+                || !run("DELETE FROM folders WHERE id = ?", {old}))
+                return false;
+        }
+        return true;
+    });
+    if (!saved)
         return 0;
-    }
-    const qint64 id = insert.lastInsertId().toLongLong();
-    for (qint64 old : absorbed) {
-        run("UPDATE assets SET folder_id = ? WHERE folder_id = ?", {id, old});
-        run("DELETE FROM folders WHERE id = ?", {old});
-    }
-    database_.commit();
 
     for (Asset &asset : assets_) {
         if (absorbed.contains(asset.folderId))
@@ -256,13 +308,15 @@ qint64 Library::addFolder(const QString &path)
     return id;
 }
 
-void Library::removeFolder(qint64 folderId)
+bool Library::removeFolder(qint64 folderId)
 {
-    database_.transaction();
-    run("DELETE FROM assets WHERE folder_id = ?", {folderId});
-    run("DELETE FROM folders WHERE id = ?", {folderId});
-    run("DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM asset_tags)");
-    database_.commit();
+    const bool saved = write([&] {
+        return run("DELETE FROM assets WHERE folder_id = ?", {folderId})
+            && run("DELETE FROM folders WHERE id = ?", {folderId})
+            && run("DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM asset_tags)");
+    });
+    if (!saved)
+        return false;
     folders_.removeIf([&](const Folder &folder) { return folder.id == folderId; });
     assets_.removeIf([&](const Asset &asset) { return asset.folderId == folderId; });
     rebuildIndex();
@@ -270,9 +324,11 @@ void Library::removeFolder(qint64 folderId)
     emit assetsReset();
     emit tagsChanged();
     emit collectionsChanged();
+    return true;
 }
 
-void Library::applyScan(qint64 folderId, const QVector<ScannedFile> &files, bool reachable)
+void Library::applyScan(qint64 folderId, const QVector<ScannedFile> &files, bool reachable,
+                        const QStringList &unreadable)
 {
     const auto folder = std::find_if(folders_.begin(), folders_.end(),
                                      [&](const Folder &f) { return f.id == folderId; });
@@ -291,95 +347,133 @@ void Library::applyScan(qint64 folderId, const QVector<ScannedFile> &files, bool
             known.insert(assets_[i].path.toLower(), i);
     }
 
-    bool changedSet = false;
-    QVector<qint64> updated;
+    // What the scan means, worked out before anything is written.
+    struct Replaced {
+        int index;
+        ScannedFile file;
+    };
+    QVector<ScannedFile> added;
+    QVector<Replaced> replaced;
+    QVector<int> foundAgain;
+    QVector<int> nowMissing;
     QVector<qint64> removed;
-    database_.transaction();
-    QSqlQuery insert(database_);
-    insert.prepare("INSERT INTO assets (folder_id, path, size, modified, added) VALUES (?, ?, ?, ?, ?)");
-    QSqlQuery update(database_);
-    update.prepare("UPDATE assets SET path = ?, size = ?, modified = ?, width = 0, height = 0, format = '',"
-                   " error = '', missing = 0 WHERE id = ?");
-    QSqlQuery found(database_);
-    found.prepare("UPDATE assets SET missing = 0 WHERE id = ?");
-
-    const qint64 timestamp = now();
     for (const ScannedFile &file : files) {
         const QString key = file.path.toLower();
         const auto it = known.constFind(key);
         if (it == known.constEnd()) {
+            added.append(file);
+            continue;
+        }
+        const Asset &asset = assets_[*it];
+        if (asset.size != file.size || asset.modified != file.modified)
+            replaced.append({*it, file}); // Its picture has to be read again.
+        else if (asset.missing)
+            foundAgain.append(*it);
+        known.remove(key);
+    }
+    // Whatever is left in `known` was not seen. Inside a sub-folder the scan
+    // could not open that says nothing: those entries stay exactly as they are.
+    QSet<qint64> inCollections;
+    {
+        QSqlQuery membership(database_);
+        membership.exec("SELECT DISTINCT asset_id FROM collection_assets");
+        while (membership.next())
+            inCollections.insert(membership.value(0).toLongLong());
+    }
+    for (const int index : std::as_const(known)) {
+        const Asset &asset = assets_[index];
+        const bool hidden = std::any_of(unreadable.begin(), unreadable.end(),
+                                        [&](const QString &directory) { return isInside(asset.path, directory); });
+        if (hidden)
+            continue;
+        if (asset.hasUserData() || inCollections.contains(asset.id)) {
+            if (!asset.missing)
+                nowMissing.append(index);
+        } else {
+            removed.append(asset.id);
+        }
+    }
+    if (added.isEmpty() && replaced.isEmpty() && foundAgain.isEmpty() && nowMissing.isEmpty() && removed.isEmpty())
+        return;
+
+    const qint64 timestamp = now();
+    QVector<qint64> addedIds;
+    const bool saved = write([&] {
+        QSqlQuery insert(database_);
+        insert.prepare("INSERT INTO assets (folder_id, path, size, modified, added) VALUES (?, ?, ?, ?, ?)");
+        for (const ScannedFile &file : std::as_const(added)) {
             insert.addBindValue(folderId);
             insert.addBindValue(file.path);
             insert.addBindValue(file.size);
             insert.addBindValue(file.modified);
             insert.addBindValue(timestamp);
-            if (!insert.exec())
-                continue;
-            Asset asset;
-            asset.id = insert.lastInsertId().toLongLong();
-            asset.folderId = folderId;
-            asset.path = file.path;
-            asset.size = file.size;
-            asset.modified = file.modified;
-            asset.added = timestamp;
-            assets_.append(asset);
-            changedSet = true;
-            continue;
-        }
-        Asset &asset = assets_[*it];
-        known.remove(key);
-        if (asset.size != file.size || asset.modified != file.modified) {
-            // The file was replaced: its picture has to be read again.
-            update.addBindValue(file.path);
-            update.addBindValue(file.size);
-            update.addBindValue(file.modified);
-            update.addBindValue(asset.id);
-            update.exec();
-            asset.path = file.path;
-            asset.size = file.size;
-            asset.modified = file.modified;
-            asset.width = asset.height = 0;
-            asset.format.clear();
-            asset.error.clear();
-            asset.missing = false;
-            updated.append(asset.id);
-        } else if (asset.missing) {
-            found.addBindValue(asset.id);
-            found.exec();
-            asset.missing = false;
-            changedSet = true;
-        }
-    }
-
-    // Whatever is left in `known` is no longer on disk.
-    for (const int index : std::as_const(known)) {
-        Asset &asset = assets_[index];
-        QSqlQuery membership(database_);
-        membership.prepare("SELECT 1 FROM collection_assets WHERE asset_id = ? LIMIT 1");
-        membership.addBindValue(asset.id);
-        membership.exec();
-        const bool keep = asset.hasUserData() || membership.next();
-        if (keep) {
-            if (!asset.missing) {
-                run("UPDATE assets SET missing = 1 WHERE id = ?", {asset.id});
-                asset.missing = true;
-                changedSet = true;
+            if (!insert.exec()) {
+                error_ = insert.lastError().text();
+                return false;
             }
-        } else {
-            run("DELETE FROM assets WHERE id = ?", {asset.id});
-            removed.append(asset.id);
+            addedIds.append(insert.lastInsertId().toLongLong());
         }
-    }
-    database_.commit();
+        for (const Replaced &entry : std::as_const(replaced)) {
+            if (!run("UPDATE assets SET path = ?, size = ?, modified = ?, width = 0, height = 0, format = '',"
+                     " error = '', missing = 0 WHERE id = ?",
+                     {entry.file.path, entry.file.size, entry.file.modified, assets_[entry.index].id}))
+                return false;
+        }
+        for (const int index : std::as_const(foundAgain)) {
+            if (!run("UPDATE assets SET missing = 0 WHERE id = ?", {assets_[index].id}))
+                return false;
+        }
+        for (const int index : std::as_const(nowMissing)) {
+            if (!run("UPDATE assets SET missing = 1 WHERE id = ?", {assets_[index].id}))
+                return false;
+        }
+        for (const qint64 id : std::as_const(removed)) {
+            if (!run("DELETE FROM assets WHERE id = ?", {id}))
+                return false;
+        }
+        return true;
+    });
+    if (!saved)
+        return;
 
-    if (!removed.isEmpty()) {
-        assets_.removeIf([&](const Asset &asset) { return removed.contains(asset.id); });
-        changedSet = true;
+    QVector<qint64> updated;
+    for (const Replaced &entry : std::as_const(replaced)) {
+        Asset &asset = assets_[entry.index];
+        asset.path = entry.file.path;
+        asset.size = entry.file.size;
+        asset.modified = entry.file.modified;
+        asset.width = asset.height = 0;
+        asset.format.clear();
+        asset.error.clear();
+        asset.missing = false;
+        updated.append(asset.id);
     }
-    if (changedSet) {
+    for (const int index : std::as_const(foundAgain)) {
+        assets_[index].missing = false;
+        updated.append(assets_[index].id);
+    }
+    for (const int index : std::as_const(nowMissing)) {
+        assets_[index].missing = true;
+        updated.append(assets_[index].id);
+    }
+    for (qsizetype i = 0; i < added.size(); ++i) {
+        Asset asset;
+        asset.id = addedIds[i];
+        asset.folderId = folderId;
+        asset.path = added[i].path;
+        asset.size = added[i].size;
+        asset.modified = added[i].modified;
+        asset.added = timestamp;
+        assets_.append(asset);
+    }
+    if (!removed.isEmpty())
+        assets_.removeIf([&](const Asset &asset) { return removed.contains(asset.id); });
+    if (!added.isEmpty() || !removed.isEmpty()) {
         rebuildIndex();
         emit assetsReset();
     }
+    // Also for assets that only became missing or came back: they keep their
+    // place in the list, so nothing else would tell the views.
     if (!updated.isEmpty())
         emit assetsUpdated(updated);
 }
@@ -391,8 +485,12 @@ void Library::setImageInfo(qint64 id, int width, int height, const QString &form
     Asset *asset = find(id);
     if (!asset)
         return;
-    run("UPDATE assets SET width = ?, height = ?, format = ?, error = ? WHERE id = ?",
-        {width, height, format, error, id});
+    const bool saved = write([&] {
+        return run("UPDATE assets SET width = ?, height = ?, format = ?, error = ? WHERE id = ?",
+                   {width, height, format, error, id});
+    });
+    if (!saved)
+        return;
     asset->width = width;
     asset->height = height;
     asset->format = format;
@@ -400,46 +498,62 @@ void Library::setImageInfo(qint64 id, int width, int height, const QString &form
     emit assetsUpdated({id});
 }
 
-void Library::setFavorite(const QVector<qint64> &ids, bool favorite)
+bool Library::setFavorite(const QVector<qint64> &ids, bool favorite)
 {
     QVector<qint64> changed;
-    database_.transaction();
     for (qint64 id : ids) {
-        Asset *asset = find(id);
-        if (!asset || asset->favorite == favorite)
-            continue;
-        run("UPDATE assets SET favorite = ? WHERE id = ?", {favorite, id});
-        asset->favorite = favorite;
-        changed.append(id);
+        const Asset *asset = find(id);
+        if (asset && asset->favorite != favorite)
+            changed.append(id);
     }
-    database_.commit();
-    if (!changed.isEmpty())
-        emit assetsUpdated(changed);
+    if (changed.isEmpty())
+        return true;
+    const bool saved = write([&] {
+        for (qint64 id : std::as_const(changed)) {
+            if (!run("UPDATE assets SET favorite = ? WHERE id = ?", {favorite, id}))
+                return false;
+        }
+        return true;
+    });
+    if (!saved)
+        return false;
+    for (qint64 id : std::as_const(changed))
+        find(id)->favorite = favorite;
+    emit assetsUpdated(changed);
+    return true;
 }
 
-void Library::setNote(qint64 id, const QString &note)
-{
-    Asset *asset = find(id);
-    if (!asset || asset->note == note)
-        return;
-    run("UPDATE assets SET note = ? WHERE id = ?", {note, id});
-    asset->note = note;
-    emit assetsUpdated({id});
-}
-
-void Library::recordPreview(qint64 id)
+bool Library::setNote(qint64 id, const QString &note)
 {
     Asset *asset = find(id);
     if (!asset)
-        return;
-    asset->previewed = now();
-    run("UPDATE assets SET previewed = ? WHERE id = ?", {asset->previewed, id});
+        return false;
+    if (asset->note == note)
+        return true;
+    if (!write([&] { return run("UPDATE assets SET note = ? WHERE id = ?", {note, id}); }))
+        return false;
+    asset->note = note;
     emit assetsUpdated({id});
+    return true;
+}
+
+bool Library::recordPreview(qint64 id, qint64 when)
+{
+    Asset *asset = find(id);
+    if (!asset)
+        return false;
+    const qint64 time = when > 0 ? when : now();
+    if (!write([&] { return run("UPDATE assets SET previewed = ? WHERE id = ?", {time, id}); }))
+        return false;
+    asset->previewed = time;
+    emit assetsUpdated({id});
+    return true;
 }
 
 void Library::clearRecent()
 {
-    run("UPDATE assets SET previewed = 0");
+    if (!write([&] { return run("UPDATE assets SET previewed = 0"); }))
+        return;
     QVector<qint64> changed;
     for (Asset &asset : assets_) {
         if (asset.previewed != 0) {
@@ -451,20 +565,25 @@ void Library::clearRecent()
         emit assetsUpdated(changed);
 }
 
-void Library::removeAssets(const QVector<qint64> &ids)
+bool Library::removeAssets(const QVector<qint64> &ids)
 {
     if (ids.isEmpty())
-        return;
-    database_.transaction();
-    for (qint64 id : ids)
-        run("DELETE FROM assets WHERE id = ?", {id});
-    run("DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM asset_tags)");
-    database_.commit();
+        return true;
+    const bool saved = write([&] {
+        for (qint64 id : ids) {
+            if (!run("DELETE FROM assets WHERE id = ?", {id}))
+                return false;
+        }
+        return run("DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM asset_tags)");
+    });
+    if (!saved)
+        return false;
     assets_.removeIf([&](const Asset &asset) { return ids.contains(asset.id); });
     rebuildIndex();
     emit assetsReset();
     emit tagsChanged();
     emit collectionsChanged();
+    return true;
 }
 
 // --- Tags ------------------------------------------------------------------------
@@ -480,61 +599,76 @@ QVector<TagCount> Library::tags() const
     return result;
 }
 
-void Library::addTag(const QVector<qint64> &ids, const QString &tag)
+bool Library::addTag(const QVector<qint64> &ids, const QString &tag)
 {
     const QString name = tag.simplified();
     if (name.isEmpty() || ids.isEmpty())
-        return;
-    database_.transaction();
-    run("INSERT OR IGNORE INTO tags (name) VALUES (?)", {name});
-    QSqlQuery lookup(database_);
-    lookup.prepare("SELECT id, name FROM tags WHERE name = ?");
-    lookup.addBindValue(name);
-    lookup.exec();
-    if (!lookup.next()) {
-        database_.rollback();
-        return;
-    }
-    const qint64 tagId = lookup.value(0).toLongLong();
-    const QString stored = lookup.value(1).toString(); // keeps the spelling used first
+        return true;
+    QString stored; // keeps the spelling used first
     QVector<qint64> changed;
-    for (qint64 id : ids) {
+    const bool saved = write([&] {
+        if (!run("INSERT OR IGNORE INTO tags (name) VALUES (?)", {name}))
+            return false;
+        QSqlQuery lookup(database_);
+        lookup.prepare("SELECT id, name FROM tags WHERE name = ?");
+        lookup.addBindValue(name);
+        if (!lookup.exec() || !lookup.next()) {
+            error_ = lookup.lastError().text();
+            return false;
+        }
+        const qint64 tagId = lookup.value(0).toLongLong();
+        stored = lookup.value(1).toString();
+        for (qint64 id : ids) {
+            const Asset *asset = find(id);
+            if (!asset || asset->tags.contains(stored, Qt::CaseInsensitive))
+                continue;
+            if (!run("INSERT OR IGNORE INTO asset_tags (asset_id, tag_id) VALUES (?, ?)", {id, tagId}))
+                return false;
+            changed.append(id);
+        }
+        return true;
+    });
+    if (!saved)
+        return false;
+    for (qint64 id : std::as_const(changed)) {
         Asset *asset = find(id);
-        if (!asset || asset->tags.contains(stored, Qt::CaseInsensitive))
-            continue;
-        run("INSERT OR IGNORE INTO asset_tags (asset_id, tag_id) VALUES (?, ?)", {id, tagId});
         asset->tags.append(stored);
         asset->tags.sort(Qt::CaseInsensitive);
-        changed.append(id);
     }
-    database_.commit();
     if (!changed.isEmpty()) {
         emit assetsUpdated(changed);
         emit tagsChanged();
     }
+    return true;
 }
 
-void Library::removeTag(const QVector<qint64> &ids, const QString &tag)
+bool Library::removeTag(const QVector<qint64> &ids, const QString &tag)
 {
     QVector<qint64> changed;
-    database_.transaction();
     for (qint64 id : ids) {
+        const Asset *asset = find(id);
+        if (asset && asset->tags.contains(tag, Qt::CaseInsensitive))
+            changed.append(id);
+    }
+    if (changed.isEmpty())
+        return true;
+    const bool saved = write([&] {
+        for (qint64 id : std::as_const(changed)) {
+            if (!run("DELETE FROM asset_tags WHERE asset_id = ? AND tag_id = (SELECT id FROM tags WHERE name = ?)",
+                     {id, tag}))
+                return false;
+        }
+        return run("DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM asset_tags)");
+    });
+    if (!saved)
+        return false;
+    for (qint64 id : std::as_const(changed)) {
         Asset *asset = find(id);
-        if (!asset)
-            continue;
-        const qsizetype index = asset->tags.indexOf(tag, 0, Qt::CaseInsensitive);
-        if (index < 0)
-            continue;
-        run("DELETE FROM asset_tags WHERE asset_id = ? AND tag_id = (SELECT id FROM tags WHERE name = ?)", {id, tag});
-        asset->tags.removeAt(index);
-        changed.append(id);
+        asset->tags.removeAt(asset->tags.indexOf(tag, 0, Qt::CaseInsensitive));
     }
-    run("DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM asset_tags)");
-    database_.commit();
-    if (!changed.isEmpty()) {
-        emit assetsUpdated(changed);
-        emit tagsChanged();
-    }
+    emit assetsUpdated(changed);
+    emit tagsChanged();
+    return true;
 }
 
 // --- Collections -------------------------------------------------------------------
@@ -554,15 +688,28 @@ QVector<Collection> Library::collections() const
 qint64 Library::createCollection(const QString &name)
 {
     const QString clean = name.simplified();
-    if (clean.isEmpty())
+    if (clean.isEmpty() || !isOpen())
         return 0;
-    QSqlQuery insert(database_);
-    insert.prepare("INSERT INTO collections (name) VALUES (?)");
-    insert.addBindValue(clean);
-    if (!insert.exec())
-        return 0; // The name is taken.
+    for (const Collection &existing : collections()) {
+        if (existing.name.compare(clean, Qt::CaseInsensitive) == 0)
+            return 0; // The name is taken; not a failure worth a warning.
+    }
+    qint64 id = 0;
+    const bool saved = write([&] {
+        QSqlQuery insert(database_);
+        insert.prepare("INSERT INTO collections (name) VALUES (?)");
+        insert.addBindValue(clean);
+        if (!insert.exec()) {
+            error_ = insert.lastError().text();
+            return false;
+        }
+        id = insert.lastInsertId().toLongLong();
+        return true;
+    });
+    if (!saved)
+        return 0;
     emit collectionsChanged();
-    return insert.lastInsertId().toLongLong();
+    return id;
 }
 
 void Library::renameCollection(qint64 collectionId, const QString &name)
@@ -570,36 +717,45 @@ void Library::renameCollection(qint64 collectionId, const QString &name)
     const QString clean = name.simplified();
     if (clean.isEmpty())
         return;
-    QSqlQuery update(database_);
-    update.prepare("UPDATE collections SET name = ? WHERE id = ?");
-    update.addBindValue(clean);
-    update.addBindValue(collectionId);
-    if (update.exec())
+    for (const Collection &existing : collections()) {
+        if (existing.id != collectionId && existing.name.compare(clean, Qt::CaseInsensitive) == 0)
+            return; // The name is taken.
+    }
+    if (write([&] { return run("UPDATE collections SET name = ? WHERE id = ?", {clean, collectionId}); }))
         emit collectionsChanged();
 }
 
 void Library::deleteCollection(qint64 collectionId)
 {
-    run("DELETE FROM collections WHERE id = ?", {collectionId});
-    emit collectionsChanged();
+    if (write([&] { return run("DELETE FROM collections WHERE id = ?", {collectionId}); }))
+        emit collectionsChanged();
 }
 
 void Library::addToCollection(qint64 collectionId, const QVector<qint64> &ids)
 {
-    database_.transaction();
-    for (qint64 id : ids)
-        run("INSERT OR IGNORE INTO collection_assets (collection_id, asset_id) VALUES (?, ?)", {collectionId, id});
-    database_.commit();
-    emit collectionsChanged();
+    const bool saved = write([&] {
+        for (qint64 id : ids) {
+            if (!run("INSERT OR IGNORE INTO collection_assets (collection_id, asset_id) VALUES (?, ?)",
+                     {collectionId, id}))
+                return false;
+        }
+        return true;
+    });
+    if (saved)
+        emit collectionsChanged();
 }
 
 void Library::removeFromCollection(qint64 collectionId, const QVector<qint64> &ids)
 {
-    database_.transaction();
-    for (qint64 id : ids)
-        run("DELETE FROM collection_assets WHERE collection_id = ? AND asset_id = ?", {collectionId, id});
-    database_.commit();
-    emit collectionsChanged();
+    const bool saved = write([&] {
+        for (qint64 id : ids) {
+            if (!run("DELETE FROM collection_assets WHERE collection_id = ? AND asset_id = ?", {collectionId, id}))
+                return false;
+        }
+        return true;
+    });
+    if (saved)
+        emit collectionsChanged();
 }
 
 QSet<qint64> Library::collectionAssets(qint64 collectionId) const

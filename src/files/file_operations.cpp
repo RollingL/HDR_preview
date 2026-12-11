@@ -4,6 +4,8 @@
 #include <QFileInfo>
 #include <QProcess>
 #include <cstring>
+#include <filesystem>
+#include <system_error>
 
 namespace hdr {
 
@@ -60,6 +62,18 @@ bool filesIdentical(const QString &a, const QString &b, const std::atomic_bool &
         if (std::memcmp(left.constData(), right.constData(), size_t(readLeft)) != 0)
             return false;
     }
+}
+
+SameFile sameFile(const QString &a, const QString &b)
+{
+    // Compares what the system says the files are (volume and file number),
+    // not how their paths are spelled.
+    std::error_code error;
+    const bool same = std::filesystem::equivalent(std::filesystem::path(a.toStdU16String()),
+                                                  std::filesystem::path(b.toStdU16String()), error);
+    if (error)
+        return SameFile::Unknown;
+    return same ? SameFile::Yes : SameFile::No;
 }
 
 CopyResult copyInto(const QString &source, const QString &directory, const std::atomic_bool &cancelled)

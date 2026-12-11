@@ -16,13 +16,16 @@ class LightProbeTest : public QObject {
 private slots:
     void storedValuesDecodeBack()
     {
-        for (float value : {0.01f, 0.18f, 1.f, 4.f, 30.f}) {
+        for (float value : {0.001f, 0.01f, 0.18f, 1.f, 4.f, 30.f, 128.f, 512.f, 8000.f, 60000.f}) {
             const float back = decodeProbeValue(encodeProbeValue(value));
-            QVERIFY2(std::abs(back - value) / value < 0.06, qPrintable(QString::number(value)));
+            QVERIFY2(std::abs(back - value) / value < 0.01, qPrintable(QString::number(value)));
         }
-        QCOMPARE(encodeProbeValue(-1.f), uchar(0));
-        QCOMPARE(encodeProbeValue(std::nanf("")), uchar(0));
-        QVERIFY(std::isfinite(decodeProbeValue(255)));
+        // Two strong lights of different strength must stay different.
+        QVERIFY(encodeProbeValue(128.f) < encodeProbeValue(512.f));
+        QCOMPARE(encodeProbeValue(-1.f), quint16(0));
+        QCOMPARE(encodeProbeValue(std::nanf("")), quint16(0));
+        QVERIFY(std::isfinite(decodeProbeValue(65535)));
+        QCOMPARE(encodeProbeValue(1e9f), quint16(65535)); // brighter than the range: clamps
     }
 
     void directionsFollowTheImage()
@@ -77,17 +80,17 @@ private slots:
     {
         const auto pixels = filled(128, 64, 0.5f);
         const LightProbe plain = makeLightProbe(pixels.data(), 128, 64, 0);
-        QCOMPARE(plain.environment.size(), QSize(258, 128));
-        QCOMPARE(plain.irradiance.size(), QSize(34, 16));
-        const float seen = decodeProbeValue(plain.environment.constScanLine(64)[30]);
+        QCOMPARE(plain.environment.size(), QSize(516, 128));
+        QCOMPARE(plain.irradiance.size(), QSize(68, 16));
+        const float seen = decodeProbeValue(probeValue(plain.environment, 10, 64, 0));
         QVERIFY(std::abs(seen - 0.5f) < 0.03f);
-        const float matte = decodeProbeValue(plain.irradiance.constScanLine(8)[30]);
+        const float matte = decodeProbeValue(probeValue(plain.irradiance, 10, 8, 0));
         QVERIFY(std::abs(matte - 0.5f) < 0.03f);
         // The border columns repeat the opposite edge.
-        QCOMPARE(plain.environment.pixel(0, 5), plain.environment.pixel(256, 5));
-        QCOMPARE(plain.environment.pixel(257, 5), plain.environment.pixel(1, 5));
+        QCOMPARE(probeValue(plain.environment, -1, 5, 1), probeValue(plain.environment, 255, 5, 1));
+        QCOMPARE(probeValue(plain.environment, 256, 5, 1), probeValue(plain.environment, 0, 5, 1));
         const LightProbe brighter = makeLightProbe(pixels.data(), 128, 64, 1);
-        QVERIFY(std::abs(decodeProbeValue(brighter.environment.constScanLine(64)[30]) - 1.f) < 0.06f);
+        QVERIFY(std::abs(decodeProbeValue(probeValue(brighter.environment, 10, 64, 0)) - 1.f) < 0.06f);
     }
 };
 

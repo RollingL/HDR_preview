@@ -17,7 +17,8 @@ TileSet planTiles(int width, int height, int maximumTileEdge)
     return plan;
 }
 
-std::shared_ptr<TileSet> makeTileSet(const float *rgba, int width, int height, int maximumTileEdge)
+std::shared_ptr<TileSet> makeTileSet(const float *rgba, int width, int height, int maximumTileEdge,
+                                     const std::atomic_bool *cancelled)
 {
     auto tiles = std::make_shared<TileSet>(planTiles(width, height, maximumTileEdge));
     tiles->format = chooseTexelFormat(rgba, width, height);
@@ -27,6 +28,8 @@ std::shared_ptr<TileSet> makeTileSet(const float *rgba, int width, int height, i
     tiles->layers.resize(size_t(tiles->layerCount()));
 
     for (int index = 0; index < tiles->layerCount(); ++index) {
+        if (cancelled && cancelled->load(std::memory_order_relaxed))
+            return nullptr;
         const int originX = (index % tiles->columns) * tiles->tileSize.width() - 1;
         const int originY = (index / tiles->columns) * tiles->tileSize.height() - 1;
         QByteArray &texels = tiles->layers[size_t(index)];

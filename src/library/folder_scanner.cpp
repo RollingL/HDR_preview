@@ -2,40 +2,77 @@
 #include "library.h"
 #include <QCoreApplication>
 #include <QDir>
-#include <QDirIterator>
+#include <QFileInfo>
 #include <QPointer>
 #include <QThreadPool>
 #include <QTimeZone>
+#include <filesystem>
 
 namespace hdr {
+
+namespace {
+
+std::filesystem::path nativePath(const QString &path)
+{
+    return std::filesystem::path(path.toStdU16String());
+}
+
+QString qtPath(const std::filesystem::path &path)
+{
+    return normalizedPath(QString::fromStdU16String(path.u16string()));
+}
+
+// Lists one folder and descends into its sub-folders. A folder that cannot be
+// opened is recorded instead of being skipped silently: otherwise everything
+// inside it would look deleted.
+void walk(const std::filesystem::path &directory, const std::atomic_bool &cancelled, ScanResult &result)
+{
+    std::error_code error;
+    std::filesystem::directory_iterator it(directory, error);
+    if (error) {
+        result.unreadable.append(qtPath(directory));
+        return;
+    }
+    result.directories.append(qtPath(directory));
+    const std::filesystem::directory_iterator end;
+    while (it != end && !cancelled.load(std::memory_order_relaxed)) {
+        const std::filesystem::directory_entry &entry = *it;
+        std::error_code ignored;
+        // Links to folders are not followed, so a link cycle cannot trap the scan.
+        if (entry.is_directory(ignored) && !entry.is_symlink(ignored)) {
+            walk(entry.path(), cancelled, result);
+        } else if (entry.is_regular_file(ignored)) {
+            const QString path = qtPath(entry.path());
+            if (path.endsWith(".hdr", Qt::CaseInsensitive) || path.endsWith(".exr", Qt::CaseInsensitive)) {
+                const QFileInfo info(path);
+                result.files.append({path, info.size(), info.lastModified(QTimeZone::UTC).toMSecsSinceEpoch()});
+            }
+        }
+        it.increment(error);
+        if (error) {
+            // The listing broke off half-way: the rest of this folder is unknown.
+            result.directories.removeAll(qtPath(directory));
+            result.unreadable.append(qtPath(directory));
+            return;
+        }
+    }
+}
+
+} // namespace
 
 ScanResult scanFolder(const QString &path, const std::atomic_bool &cancelled)
 {
     ScanResult result;
-    const QDir root(path);
-    if (!root.exists() || !root.isReadable())
-        return result;
-    result.reachable = true;
-    result.directories.append(normalizedPath(path));
-
-    QDirIterator it(path, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Readable,
-                    QDirIterator::Subdirectories);
-    while (it.hasNext() && !cancelled.load(std::memory_order_relaxed)) {
-        const QFileInfo info = it.nextFileInfo();
-        if (info.isDir()) {
-            result.directories.append(normalizedPath(info.absoluteFilePath()));
-            continue;
-        }
-        const QString suffix = info.suffix().toLower();
-        if (suffix != "hdr" && suffix != "exr")
-            continue;
-        result.files.append({normalizedPath(info.absoluteFilePath()), info.size(),
-                             info.lastModified(QTimeZone::UTC).toMSecsSinceEpoch()});
+    const QString root = normalizedPath(path);
+    walk(nativePath(root), cancelled, result);
+    // The folder itself could not be opened, or went away half-way through
+    // (network drive unplugged): report nothing rather than a partial list.
+    result.reachable = !result.unreadable.contains(root) && !cancelled.load() && QDir(path).exists();
+    if (!result.reachable) {
+        result.files.clear();
+        result.directories.clear();
+        result.unreadable.clear();
     }
-    // The folder may have gone away half-way through (network drive unplugged).
-    // Reporting a partial list would make present files look deleted.
-    if (cancelled.load() || !QDir(path).exists())
-        result.reachable = false;
     return result;
 }
 
@@ -52,9 +89,10 @@ FolderScanner::~FolderScanner()
 
 void FolderScanner::scan(qint64 folderId, const QString &path)
 {
-    if (running_.contains(folderId))
+    const QString key = QString::number(folderId) + '|' + path;
+    if (running_.contains(key))
         return;
-    running_.insert(folderId);
+    running_.insert(key);
     if (running_.size() == 1)
         emit busyChanged();
     const QPointer<FolderScanner> self(this);
@@ -64,8 +102,8 @@ void FolderScanner::scan(qint64 folderId, const QString &path)
         QMetaObject::invokeMethod(qApp, [=] {
             if (!self)
                 return;
-            self->running_.remove(folderId);
-            emit self->finished(folderId, result);
+            self->running_.remove(key);
+            emit self->finished(folderId, path, result);
             if (self->running_.isEmpty())
                 emit self->busyChanged();
         });

@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include "asset.h"
 #include <QHash>
 #include <QObject>
@@ -20,40 +21,48 @@ public:
 
     // Opens (and creates or upgrades) the database inside `directory`.
     bool open(const QString &directory);
+    // False after a failed open(): then nothing can be read or changed.
+    bool isOpen() const { return database_.isValid() && database_.isOpen(); }
     QString errorString() const { return error_; }
 
     // Small named values kept with the catalogue (e.g. the shared-assets folder).
     QString setting(const QString &key) const;
-    void setSetting(const QString &key, const QString &value);
+    bool setSetting(const QString &key, const QString &value);
 
     // --- Folders ---------------------------------------------------------
     QVector<Folder> folders() const { return folders_; }
     // Returns the folder id, or 0 when the path is already covered or invalid.
     qint64 addFolder(const QString &path);
     // Forgets the folder and its assets (including their tags and notes). Files stay on disk.
-    void removeFolder(qint64 folderId);
+    bool removeFolder(qint64 folderId);
 
     // Stores what a finished scan found. When the folder was unreachable
     // nothing is changed except its offline flag. Files that disappeared are
     // deleted from the catalogue unless they carry user data; those are kept
     // and flagged as missing.
-    void applyScan(qint64 folderId, const QVector<ScannedFile> &files, bool reachable);
+    // `unreadable` lists sub-folders the scan could not open; what the
+    // catalogue knows inside them is left untouched.
+    void applyScan(qint64 folderId, const QVector<ScannedFile> &files, bool reachable,
+                   const QStringList &unreadable = {});
 
     // --- Assets ------------------------------------------------------------
     const QVector<Asset> &assets() const { return assets_; }
     const Asset *asset(qint64 id) const;
     void setImageInfo(qint64 id, int width, int height, const QString &format, const QString &error);
-    void setFavorite(const QVector<qint64> &ids, bool favorite);
-    void setNote(qint64 id, const QString &note);
-    void recordPreview(qint64 id);
+    // The setters return false when the change could not be saved; nothing
+    // has changed then and writeFailed() was emitted.
+    bool setFavorite(const QVector<qint64> &ids, bool favorite);
+    bool setNote(qint64 id, const QString &note);
+    // `when` is milliseconds since 1970; 0 means now.
+    bool recordPreview(qint64 id, qint64 when = 0);
     void clearRecent();
     // Removes entries from the catalogue only.
-    void removeAssets(const QVector<qint64> &ids);
+    bool removeAssets(const QVector<qint64> &ids);
 
     // --- Tags ----------------------------------------------------------------
     QVector<TagCount> tags() const;
-    void addTag(const QVector<qint64> &ids, const QString &tag);
-    void removeTag(const QVector<qint64> &ids, const QString &tag);
+    bool addTag(const QVector<qint64> &ids, const QString &tag);
+    bool removeTag(const QVector<qint64> &ids, const QString &tag);
 
     // --- Collections -----------------------------------------------------
     QVector<Collection> collections() const;
@@ -73,9 +82,14 @@ signals:
     void assetsUpdated(const QVector<qint64> &ids);
     void tagsChanged();
     void collectionsChanged();
+    // A change could not be saved (database locked, disk full...). Nothing changed.
+    void writeFailed(const QString &message);
 
 private:
     bool migrate();
+    void close();
+    // Runs `body` in a transaction; commits when it returns true.
+    bool write(const std::function<bool()> &body);
     bool run(const QString &sql, const QVariantList &values = {});
     void loadAll();
     Asset *find(qint64 id);

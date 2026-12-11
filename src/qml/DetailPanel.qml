@@ -16,11 +16,15 @@ Rectangle {
     // The note is saved a moment after typing stops, and always before the
     // panel switches to another asset.
     property var noteAssetId: 0
+    // True while the typed note is not in the database (saving failed).
+    property bool noteUnsaved: false
+    function saveNote() {
+        noteTimer.stop()
+        noteUnsaved = !app.setNote(noteAssetId, noteArea.text)
+    }
     function flushNote() {
-        if (noteTimer.running) {
-            noteTimer.stop()
-            app.setNote(noteAssetId, noteArea.text)
-        }
+        if (noteTimer.running || noteUnsaved)
+            saveNote()
     }
     function syncNote() {
         // Read the asset directly: bindings derived from it may not have updated yet.
@@ -28,9 +32,10 @@ Rectangle {
         const id = shown.id !== undefined ? shown.id : 0
         if (id !== noteAssetId) {
             flushNote()
+            noteUnsaved = false
             noteAssetId = id
             noteArea.text = id ? shown.note : ""
-        } else if (!noteArea.activeFocus && id) {
+        } else if (!noteArea.activeFocus && id && !noteUnsaved) {
             noteArea.text = shown.note
         }
     }
@@ -40,7 +45,7 @@ Rectangle {
     Timer {
         id: noteTimer
         interval: 600
-        onTriggered: app.setNote(root.noteAssetId, noteArea.text)
+        onTriggered: root.saveNote()
     }
 
     component Heading: Text {
@@ -264,6 +269,24 @@ Rectangle {
                     if (!activeFocus)
                         root.flushNote()
                 }
+            // The typed text stays in the box; nothing is lost by trying again.
+            RowLayout {
+                visible: root.noteUnsaved && !root.many
+                Layout.fillWidth: true
+                spacing: 8
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: Theme.danger
+                    font.pixelSize: 12
+                    text: "备注还没保存上"
+                }
+                HsButton {
+                    implicitHeight: 24
+                    text: "再试一次"
+                    onClicked: root.saveNote()
+                }
+            }
             }
 
             Heading {

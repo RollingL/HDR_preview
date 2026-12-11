@@ -103,14 +103,18 @@ void PreviewItem::clearImage()
 {
     decoder_.cancel();
     ++generation_;
+    if (prepareCancelled_)
+        *prepareCancelled_ = true;
+    prepareCancelled_.reset();
+    proxyShown_ = false;
     proxy_.reset();
     full_.reset();
     proxyPending_ = fullPending_ = false;
     clearPending_ = true;
     progress_ = 0;
     emit progressChanged();
-    if (sharp_) {
-        sharp_ = false;
+    if (sharp_ || degraded_) {
+        sharp_ = degraded_ = false;
         emit sharpChanged();
     }
     if (!environmentProbe_.isEmpty()) {
@@ -147,16 +151,27 @@ void PreviewItem::prepare(std::shared_ptr<DecodedImage> decoded, std::vector<flo
     const int maximumLayers = maximumTextureLayers_;
     const QPointer<PreviewItem> self(this);
 
+    const auto cancelled = std::make_shared<std::atomic_bool>(false);
+    prepareCancelled_ = cancelled;
+
     QThreadPool::globalInstance()->start([=]() mutable {
+        // Each step can take seconds on a huge image, and `source` holds all of
+        // its pixels. Stop between steps once another image has been asked for.
+        const auto stale = [&] { return cancelled->load(std::memory_order_relaxed); };
         const float *pixels = source->pixels();
         const double exposure = autoExposure(pixels, width, height);
+        if (stale())
+            return;
         std::shared_ptr<GpuImage> proxy;
         if (std::max(width, height) > ProxyEdge)
             proxy = makeGpuImage(pixels, width, height, ProxyEdge);
+        if (stale())
+            return;
         QMetaObject::invokeMethod(qApp, [=] {
             if (self && self->generation_ == generation)
                 self->proxyPrepared(proxy, exposure);
         });
+        proxy.reset();
         // Only a 2:1 image is a panorama that can light something.
         if (width == height * 2) {
             const LightProbe probe = makeLightProbe(pixels, width, height, exposure);
@@ -167,9 +182,15 @@ void PreviewItem::prepare(std::shared_ptr<DecodedImage> decoded, std::vector<flo
                     self->lightProbePrepared(environment, irradiance);
             });
         }
+        if (stale())
+            return;
         auto full = makeGpuImage(pixels, width, height, maximumEdge);
+        if (stale())
+            return;
         if (full->reduced() && planTiles(width, height, tileEdge).layerCount() <= maximumLayers) {
-            full->tiles = makeTileSet(pixels, width, height, tileEdge);
+            full->tiles = makeTileSet(pixels, width, height, tileEdge, cancelled.get());
+            if (!full->tiles)
+                return; // Cancelled between two pieces.
             full->tiles->overviewFactor = reductionFactor(width, height, maximumEdge);
         }
         source.reset(); // Frees the shared memory before the upload starts.
@@ -190,6 +211,7 @@ void PreviewItem::proxyPrepared(std::shared_ptr<GpuImage> proxy, double autoExpo
         return;
     proxy_ = std::move(proxy);
     proxyPending_ = true;
+    proxyShown_ = true;
     setStatus(Ready);
     update();
 }
@@ -208,6 +230,26 @@ void PreviewItem::fullPrepared(std::shared_ptr<GpuImage> full)
     progress_ = 0.9;
     emit progressChanged();
     update();
+}
+
+// The graphics card refused the texture for the full image (out of video
+// memory). Loading is over either way: say so instead of waiting forever.
+void PreviewItem::textureFailed(quint64 generation)
+{
+    if (generation != generation_)
+        return;
+    full_.reset();
+    proxy_.reset();
+    progress_ = 1;
+    emit progressChanged();
+    if (!proxyShown_) {
+        clearImage();
+        setStatus(Error, "显卡内存不够，这张图显示不了。关掉其它占用显卡的软件后再打开试试。");
+        return;
+    }
+    degraded_ = true;
+    textureDescription_ = "显卡内存不够，显示的是缩小的预览";
+    emit sharpChanged();
 }
 
 void PreviewItem::textureReady(quint64 generation, const QString &description)

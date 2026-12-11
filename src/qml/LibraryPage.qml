@@ -11,6 +11,9 @@ Item {
     signal openRequested(var assetId)
     property real tileSize: 280
     property bool listMode: false
+    // What the status bar has to warn about: data that could not be opened,
+    // or a change that could not be saved.
+    readonly property string trouble: app.errorText !== "" ? app.errorText : app.problemText
 
     // Both are remembered across restarts.
     onTileSizeChanged: saveTileSize.restart()
@@ -243,12 +246,12 @@ Item {
                     implicitWidth: 7
                     implicitHeight: 7
                     radius: 4
-                    color: app.errorText !== "" ? Theme.danger : files.busy ? Theme.accent : Theme.good
+                    color: root.trouble !== "" ? Theme.danger : files.busy ? Theme.accent : Theme.good
                 }
                 Text {
                     Layout.fillWidth: true
-                    text: app.errorText !== "" ? app.errorText : files.busy ? files.busyText : app.statusText
-                    color: app.errorText !== "" ? Theme.danger : Theme.textSecondary
+                    text: root.trouble !== "" ? root.trouble : files.busy ? files.busyText : app.statusText
+                    color: root.trouble !== "" ? Theme.danger : Theme.textSecondary
                     font.pixelSize: 12
                     elide: Text.ElideRight
                 }
