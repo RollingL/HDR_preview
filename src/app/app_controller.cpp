@@ -594,9 +594,9 @@ void AppController::removeSelectionFromCollection(qint64 collectionId)
     library_.removeFromCollection(collectionId, model_->selectedIds());
 }
 
-void AppController::setFavorite(qint64 assetId, bool favorite)
+bool AppController::setFavorite(qint64 assetId, bool favorite)
 {
-    library_.setFavorite({assetId}, favorite);
+    return library_.setFavorite({assetId}, favorite);
 }
 
 bool AppController::setNote(qint64 assetId, const QString &note)

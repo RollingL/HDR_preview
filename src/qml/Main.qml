@@ -12,11 +12,17 @@ ApplicationWindow {
     property url initialSource
 
     function openAsset(assetId) {
+        clearPreviewTimer.stop()
+        // Coming from the library the controls always show, also when the
+        // last preview was left in clean mode a moment ago.
+        previewPage.hudHidden = false
         previewPage.showAsset(assetId)
         pages.currentIndex = 1
         previewPage.forceActiveFocus()
     }
     function openFile(url) {
+        clearPreviewTimer.stop()
+        previewPage.hudHidden = false
         previewPage.showFile(url)
         pages.currentIndex = 1
         previewPage.forceActiveFocus()
@@ -27,10 +33,22 @@ ApplicationWindow {
     }
     function closePreview() {
         pages.currentIndex = 0
-        previewPage.clear() // frees the image's memory
+        // Let the fade-out show the current image before releasing its GPU memory.
+        clearPreviewTimer.restart()
         libraryPage.forceActiveFocus()
         libraryPage.resumed()
     }
+
+    Timer {
+        id: clearPreviewTimer
+        interval: 170
+        onTriggered: {
+            if (pages.currentIndex === 0)
+                previewPage.clear()
+        }
+    }
+
+    onClosing: libraryPage.savePending()
 
     width: 1440
     height: 860
@@ -83,18 +101,41 @@ ApplicationWindow {
         }
     }
 
-    StackLayout {
+    // Both pages stay instantiated so C++ screenshot hooks always find PreviewItem
+    // and switching between library and full-screen preview cross-fades cleanly.
+    Item {
         id: pages
         anchors.fill: parent
+        property int currentIndex: 0
 
         LibraryPage {
             id: libraryPage
+            objectName: "libraryPage"
+            anchors.fill: parent
             focus: true
+            visible: pages.currentIndex === 0 || previewPage.opacity < 1
+            enabled: pages.currentIndex === 0
             onOpenRequested: assetId => window.openAsset(assetId)
+            // A dialog that stepped aside for the preview has closed; closing can
+            // give the keyboard back to the library, and the preview needs it.
+            onDialogClosed: {
+                if (pages.currentIndex === 1)
+                    previewPage.forceActiveFocus()
+            }
         }
         PreviewPage {
             id: previewPage
+            objectName: "previewPage"
+            anchors.fill: parent
+            z: 1
+            opacity: pages.currentIndex === 1 ? 1 : 0
+            visible: pages.currentIndex === 1 || opacity > 0
+            enabled: pages.currentIndex === 1
             onCloseRequested: window.closePreview()
+
+            Behavior on opacity {
+                NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+            }
         }
     }
 }

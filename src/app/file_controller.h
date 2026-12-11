@@ -54,6 +54,9 @@ public:
     // Lets the user drag the selected files into another program (a 3D
     // package, the file manager...). Returns when the drag has ended.
     Q_INVOKABLE void dragSelection();
+    // For the interface self-test: drags are counted, not handed to the system.
+    void countDragsForTest() { countDrags_ = true; }
+    int dragsForTest() const { return dragCount_; }
     // Present files go to the recycle bin; entries whose file is already gone
     // are simply dropped from the library.
     Q_INVOKABLE void trashSelection();
@@ -88,6 +91,8 @@ private:
     AppController *app_;
     bool busy_ = false;
     bool dragging_ = false;
+    bool countDrags_ = false;
+    int dragCount_ = 0;
     QString busyText_;
     double progress_ = 0;
     std::shared_ptr<std::atomic_bool> cancelled_;

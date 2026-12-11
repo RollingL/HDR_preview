@@ -33,6 +33,7 @@ QT_PLUGIN_PATH="$PWD/.tools/env/plugins" .tools/env/bin/ctest --test-dir build -
 
 ```sh
 ./scripts/run-macos.sh --render-test                      # 屏幕渲染结果与 CPU 参照对比
+QT_QPA_PLATFORM=offscreen ./scripts/run-macos.sh --interface-test   # 用鼠标键盘事件操作窗口，检查布局、手势和焦点
 ./scripts/run-macos.sh --load-test 某张图.exr              # 打印各加载阶段耗时
 ./scripts/run-macos.sh 某张图.exr --screenshot 窗口.png     # 保存界面截图后退出
 ```

@@ -27,25 +27,54 @@ Item {
         { name: "灰色", color: "#808080" }, { name: "黑色", color: "#141414" }
     ]
 
+    readonly property string activeColorName: {
+        if (!app.matchingColor)
+            return ""
+        for (let i = 0; i < presets.length; ++i) {
+            if (Qt.colorEqual(app.matchColor, presets[i].color))
+                return presets[i].name
+        }
+        return "自定义"
+    }
+
+    // What the label adds to the width, and the width with the label, whether
+    // or not it shows now: the toolbar decides from these when to go compact.
+    readonly property real labelExtra: label.implicitWidth + content.spacing + 6
+    readonly property real compactWidth: 14 + (app.matchingColor ? content.spacing + 16 : 0) + 16
+    readonly property real fullWidth: compactWidth + labelExtra
+
     implicitWidth: button.implicitWidth
     implicitHeight: Theme.controlHeight
 
     Button {
         id: button
+        objectName: "colorButton"
         anchors.fill: parent
         implicitWidth: content.implicitWidth + (root.compact ? 16 : 22)
         focusPolicy: Qt.TabFocus
         Accessible.name: "按颜色排序"
-        ToolTip.visible: hovered && !picker.visible
-        ToolTip.delay: 600
-        ToolTip.text: app.matchingColor ? "现在按颜色接近程度排序，点一下换颜色" : "按颜色排序：选一个颜色，素材按接近程度排列"
         onClicked: picker.visible ? picker.close() : picker.open()
 
+        HsToolTip {
+            parent: button
+            visible: button.hovered && !picker.visible
+            delay: 600
+            text: app.matchingColor ? "现在按颜色接近程度排序，点一下换颜色" : "按颜色排序：选一个颜色，素材按接近程度排列"
+        }
+
         background: Rectangle {
-            radius: Theme.radiusSmall
+            radius: Theme.radius
             color: app.matchingColor ? Theme.accentSoft : button.down ? Theme.pressed : button.hovered ? Theme.raised : Theme.field
             border.width: 1
-            border.color: app.matchingColor ? Theme.accentLine : button.visualFocus ? Theme.accent : Theme.fieldLine
+            border.color: app.matchingColor ? Theme.accentLine : button.visualFocus ? Theme.accent
+                : button.hovered ? Theme.borderStrong : Theme.fieldLine
+
+            Behavior on color {
+                ColorAnimation { duration: 110 }
+            }
+            Behavior on border.color {
+                ColorAnimation { duration: 110 }
+            }
         }
         contentItem: Item {
             RowLayout {
@@ -71,6 +100,7 @@ Item {
                     }
                 }
                 Text {
+                    id: label
                     visible: !root.compact
                     text: app.matchingColor ? "按颜色" : "颜色"
                     color: app.matchingColor ? Theme.accentInk : Theme.textBody
@@ -107,6 +137,7 @@ Item {
 
     Popup {
         id: picker
+        objectName: "colorPicker"
         y: root.height + 6
         padding: 12
         // The popup takes the keyboard while it is open: Tab walks through the
@@ -116,19 +147,78 @@ Item {
         onOpened: presetRepeater.itemAt(0).forceActiveFocus(Qt.TabFocusReason)
         onClosed: button.forceActiveFocus(Qt.TabFocusReason)
 
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation {
+                    property: "opacity"
+                    from: 0.0
+                    to: 1.0
+                    duration: 130
+                    easing.type: Easing.OutCubic
+                }
+                NumberAnimation {
+                    property: "scale"
+                    from: 0.96
+                    to: 1.0
+                    duration: 130
+                    easing.type: Easing.OutCubic
+                }
+            }
+        }
+
+        // No fade-out, for the keyboard focus: see HsDialog.
+
         background: Rectangle {
             color: Theme.raised
-            radius: Theme.radius
+            radius: Theme.radius + 2
             border.width: 1
             border.color: Theme.borderStrong
         }
         contentItem: ColumnLayout {
             spacing: 10
 
-            Text {
-                text: "选一个颜色，越接近的素材排得越前"
-                color: Theme.textSecondary
-                font.pixelSize: 12
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Text {
+                    Layout.fillWidth: true
+                    text: "按颜色接近度排序"
+                    color: Theme.textPrimary
+                    font.pixelSize: 12
+                    font.weight: Font.Medium
+                }
+                Rectangle {
+                    implicitWidth: chipRow.implicitWidth + 12
+                    implicitHeight: 20
+                    radius: 5
+                    color: app.matchingColor ? Theme.accentSoft : Theme.field
+                    border.width: 1
+                    border.color: app.matchingColor ? Theme.accentLine : Theme.line
+
+                    RowLayout {
+                        id: chipRow
+                        anchors.centerIn: parent
+                        spacing: 5
+                        Rectangle {
+                            visible: app.matchingColor
+                            implicitWidth: 8
+                            implicitHeight: 8
+                            radius: 4
+                            color: app.matchingColor ? app.matchColor : "transparent"
+                            border.width: 1
+                            border.color: "#38ffffff"
+                        }
+                        Text {
+                            text: app.matchingColor
+                                ? root.activeColorName + " " + app.matchColor.toString().toUpperCase()
+                                : "未启用"
+                            color: app.matchingColor ? Theme.accentInk : Theme.textSecondary
+                            font.family: Theme.monoFamily
+                            font.pixelSize: 10
+                        }
+                    }
+                }
             }
             GridLayout {
                 columns: 6
@@ -141,25 +231,56 @@ Item {
                         id: preset
                         required property var modelData
                         readonly property bool chosen: app.matchingColor && Qt.colorEqual(app.matchColor, modelData.color)
-                        implicitWidth: 30
-                        implicitHeight: 30
+                        readonly property bool ringed: chosen || visualFocus
+                        implicitWidth: 32
+                        implicitHeight: 32
                         focusPolicy: Qt.StrongFocus
                         Accessible.name: modelData.name
-                        ToolTip.visible: hovered
-                        ToolTip.delay: 400
-                        ToolTip.text: modelData.name
+                        scale: pressed ? 0.92 : hovered ? 1.1 : 1.0
                         Keys.onReturnPressed: clicked()
                         Keys.onEnterPressed: clicked()
                         onClicked: {
                             app.matchColor = modelData.color
                             picker.close()
                         }
-                        background: Rectangle {
-                            radius: width / 2
-                            color: preset.modelData.color
-                            border.width: preset.chosen || preset.visualFocus ? 2 : 1
-                            border.color: preset.chosen || preset.visualFocus ? Theme.accent
-                                : preset.hovered ? Theme.textPrimary : Theme.borderStrong
+
+                        Behavior on scale {
+                            NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
+                        }
+
+                        HsToolTip {
+                            parent: preset
+                            visible: preset.hovered
+                            delay: 350
+                            text: preset.modelData.name + " · " + preset.modelData.color.toUpperCase()
+                        }
+
+                        // Double-ring indicator: dark gap keeps warm yellow and white legible.
+                        background: Item {
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: 16
+                                color: "transparent"
+                                border.width: 2
+                                border.color: preset.ringed ? Theme.accent : "transparent"
+
+                                Behavior on border.color {
+                                    ColorAnimation { duration: 110 }
+                                }
+                            }
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: preset.ringed ? 24 : 28
+                                height: width
+                                radius: width / 2
+                                color: preset.modelData.color
+                                border.width: 1
+                                border.color: preset.hovered && !preset.ringed ? Theme.textPrimary : "#38ffffff"
+
+                                Behavior on width {
+                                    NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
+                                }
+                            }
                         }
                         HoverHandler {
                             cursorShape: Qt.PointingHandCursor

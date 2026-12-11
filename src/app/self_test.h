@@ -20,6 +20,11 @@ int runRenderSelfTest(QGuiApplication &app);
 // scratch data (see controller_test.cpp). Returns 0 on success.
 int runControllerSelfTest(QGuiApplication &app);
 
+// Drives the real window with mouse and keyboard on scratch data: toolbar
+// layout at many widths, gestures on a thumbnail, where the keyboard focus
+// goes when dialogs and pages change (see interface_test.cpp). Returns 0 on success.
+int runInterfaceSelfTest(QGuiApplication &app);
+
 int runLoadTest(QGuiApplication &app, const QString &path, const QString &screenshot);
 
 } // namespace hdr

@@ -78,6 +78,27 @@ ComboBox {
         padding: 5
         implicitHeight: Math.min(contentItem.implicitHeight + 10, 320)
 
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation {
+                    property: "opacity"
+                    from: 0.0
+                    to: 1.0
+                    duration: 120
+                    easing.type: Easing.OutCubic
+                }
+                NumberAnimation {
+                    property: "scale"
+                    from: 0.97
+                    to: 1.0
+                    duration: 120
+                    easing.type: Easing.OutCubic
+                }
+            }
+        }
+
+        // No fade-out, for the keyboard focus: see HsDialog.
+
         contentItem: ListView {
             clip: true
             implicitHeight: contentHeight

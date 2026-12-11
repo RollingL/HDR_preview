@@ -13,6 +13,27 @@ Menu {
         iconName: subMenu && subMenu.iconName !== undefined ? subMenu.iconName : ""
     }
 
+    enter: Transition {
+        ParallelAnimation {
+            NumberAnimation {
+                property: "opacity"
+                from: 0.0
+                to: 1.0
+                duration: 120
+                easing.type: Easing.OutCubic
+            }
+            NumberAnimation {
+                property: "scale"
+                from: 0.96
+                to: 1.0
+                duration: 120
+                easing.type: Easing.OutCubic
+            }
+        }
+    }
+
+    // No fade-out, for the keyboard focus: see HsDialog.
+
     background: Rectangle {
         implicitWidth: 224
         color: Theme.raised

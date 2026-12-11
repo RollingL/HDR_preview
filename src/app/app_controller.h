@@ -128,7 +128,7 @@ public:
     Q_INVOKABLE void addSelectionToCollection(qint64 collectionId);
     Q_INVOKABLE void removeSelectionFromCollection(qint64 collectionId);
 
-    Q_INVOKABLE void setFavorite(qint64 assetId, bool favorite);
+    Q_INVOKABLE bool setFavorite(qint64 assetId, bool favorite);
     // False when the note could not be saved; the caller keeps the text.
     Q_INVOKABLE bool setNote(qint64 assetId, const QString &note);
     Q_INVOKABLE qint64 createCollection(const QString &name);

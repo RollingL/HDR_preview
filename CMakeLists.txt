@@ -69,10 +69,11 @@ qt_add_executable(HDRShelf WIN32
   src/app/preview_renderer.cpp
   src/app/preview_renderer.h
   src/app/controller_test.cpp
+  src/app/interface_test.cpp
   src/app/self_test.cpp
   src/app/self_test.h
 )
-set(qml_files AssetGrid Chip ColorMatchButton Compass DetailPanel DuplicatesDialog ExposureRuler HsButton HsCheckBox HsComboBox HsDialog HsMenu HsMenuItem HsMenuSeparator HsMessage HsProgressBar HsScrollBar HsSlider HsTextField Icon LibraryPage LightBall Main NameDialog PreviewPage SettingsDialog Sidebar SidebarItem Theme)
+set(qml_files AssetGrid Chip ColorMatchButton Compass DetailPanel DuplicatesDialog ExposureRuler HsButton HsCheckBox HsComboBox HsDialog HsMenu HsMenuItem HsMenuSeparator HsMessage HsProgressBar HsScrollBar HsSlider HsTextField HsToast HsToolTip Icon LibraryPage LightBall Main NameDialog PreviewPage SettingsDialog Sidebar SidebarItem Theme)
 list(TRANSFORM qml_files PREPEND src/qml/)
 list(TRANSFORM qml_files APPEND .qml)
 foreach(file IN LISTS qml_files)
@@ -127,6 +128,10 @@ if(BUILD_TESTING)
   # Folder tree, excluded sub-folders, shared folder, data folder, clearing.
   add_test(NAME app_controller COMMAND HDRShelf --controller-test)
   set_tests_properties(app_controller PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+  # Mouse and keyboard on the real window: layout, gestures, keyboard focus.
+  add_test(NAME app_interface COMMAND HDRShelf --interface-test)
+  set_tests_properties(app_interface PROPERTIES TIMEOUT 180 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
   # Real GPU rendering compared with the CPU reference. Windows CI machines
   # have no graphics card, so Direct3D's software device stands in there.
