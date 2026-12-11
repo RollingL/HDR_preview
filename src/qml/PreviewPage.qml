@@ -3,8 +3,8 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import HDRShelf
 
-// Full-window preview of one image: flat or 360°, with exposure controls.
-// Opened from the library; Esc returns, the arrow keys step through the list.
+// Full-window preview of one image: flat or 360°, with floating optical HUD
+// controls. Opened from the library; Esc returns, arrow keys step through.
 FocusScope {
     id: root
 
@@ -35,7 +35,7 @@ FocusScope {
         preview.source = url
     }
     // Every image starts at 0 EV: an adjustment made for the last one would
-    // mislead on the next. (With "自动" ticked the suggested value applies.)
+    // mislead on the next. (With "自动" active the suggested value applies.)
     function resetExposure() {
         if (!autoExposure.checked)
             preview.exposure = 0
@@ -84,16 +84,24 @@ FocusScope {
         event.accepted = true
     }
 
-    // Panels float over the image; this is their shared backdrop.
+    // Floating obsidian glass backdrop shared across preview HUD surfaces.
     component Plate: Rectangle {
-        radius: 8
+        radius: 10
         color: Theme.overlay
+        border.width: 1
+        border.color: Theme.overlayBorder
         // Clicks on a panel must not reach the image underneath.
         MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.AllButtons
             onWheel: event => event.accepted = true
         }
+    }
+
+    component HudDivider: Rectangle {
+        implicitWidth: 1
+        implicitHeight: 16
+        color: Theme.overlayBorder
     }
 
     Rectangle {
@@ -134,7 +142,7 @@ FocusScope {
         }
     }
 
-    // Top: back, what is open, favourite, previous / next.
+    // Top HUD: back, info pill, and grouped favourite + prev/next cluster.
     RowLayout {
         id: topBar
         anchors.left: parent.left
@@ -151,6 +159,7 @@ FocusScope {
             text: "图库"
             onClicked: root.closeRequested()
         }
+
         Plate {
             Layout.maximumWidth: root.width - 330
             implicitHeight: 36
@@ -171,68 +180,129 @@ FocusScope {
                     font.weight: Font.DemiBold
                     elide: Text.ElideMiddle
                 }
+                HudDivider {
+                    visible: preview.imageDescription !== ""
+                }
                 Text {
                     visible: preview.imageDescription !== ""
-                    text: preview.imageDescription.split(" · ").join("　")
+                    text: preview.imageDescription
                     color: Theme.textBody
+                    font.family: Theme.monoFamily
                     font.pixelSize: 12
+                }
+                HudDivider {
+                    visible: root.row >= 0
                 }
                 Text {
                     visible: root.row >= 0
-                    text: "第 " + (root.row + 1) + " 张，共 " + app.assets.count + " 张"
-                    color: Theme.textBody
+                    text: (root.row + 1) + " / " + app.assets.count
+                    color: Theme.textSecondary
+                    font.family: Theme.monoFamily
                     font.pixelSize: 12
                 }
             }
         }
+
         Item {
             Layout.fillWidth: true
         }
-        HsButton {
-            focusPolicy: Qt.TabFocus
+
+        // Unified floating action cluster for favourite & stepping through assets.
+        Plate {
             visible: root.assetId !== 0
-            kind: "overlay"
             implicitHeight: 36
-            implicitWidth: 44
-            iconName: "star"
-            iconFilled: root.favorite
-            iconColor: root.favorite ? Theme.sun : Theme.textBody
-            Accessible.name: root.favorite ? "取消收藏" : "收藏"
-            ToolTip.visible: hovered
-            ToolTip.text: root.favorite ? "取消收藏" : "收藏"
-            onClicked: app.setFavorite(root.assetId, !root.favorite)
+            implicitWidth: navCluster.implicitWidth + 8
+
+            RowLayout {
+                id: navCluster
+                anchors.centerIn: parent
+                spacing: 2
+
+                HsButton {
+                    focusPolicy: Qt.TabFocus
+                    kind: "ghost"
+                    implicitHeight: 28
+                    implicitWidth: 34
+                    iconName: "star"
+                    iconFilled: root.favorite
+                    iconColor: root.favorite ? Theme.sun : Theme.textBody
+                    Accessible.name: root.favorite ? "取消收藏" : "收藏"
+                    ToolTip.visible: hovered
+                    ToolTip.text: root.favorite ? "取消收藏" : "收藏"
+                    onClicked: app.setFavorite(root.assetId, !root.favorite)
+                }
+                HudDivider {
+                    Layout.leftMargin: 2
+                    Layout.rightMargin: 2
+                }
+                HsButton {
+                    focusPolicy: Qt.TabFocus
+                    kind: "ghost"
+                    implicitHeight: 28
+                    implicitWidth: 32
+                    iconName: "back"
+                    enabled: root.row > 0
+                    Accessible.name: "上一张"
+                    ToolTip.visible: hovered
+                    ToolTip.text: "上一张（←）"
+                    onClicked: root.step(-1)
+                }
+                HsButton {
+                    focusPolicy: Qt.TabFocus
+                    kind: "ghost"
+                    implicitHeight: 28
+                    implicitWidth: 32
+                    iconName: "forward"
+                    enabled: root.row >= 0 && root.row < app.assets.count - 1
+                    Accessible.name: "下一张"
+                    ToolTip.visible: hovered
+                    ToolTip.text: "下一张（→）"
+                    onClicked: root.step(1)
+                }
+            }
         }
-        HsButton {
-            focusPolicy: Qt.TabFocus
-            visible: root.assetId !== 0
-            kind: "overlay"
-            implicitHeight: 36
-            implicitWidth: 44
-            iconName: "back"
-            enabled: root.row > 0
-            Accessible.name: "上一张"
-            ToolTip.visible: hovered
-            ToolTip.text: "上一张（←）"
-            onClicked: root.step(-1)
-        }
-        HsButton {
-            focusPolicy: Qt.TabFocus
-            visible: root.assetId !== 0
-            kind: "overlay"
-            implicitHeight: 36
-            implicitWidth: 44
-            iconName: "forward"
-            enabled: root.row >= 0 && root.row < app.assets.count - 1
-            Accessible.name: "下一张"
-            ToolTip.visible: hovered
-            ToolTip.text: "下一张（→）"
-            onClicked: root.step(1)
+    }
+
+    // Top left, under the bar: image state (still sharpening, GPU texture facts,
+    // or a warning that only a reduced image could be shown).
+    Plate {
+        anchors.left: parent.left
+        anchors.top: topBar.bottom
+        anchors.leftMargin: 14
+        anchors.topMargin: 8
+        radius: 7
+        // The plain texture facts are only for wide windows; progress and warnings always show.
+        visible: stateText.text !== "" && (!preview.sharp || root.width > 1560)
+        implicitWidth: stateRow.implicitWidth + 20
+        implicitHeight: 26
+
+        RowLayout {
+            id: stateRow
+            anchors.centerIn: parent
+            spacing: 7
+
+            Rectangle {
+                implicitWidth: 6
+                implicitHeight: 6
+                radius: 3
+                color: preview.degraded ? Theme.warning : !preview.sharp ? Theme.accent : Theme.good
+            }
+            Text {
+                id: stateText
+                color: preview.degraded ? Theme.warning : Theme.textBody
+                font.family: Theme.monoFamily
+                font.pixelSize: 11
+                text: preview.status !== PreviewItem.Ready ? ""
+                    : preview.degraded ? preview.textureDescription
+                    : !preview.sharp ? "正在载入高清图像 " + Math.round(preview.progress * 100) + "%"
+                    : "显存 " + preview.textureDescription
+            }
         }
     }
 
     // Bottom left: the light the image gives, as a mirror ball and a matte ball,
     // computed from the file's own pixels (see hdr::makeLightProbe).
-    Row {
+    Item {
         id: lighting
 
         // The probe pictures were made at the automatic exposure.
@@ -242,9 +312,14 @@ FocusScope {
         anchors.left: parent.left
         anchors.bottom: controls.top
         anchors.leftMargin: 18
-        anchors.bottomMargin: 14
-        spacing: 12
+        anchors.bottomMargin: 4
+        width: probeRow.implicitWidth
+        height: probeRow.implicitHeight
         visible: preview.environmentProbe !== "" && preview.status === PreviewItem.Ready
+
+        HoverHandler {
+            id: probeHover
+        }
 
         Image {
             id: environmentPicture
@@ -258,105 +333,185 @@ FocusScope {
             source: preview.irradianceProbe
             visible: false
         }
-        LightBall {
-            environment: environmentPicture
-            irradiance: irradiancePicture
-            gain: lighting.gain
-            yaw: lighting.yaw
-            mirror: 1
-        }
-        LightBall {
-            environment: environmentPicture
-            irradiance: irradiancePicture
-            gain: lighting.gain
-            yaw: lighting.yaw
-            mirror: 0
+
+        Row {
+            id: probeRow
+            spacing: 12
+
+            Column {
+                spacing: 4
+                LightBall {
+                    environment: environmentPicture
+                    irradiance: irradiancePicture
+                    gain: lighting.gain
+                    yaw: lighting.yaw
+                    mirror: 1
+                }
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: mirrorLabel.implicitWidth + 10
+                    height: 18
+                    radius: 5
+                    color: "#b00c0d10"
+                    opacity: probeHover.hovered ? 0.9 : 0
+                    Behavior on opacity { NumberAnimation { duration: 150 } }
+                    Text {
+                        id: mirrorLabel
+                        anchors.centerIn: parent
+                        text: "镜面"
+                        color: Theme.textBody
+                        font.pixelSize: 11
+                    }
+                }
+            }
+
+            Column {
+                spacing: 4
+                LightBall {
+                    environment: environmentPicture
+                    irradiance: irradiancePicture
+                    gain: lighting.gain
+                    yaw: lighting.yaw
+                    mirror: 0
+                }
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: matteLabel.implicitWidth + 10
+                    height: 18
+                    radius: 5
+                    color: "#b00c0d10"
+                    opacity: probeHover.hovered ? 0.9 : 0
+                    Behavior on opacity { NumberAnimation { duration: 150 } }
+                    Text {
+                        id: matteLabel
+                        anchors.centerIn: parent
+                        text: "灰球"
+                        color: Theme.textBody
+                        font.pixelSize: 11
+                    }
+                }
+            }
         }
     }
 
-    // Bottom right, clear of the buttons in the top bar: which way a 360° view is looking.
+    // Bottom right: optical compass showing 360° heading and field of view.
     Plate {
         anchors.right: parent.right
         anchors.bottom: controls.top
         anchors.rightMargin: 18
         anchors.bottomMargin: 14
+        radius: 12
         visible: preview.panorama && preview.status === PreviewItem.Ready
-        implicitWidth: 76
-        implicitHeight: 92
+        implicitWidth: 82
+        implicitHeight: 94
 
         Column {
             anchors.centerIn: parent
             spacing: 5
             Compass {
+                anchors.horizontalCenter: parent.horizontalCenter
                 yaw: preview.yaw
                 fieldOfView: preview.fieldOfView
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: "视角 " + Math.round(preview.fieldOfView) + "°"
+                text: "FOV " + Math.round(preview.fieldOfView) + "°"
                 color: Theme.textBody
+                font.family: Theme.monoFamily
                 font.pixelSize: 11
             }
         }
     }
 
-    // Top left, under the bar: image state (still sharpening, what is on the
-    // graphics card, or a warning that only a reduced image could be shown).
+    // Floating keyboard shortcuts popover above the bottom-right help icon.
     Plate {
-        anchors.left: parent.left
-        anchors.top: topBar.bottom
-        anchors.leftMargin: 14
-        anchors.topMargin: 10
-        // The plain texture facts are only for wide windows; progress and warnings always show.
-        visible: stateText.text !== "" && (!preview.sharp || root.width > 1560)
-        implicitWidth: stateText.implicitWidth + 20
-        implicitHeight: 28
+        id: shortcutCard
+        visible: helpHover.hovered
+        anchors.right: controls.right
+        anchors.bottom: controls.top
+        anchors.bottomMargin: 10
+        radius: 12
+        implicitWidth: 238
+        implicitHeight: shortcutCol.implicitHeight + 22
+        z: 5
 
-        Text {
-            id: stateText
-            anchors.centerIn: parent
-            color: preview.degraded ? Theme.warning : Theme.textBody
-            font.pixelSize: 12
-            text: preview.status !== PreviewItem.Ready ? ""
-                : preview.degraded ? preview.textureDescription
-                : !preview.sharp ? "正在载入高清图像 " + Math.round(preview.progress * 100) + "%"
-                : "显存 " + preview.textureDescription.split(" · ").join("　")
+        ColumnLayout {
+            id: shortcutCol
+            anchors.fill: parent
+            anchors.margins: 12
+            spacing: 6
+
+            Text {
+                text: "键盘快捷键"
+                color: Theme.textPrimary
+                font.pixelSize: 12
+                font.weight: Font.DemiBold
+                Layout.bottomMargin: 2
+            }
+            Repeater {
+                model: [
+                    { label: "平面 / 360° 切换", key: "Space" },
+                    { label: "适应窗口 / 原始大小", key: "F / 1" },
+                    { label: "微调曝光 / 自动曝光", key: "↑ ↓ / A" },
+                    { label: "上一张 / 下一张", key: "← →" },
+                    { label: "返回图库", key: "Esc" }
+                ]
+                RowLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Text {
+                        Layout.fillWidth: true
+                        text: modelData.label
+                        color: Theme.textSecondary
+                        font.pixelSize: 12
+                    }
+                    Text {
+                        text: modelData.key
+                        color: Theme.textPrimary
+                        font.family: Theme.monoFamily
+                        font.pixelSize: 11
+                    }
+                }
+            }
         }
     }
 
-    // Bottom: view mode, exposure, tone mapping, view reset.
+    // Bottom floating optical dock: view mode, light meter, auto EV, tone mapping, zoom.
     Plate {
         id: controls
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 16
         width: Math.min(1040, parent.width - 28)
-        implicitHeight: 64
-        radius: 12
+        implicitHeight: 66
+        radius: 14
 
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: 14
             anchors.rightMargin: 14
-            spacing: 14
+            spacing: 12
 
+            // Segmented Flat / 360° switch.
             Rectangle {
-                implicitWidth: 130
-                implicitHeight: 40
-                radius: 8
-                color: Theme.imageWell
+                implicitWidth: 128
+                implicitHeight: 38
+                radius: 9
+                color: "#70000000"
+                border.width: 1
+                border.color: Theme.line
 
                 Row {
                     anchors.centerIn: parent
-                    spacing: 0
+                    spacing: 2
                     Repeater {
                         model: [{ text: "平面", panorama: false }, { text: "360°", panorama: true }]
                         HsButton {
                             focusPolicy: Qt.TabFocus
                             required property var modelData
                             readonly property bool on: preview.panorama === modelData.panorama
-                            width: 62
-                            implicitHeight: 34
+                            width: 60
+                            implicitHeight: 32
                             kind: on ? "primary" : "ghost"
                             text: modelData.text
                             enabled: !modelData.panorama || preview.panoramaAvailable
@@ -366,21 +521,23 @@ FocusScope {
                 }
             }
 
+            // Light-meter exposure column.
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 0
+                spacing: 1
 
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
                     Text {
                         text: "曝光"
-                        color: Theme.textBody
+                        color: Theme.textSecondary
                         font.pixelSize: 12
                     }
                     Text {
                         text: (preview.exposure >= 0 ? "+" : "−") + Math.abs(preview.exposure).toFixed(2) + " EV"
-                        color: Theme.sun
+                        color: Math.abs(preview.exposure) < 0.01 ? Theme.textPrimary : Theme.sun
+                        font.family: Theme.monoFamily
                         font.pixelSize: 15
                         font.weight: Font.DemiBold
                     }
@@ -391,7 +548,8 @@ FocusScope {
                         visible: preview.status === PreviewItem.Ready && !autoExposure.checked
                         text: "自动建议 " + (preview.autoExposureValue >= 0 ? "+" : "−") + Math.abs(preview.autoExposureValue).toFixed(1) + " EV"
                         color: Theme.textSecondary
-                        font.pixelSize: 12
+                        font.family: Theme.monoFamily
+                        font.pixelSize: 11
                     }
                 }
                 ExposureRuler {
@@ -405,43 +563,67 @@ FocusScope {
                 }
             }
 
-            CheckBox {
-                focusPolicy: Qt.TabFocus
+            // Unified pill toggle for automatic exposure (replaces raw checkbox).
+            Button {
                 id: autoExposure
-                text: "自动"
+                focusPolicy: Qt.TabFocus
+                checkable: true
                 // Remembered across restarts, like the tone mapping.
                 checked: app.preference("autoExposure", "0") === "1"
                 onCheckedChanged: app.setPreference("autoExposure", checked ? "1" : "0")
-                spacing: 7
-                indicator: Rectangle {
-                    x: autoExposure.leftPadding
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 16
-                    height: 16
-                    radius: 4
-                    color: autoExposure.checked ? Theme.accent : Theme.field
-                    border.width: autoExposure.checked ? 0 : 1
-                    border.color: "#6e6e6e"
-                    Text {
+                implicitHeight: 36
+                leftPadding: 11
+                rightPadding: 12
+                implicitWidth: autoRow.implicitWidth + leftPadding + rightPadding
+                Accessible.name: "自动曝光"
+                ToolTip.visible: hovered
+                ToolTip.text: "自动曝光（A）"
+
+                contentItem: Item {
+                    implicitWidth: autoRow.implicitWidth
+                    implicitHeight: autoRow.implicitHeight
+                    Row {
+                        id: autoRow
                         anchors.centerIn: parent
-                        visible: autoExposure.checked
-                        text: "✓"
-                        color: Theme.inkOnAccent
-                        font.pixelSize: 12
-                        font.weight: Font.Bold
+                        spacing: 7
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 7
+                            height: 7
+                            radius: 4
+                            color: autoExposure.checked ? Theme.accent : Theme.textSecondary
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "自动"
+                            color: autoExposure.checked ? Theme.accentInk : Theme.textBody
+                            font.weight: autoExposure.checked ? Font.DemiBold : Font.Normal
+                        }
                     }
                 }
-                contentItem: Text {
-                    leftPadding: autoExposure.indicator.width + autoExposure.spacing
-                    text: autoExposure.text
-                    color: Theme.textBody
-                    verticalAlignment: Text.AlignVCenter
+                background: Rectangle {
+                    radius: Theme.radius
+                    color: autoExposure.checked ? Theme.accentSoft
+                        : autoExposure.hovered ? Theme.overlayControlHover : Theme.overlayControl
+                    border.width: 1
+                    border.color: autoExposure.visualFocus ? Theme.accent
+                        : autoExposure.checked ? Theme.accentLine : Theme.overlayBorder
+
+                    Behavior on color {
+                        ColorAnimation { duration: 110 }
+                    }
                 }
             }
+
+            HudDivider {
+                implicitHeight: 24
+            }
+
             HsComboBox {
                 focusPolicy: Qt.TabFocus
-                Layout.preferredWidth: 118
-                implicitHeight: 40
+                overlay: true
+                Layout.preferredWidth: 116
+                implicitHeight: 36
                 model: ["Reinhard", "线性截断"]
                 currentIndex: preview.toneMapping
                 onActivated: index => {
@@ -452,28 +634,46 @@ FocusScope {
             }
             HsButton {
                 focusPolicy: Qt.TabFocus
-                implicitHeight: 40
+                kind: "overlayCtrl"
+                implicitHeight: 36
                 text: preview.panorama ? "重置视角" : "适应窗口"
                 onClicked: preview.resetView()
             }
             HsButton {
                 focusPolicy: Qt.TabFocus
-                implicitHeight: 40
+                kind: "overlayCtrl"
+                implicitHeight: 36
                 visible: !preview.panorama
+                font.family: Theme.monoFamily
+                font.pixelSize: 12
                 text: preview.status === PreviewItem.Ready ? Math.round(preview.zoom * 100) + "%" : "100%"
                 ToolTip.visible: hovered
                 ToolTip.text: "点一下按原始大小显示（1）"
                 onClicked: preview.actualSize()
             }
-            Text {
-                text: "?"
-                color: Theme.textSecondary
-                font.pixelSize: 15
+
+            // Circular help icon button; hovering reveals the shortcutCard popover.
+            Rectangle {
+                implicitWidth: 32
+                implicitHeight: 32
+                radius: 16
+                color: helpHover.hovered ? Theme.overlayControlHover : Theme.overlayControl
+                border.width: 1
+                border.color: helpHover.hovered ? Theme.borderStrong : Theme.overlayBorder
+
+                Behavior on color {
+                    ColorAnimation { duration: 110 }
+                }
+
+                Icon {
+                    anchors.centerIn: parent
+                    name: "help"
+                    size: 15
+                    color: helpHover.hovered ? Theme.textPrimary : Theme.textSecondary
+                }
                 HoverHandler {
                     id: helpHover
                 }
-                ToolTip.visible: helpHover.hovered
-                ToolTip.text: "空格：平面 / 360°　F：适应窗口　1：原始大小\n↑ ↓：调曝光　A：自动曝光\n← →：上一张 / 下一张　Esc：返回图库"
             }
         }
     }

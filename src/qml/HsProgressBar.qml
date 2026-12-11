@@ -10,7 +10,7 @@ ProgressBar {
 
     background: Rectangle {
         radius: height / 2
-        color: Theme.field
+        color: Theme.raised
     }
 
     contentItem: Item {

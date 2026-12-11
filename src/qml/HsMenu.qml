@@ -14,10 +14,10 @@ Menu {
     }
 
     background: Rectangle {
-        implicitWidth: 220
+        implicitWidth: 224
         color: Theme.raised
-        radius: Theme.radius
+        radius: Theme.radius + 2
         border.width: 1
-        border.color: Theme.fieldLine
+        border.color: Theme.borderStrong
     }
 }

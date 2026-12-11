@@ -73,10 +73,29 @@ HsDialog {
         onAccepted: files.setSharedFolder(selectedFolder)
     }
 
+    // Grouped settings card container.
+    component SettingCard: Rectangle {
+        default property alias body: cardCol.data
+        Layout.fillWidth: true
+        implicitHeight: cardCol.implicitHeight + 28
+        radius: Theme.radius + 2
+        color: Theme.field
+        border.width: 1
+        border.color: Theme.line
+
+        ColumnLayout {
+            id: cardCol
+            anchors.fill: parent
+            anchors.margins: 14
+            spacing: 10
+        }
+    }
+
     // One setting: what it is, a line of explanation, and its control on the right.
     component Setting: RowLayout {
         property string title
         property string hint
+        property bool dangerTitle: false
         default property alias controls: controlRow.data
 
         Layout.fillWidth: true
@@ -87,7 +106,7 @@ HsDialog {
             Text {
                 Layout.fillWidth: true
                 text: title
-                color: Theme.textPrimary
+                color: dangerTitle ? Theme.danger : Theme.textPrimary
                 font.weight: Font.Medium
             }
             Text {
@@ -97,7 +116,7 @@ HsDialog {
                 wrapMode: Text.Wrap
                 color: Theme.textSecondary
                 font.pixelSize: 12
-                lineHeight: 1.3
+                lineHeight: 1.35
             }
         }
         RowLayout {
@@ -106,14 +125,19 @@ HsDialog {
             spacing: 8
         }
     }
-    // A path in a well: can be selected and copied.
+
+    // A recessed monospace path well: can be selected and copied.
     component PathBox: Rectangle {
+        id: pathBox
         property alias text: pathText.text
         property bool empty: false
         Layout.fillWidth: true
         implicitHeight: pathText.implicitHeight + 16
-        radius: Theme.radius - 2
-        color: Theme.field
+        radius: Theme.radiusSmall
+        color: Theme.fieldDeep
+        border.width: 1
+        border.color: Theme.line
+
         TextEdit {
             id: pathText
             anchors.fill: parent
@@ -122,21 +146,22 @@ HsDialog {
             readOnly: true
             selectByMouse: true
             wrapMode: TextEdit.WrapAnywhere
-            color: parent.empty ? Theme.textSecondary : Theme.textBody
+            color: pathBox.empty ? Theme.textSecondary : Theme.textBody
             selectionColor: Theme.accentSoft
             selectedTextColor: Theme.textPrimary
             font.pixelSize: 12
+
+            Binding {
+                target: pathText
+                property: "font.family"
+                when: !pathBox.empty
+                value: Theme.monoFamily
+            }
         }
     }
-    component Divider: Rectangle {
-        Layout.fillWidth: true
-        Layout.topMargin: 8
-        Layout.bottomMargin: 8
-        implicitHeight: 1
-        color: Theme.line
-    }
+
     component PageTitle: Text {
-        Layout.bottomMargin: 14
+        Layout.bottomMargin: 8
         color: Theme.textPrimary
         font.pixelSize: 17
         font.weight: Font.DemiBold
@@ -146,12 +171,12 @@ HsDialog {
         anchors.fill: parent
         spacing: 0
 
-        // Left: the pages.
+        // Left navigation rail (L1 panel, darker than the L1.5 content surface).
         Rectangle {
-            Layout.preferredWidth: 180
+            Layout.preferredWidth: 184
             Layout.fillHeight: true
-            color: Theme.window
-            radius: Theme.radius + 2
+            color: Theme.panel
+            radius: Theme.radiusLarge
             // Square off the right side, which meets the content.
             Rectangle {
                 anchors.right: parent.right
@@ -164,14 +189,16 @@ HsDialog {
                 anchors.fill: parent
                 anchors.margins: 12
                 anchors.topMargin: 18
-                spacing: 2
+                spacing: 3
 
                 Text {
                     Layout.leftMargin: 10
-                    Layout.bottomMargin: 12
+                    Layout.bottomMargin: 10
                     text: "设置"
                     color: Theme.textSecondary
-                    font.pixelSize: 12
+                    font.pixelSize: 11
+                    font.weight: Font.Medium
+                    font.letterSpacing: 0.6
                 }
                 Repeater {
                     model: [{ icon: "shared", text: "公用素材" }, { icon: "grid", text: "图库" },
@@ -197,7 +224,7 @@ HsDialog {
             color: Theme.line
         }
 
-        // Right: the chosen page.
+        // Right: the chosen settings page.
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -205,54 +232,56 @@ HsDialog {
             HsButton {
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.margins: 12
+                anchors.margins: 14
                 z: 1
                 kind: "ghost"
                 iconName: "close"
-                implicitWidth: 30
-                implicitHeight: 30
+                implicitWidth: 28
+                implicitHeight: 28
                 Accessible.name: "关闭"
                 onClicked: root.close()
             }
 
             StackLayout {
                 anchors.fill: parent
-                anchors.margins: 26
+                anchors.margins: 24
                 anchors.topMargin: 22
                 currentIndex: root.page
 
                 // --- Shared assets ---
                 ColumnLayout {
-                    spacing: 6
+                    spacing: 12
                     PageTitle {
                         text: "公用素材"
                     }
-                    Setting {
-                        title: "公用素材文件夹"
-                        hint: "团队共用的素材放在这里，可以是共享盘上的文件夹。右键素材选“复制到公用素材”就能把它放进来。"
-                        HsButton {
-                            kind: files.sharedFolder === "" ? "primary" : "plain"
-                            text: files.sharedFolder === "" ? "选择…" : "更换…"
-                            onClicked: sharedDialog.open()
+                    SettingCard {
+                        Setting {
+                            title: "公用素材文件夹"
+                            hint: "团队共用的素材放在这里，可以是共享盘上的文件夹。右键素材选“复制到公用素材”就能把它放进来。"
+                            HsButton {
+                                kind: files.sharedFolder === "" ? "primary" : "plain"
+                                text: files.sharedFolder === "" ? "选择…" : "更换…"
+                                onClicked: sharedDialog.open()
+                            }
+                            HsButton {
+                                visible: files.sharedFolder !== ""
+                                text: "不再使用"
+                                onClicked: files.clearSharedFolder()
+                            }
                         }
-                        HsButton {
-                            visible: files.sharedFolder !== ""
-                            text: "不再使用"
-                            onClicked: files.clearSharedFolder()
+                        PathBox {
+                            empty: files.sharedFolder === ""
+                            text: empty ? "还没有设置" : files.sharedFolder
                         }
-                    }
-                    PathBox {
-                        Layout.topMargin: 6
-                        empty: files.sharedFolder === ""
-                        text: empty ? "还没有设置" : files.sharedFolder
                     }
                     Text {
                         Layout.fillWidth: true
-                        Layout.topMargin: 6
+                        Layout.leftMargin: 4
+                        Layout.rightMargin: 4
                         wrapMode: Text.Wrap
                         color: Theme.textSecondary
                         font.pixelSize: 12
-                        lineHeight: 1.3
+                        lineHeight: 1.35
                         text: "公用素材只出现在左侧“公用素材”一项里，查找重复文件时不参与比较，也不能从这里移到回收站。"
                     }
                     Item {
@@ -262,69 +291,87 @@ HsDialog {
 
                 // --- Library ---
                 ColumnLayout {
-                    spacing: 6
+                    spacing: 12
                     PageTitle {
                         text: "图库"
                     }
-                    Setting {
-                        title: "重新扫描"
-                        hint: "文件夹有变化时图库会自己更新。如果发现没跟上，可以手动再扫一遍；之前失败的缩略图也会重试。"
-                        HsButton {
-                            iconName: "refresh"
-                            text: "重新扫描全部文件夹"
-                            enabled: app.folderCount > 0
-                            onClicked: app.rescanAll()
+                    SettingCard {
+                        Setting {
+                            title: "重新扫描"
+                            hint: "文件夹有变化时图库会自己更新。如果发现没跟上，可以手动再扫一遍；之前失败的缩略图也会重试。"
+                            HsButton {
+                                iconName: "refresh"
+                                text: "重新扫描全部文件夹"
+                                enabled: app.folderCount > 0
+                                onClicked: app.rescanAll()
+                            }
                         }
-                    }
-                    Divider {}
-                    Setting {
-                        title: "已排除的子文件夹"
-                        hint: "这些子文件夹里的素材不会出现在图库里。在左侧右键一个子文件夹可以排除它。"
                     }
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        Layout.topMargin: 6
-                        radius: Theme.radius - 2
+                        radius: Theme.radius + 2
                         color: Theme.field
+                        border.width: 1
+                        border.color: Theme.line
 
-                        Text {
-                            anchors.centerIn: parent
-                            visible: app.excludedFolders.length === 0
-                            color: Theme.textSecondary
-                            font.pixelSize: 12
-                            text: "没有排除任何子文件夹"
-                        }
-                        ListView {
-                            id: excludedList
+                        ColumnLayout {
                             anchors.fill: parent
-                            anchors.margins: 6
-                            clip: true
-                            spacing: 2
-                            model: app.excludedFolders
-                            ScrollBar.vertical: HsScrollBar {}
-                            delegate: RowLayout {
-                                required property string modelData
-                                width: excludedList.width - 12
-                                spacing: 8
-                                Icon {
-                                    Layout.leftMargin: 6
-                                    name: "eyeOff"
-                                    size: 14
-                                    color: Theme.textSecondary
-                                }
+                            anchors.margins: 14
+                            spacing: 10
+
+                            Setting {
+                                title: "已排除的子文件夹"
+                                hint: "这些子文件夹里的素材不会出现在图库里。在左侧右键一个子文件夹可以排除它。"
+                            }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                radius: Theme.radiusSmall
+                                color: Theme.fieldDeep
+                                border.width: 1
+                                border.color: Theme.line
+
                                 Text {
-                                    Layout.fillWidth: true
-                                    text: modelData
-                                    elide: Text.ElideMiddle
-                                    color: Theme.textBody
+                                    anchors.centerIn: parent
+                                    visible: app.excludedFolders.length === 0
+                                    color: Theme.textSecondary
                                     font.pixelSize: 12
+                                    text: "没有排除任何子文件夹"
                                 }
-                                HsButton {
-                                    kind: "ghost"
-                                    implicitHeight: 28
-                                    text: "恢复显示"
-                                    onClicked: app.includeFolder(modelData)
+                                ListView {
+                                    id: excludedList
+                                    anchors.fill: parent
+                                    anchors.margins: 6
+                                    clip: true
+                                    spacing: 2
+                                    model: app.excludedFolders
+                                    ScrollBar.vertical: HsScrollBar {}
+                                    delegate: RowLayout {
+                                        required property string modelData
+                                        width: excludedList.width - 12
+                                        spacing: 8
+                                        Icon {
+                                            Layout.leftMargin: 6
+                                            name: "eyeOff"
+                                            size: 13
+                                            color: Theme.textSecondary
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: modelData
+                                            elide: Text.ElideMiddle
+                                            color: Theme.textBody
+                                            font.family: Theme.monoFamily
+                                            font.pixelSize: 12
+                                        }
+                                        HsButton {
+                                            kind: "ghost"
+                                            implicitHeight: 26
+                                            text: "恢复显示"
+                                            onClicked: app.includeFolder(modelData)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -333,48 +380,51 @@ HsDialog {
 
                 // --- Data ---
                 ColumnLayout {
-                    spacing: 6
+                    spacing: 12
                     PageTitle {
                         text: "数据"
                     }
-                    Setting {
-                        title: "数据位置"
-                        hint: "收藏、标签、备注、合集和缩略图缓存保存在这里。素材文件本身不会被移动。更改位置后软件会自动重启。"
-                        HsButton {
-                            text: "更改…"
-                            onClicked: dataDialog.open()
-                        }
-                        HsButton {
-                            text: "恢复默认"
-                            onClicked: {
-                                confirmMove.toDefault = true
-                                confirmMove.open()
+                    SettingCard {
+                        Setting {
+                            title: "数据位置"
+                            hint: "收藏、标签、备注、合集和缩略图缓存保存在这里。素材文件本身不会被移动。更改位置后软件会自动重启。"
+                            HsButton {
+                                text: "更改…"
+                                onClicked: dataDialog.open()
+                            }
+                            HsButton {
+                                text: "恢复默认"
+                                onClicked: {
+                                    confirmMove.toDefault = true
+                                    confirmMove.open()
+                                }
                             }
                         }
+                        PathBox {
+                            text: app.dataFolder()
+                        }
                     }
-                    PathBox {
-                        Layout.topMargin: 6
-                        text: app.dataFolder()
-                    }
-                    Divider {}
-                    Setting {
-                        title: "清空数据"
-                        hint: "清除文件夹列表、收藏、标签、备注、合集、最近预览和缩略图缓存，从头开始。素材文件不受影响。清空后无法恢复。"
-                        HsButton {
-                            iconName: "trash"
-                            iconColor: Theme.danger
-                            text: "清空数据…"
-                            onClicked: confirmClear.open()
+                    SettingCard {
+                        Setting {
+                            title: "清空数据"
+                            dangerTitle: true
+                            hint: "清除文件夹列表、收藏、标签、备注、合集、最近预览和缩略图缓存，从头开始。素材文件不受影响。清空后无法恢复。"
+                            HsButton {
+                                kind: "dangerSoft"
+                                iconName: "trash"
+                                text: "清空数据…"
+                                onClicked: confirmClear.open()
+                            }
                         }
                     }
                     Text {
                         Layout.fillWidth: true
-                        Layout.topMargin: 10
+                        Layout.leftMargin: 4
                         visible: text !== ""
                         wrapMode: Text.Wrap
                         color: Theme.accentInk
                         font.pixelSize: 12
-                        lineHeight: 1.3
+                        lineHeight: 1.35
                         text: root.dataMessage
                     }
                     Item {
@@ -384,49 +434,64 @@ HsDialog {
 
                 // --- About ---
                 ColumnLayout {
-                    spacing: 6
+                    spacing: 12
                     PageTitle {
                         text: "关于"
                     }
-                    RowLayout {
-                        spacing: 12
-                        Icon {
-                            name: "cube"
-                            color: Theme.accent
-                            size: 34
-                        }
-                        ColumnLayout {
-                            spacing: 2
-                            Text {
-                                text: "HDR Shelf"
-                                color: Theme.textPrimary
-                                font.pixelSize: 15
-                                font.weight: Font.DemiBold
+                    SettingCard {
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 14
+
+                            Rectangle {
+                                implicitWidth: 46
+                                implicitHeight: 46
+                                radius: 12
+                                color: Theme.accentSoft
+                                border.width: 1
+                                border.color: Theme.accentLine
+
+                                Icon {
+                                    anchors.centerIn: parent
+                                    name: "cube"
+                                    color: Theme.accent
+                                    size: 24
+                                }
                             }
-                            Text {
-                                text: "版本 " + Qt.application.version
-                                color: Theme.textSecondary
-                                font.pixelSize: 12
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 3
+                                Text {
+                                    text: "HDR Shelf"
+                                    color: Theme.textPrimary
+                                    font.pixelSize: 15
+                                    font.weight: Font.DemiBold
+                                }
+                                Text {
+                                    text: "版本 " + Qt.application.version
+                                    color: Theme.textSecondary
+                                    font.family: Theme.monoFamily
+                                    font.pixelSize: 12
+                                }
                             }
                         }
+                        Text {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            color: Theme.textBody
+                            font.pixelSize: 13
+                            lineHeight: 1.4
+                            text: "HDR / EXR 素材的预览与管理工具。全部功能离线可用，不会修改素材文件。"
+                        }
                     }
-                    Text {
-                        Layout.fillWidth: true
-                        Layout.topMargin: 10
-                        wrapMode: Text.Wrap
-                        color: Theme.textBody
-                        lineHeight: 1.3
-                        text: "HDR / EXR 素材的预览与管理工具。全部功能离线可用，不会修改素材文件。"
-                    }
-                    Divider {
-                        visible: legacyText.text !== ""
-                    }
-                    Setting {
-                        id: legacyText
+                    SettingCard {
+                        id: legacyCard
                         readonly property string text: app.legacySummary()
                         visible: text !== ""
-                        title: "旧版数据"
-                        hint: text
+                        Setting {
+                            title: "旧版数据"
+                            hint: legacyCard.text
+                        }
                     }
                     Item {
                         Layout.fillHeight: true

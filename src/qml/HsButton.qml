@@ -1,9 +1,15 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
-// The app's button. kind: "plain" (default), "primary" (the main action),
-// "tinted" (an active filter or state), "ghost" (no frame until hovered),
-// "overlay" (floating over an image), "danger" (confirms deleting something).
+// The app's button. kind:
+//   "plain"       default neutral surface button
+//   "primary"     amber primary action
+//   "tinted"      active filter or toggled-on state
+//   "ghost"       transparent until hovered
+//   "overlay"     floating obsidian glass plate over the preview canvas
+//   "overlayCtrl" secondary glass control inside the preview dock
+//   "danger"      solid destructive confirmation
+//   "dangerSoft"  subtle destructive entry (e.g. clear data in settings)
 Button {
     id: root
 
@@ -14,14 +20,17 @@ Button {
     property color iconColor: contentColor
     readonly property color contentColor: !enabled ? Theme.textSecondary
         : kind === "primary" || kind === "danger" ? Theme.inkOnAccent
-        : kind === "tinted" ? Theme.accentInk : Theme.textBody
+        : kind === "tinted" ? Theme.accentInk
+        : kind === "dangerSoft" ? Theme.danger
+        : kind === "overlay" ? Theme.textPrimary
+        : Theme.textBody
 
     implicitHeight: Theme.controlHeight
     leftPadding: text === "" ? 0 : 12
     rightPadding: leftPadding
-    implicitWidth: text === "" ? implicitHeight + 6 : implicitContentWidth + leftPadding + rightPadding
+    implicitWidth: text === "" ? implicitHeight + 4 : implicitContentWidth + leftPadding + rightPadding
     font.weight: kind === "primary" || kind === "danger" ? Font.DemiBold : Font.Normal
-    opacity: enabled ? 1 : 0.55
+    opacity: enabled ? 1 : 0.5
 
     contentItem: Item {
         implicitWidth: row.implicitWidth
@@ -30,7 +39,7 @@ Button {
         Row {
             id: row
             anchors.centerIn: parent
-            spacing: 7
+            spacing: 6
             Icon {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: root.iconName !== ""
@@ -38,7 +47,7 @@ Button {
                 filled: root.iconFilled
                 color: root.iconColor
                 rotation: root.iconRotation
-                size: 15
+                size: 14
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
@@ -52,14 +61,36 @@ Button {
 
     background: Rectangle {
         radius: Theme.radius
-        color: root.kind === "primary" ? (root.down ? Qt.darker(Theme.accent, 1.15) : root.hovered ? Qt.lighter(Theme.accent, 1.08) : Theme.accent)
-            : root.kind === "danger" ? (root.down ? Qt.darker(Theme.danger, 1.15) : root.hovered ? Qt.lighter(Theme.danger, 1.08) : Theme.danger)
-            : root.kind === "tinted" ? Theme.accentSoft
-            : root.kind === "overlay" ? (root.hovered ? "#f0262626" : Theme.overlay)
-            : root.kind === "ghost" ? (root.down ? Theme.pressed : root.hovered ? Theme.hover : "transparent")
+        color: root.kind === "primary"
+                ? (root.down ? Qt.darker(Theme.accent, 1.12) : root.hovered ? Qt.lighter(Theme.accent, 1.07) : Theme.accent)
+            : root.kind === "danger"
+                ? (root.down ? Qt.darker(Theme.danger, 1.14) : root.hovered ? Qt.lighter(Theme.danger, 1.07) : Theme.danger)
+            : root.kind === "dangerSoft"
+                ? (root.down ? "#3cf0625b" : root.hovered ? "#30f0625b" : Theme.dangerSoft)
+            : root.kind === "tinted"
+                ? (root.down ? "#38f0b354" : root.hovered ? "#2ef0b354" : Theme.accentSoft)
+            : root.kind === "overlay"
+                ? (root.down ? Theme.pressed : root.hovered ? Theme.overlayHover : Theme.overlay)
+            : root.kind === "overlayCtrl"
+                ? (root.down ? "#30ffffff" : root.hovered ? Theme.overlayControlHover : Theme.overlayControl)
+            : root.kind === "ghost"
+                ? (root.down ? Theme.pressed : root.hovered ? Theme.hover : "transparent")
             : root.down ? Theme.pressed : root.hovered ? Theme.raised : Theme.field
-        // Frames are kept for states only: a plain button is just a filled shape.
-        border.width: root.visualFocus || root.kind === "tinted" ? 1 : 0
-        border.color: root.visualFocus ? Theme.accent : root.kind === "tinted" ? Theme.accentLine : Theme.fieldLine
+
+        border.width: root.kind === "ghost" && !root.visualFocus ? 0 : 1
+        border.color: root.visualFocus ? Theme.accent
+            : root.kind === "primary" ? "transparent"
+            : root.kind === "danger" ? "transparent"
+            : root.kind === "dangerSoft" ? Theme.dangerLine
+            : root.kind === "tinted" ? Theme.accentLine
+            : root.kind === "overlay" || root.kind === "overlayCtrl" ? Theme.overlayBorder
+            : root.hovered ? Theme.borderStrong : Theme.fieldLine
+
+        Behavior on color {
+            ColorAnimation { duration: 110 }
+        }
+        Behavior on border.color {
+            ColorAnimation { duration: 110 }
+        }
     }
 }

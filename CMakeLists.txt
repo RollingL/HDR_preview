@@ -94,6 +94,9 @@ qt_add_shaders(HDRShelf "preview_shaders"
 target_include_directories(HDRShelf PRIVATE src/app)
 target_link_libraries(HDRShelf PRIVATE hdr_library hdr_files Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 target_compile_definitions(HDRShelf PRIVATE HDRSHELF_VERSION="${PROJECT_VERSION}")
+if(WIN32)
+  target_link_libraries(HDRShelf PRIVATE dwmapi)
+endif()
 if(MSVC)
   # CMake merges .manifest sources into the executable (long paths, per-monitor DPI).
   # The manifest carries its own execution level, so the linker must not add one.

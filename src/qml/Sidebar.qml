@@ -21,6 +21,8 @@ Rectangle {
         Layout.fillWidth: true
         Layout.leftMargin: -10
         Layout.rightMargin: -10
+        Layout.topMargin: 8
+        Layout.bottomMargin: 6
         implicitHeight: 1
         color: Theme.line
     }
@@ -32,22 +34,28 @@ Rectangle {
         signal add()
 
         Layout.fillWidth: true
-        Layout.topMargin: 16
+        Layout.topMargin: 10
         Layout.bottomMargin: 2
+
         Text {
             Layout.fillWidth: true
             Layout.leftMargin: 10
             text: title
             color: Theme.textSecondary
-            font.pixelSize: 12
+            font.pixelSize: 11
+            font.weight: Font.Medium
+            font.letterSpacing: 0.5
         }
         HsButton {
             visible: addable
             kind: "ghost"
             iconName: "plus"
-            implicitWidth: 24
-            implicitHeight: 24
+            implicitWidth: 22
+            implicitHeight: 22
             Accessible.name: addLabel
+            ToolTip.visible: hovered
+            ToolTip.delay: 600
+            ToolTip.text: addLabel
             onClicked: add()
         }
     }
@@ -201,35 +209,58 @@ Rectangle {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 10
-        anchors.topMargin: 16
+        anchors.topMargin: 14
         spacing: 2
 
+        // Brand mark inside a luminous amber badge.
         RowLayout {
-            Layout.leftMargin: 8
-            Layout.bottomMargin: 14
+            Layout.leftMargin: 6
+            Layout.bottomMargin: 12
             spacing: 10
-            Icon {
-                name: "cube"
-                color: Theme.accent
-                size: 22
+
+            Rectangle {
+                implicitWidth: 28
+                implicitHeight: 28
+                radius: 7
+                color: Theme.accentSoft
+                border.width: 1
+                border.color: Theme.accentLine
+
+                Icon {
+                    anchors.centerIn: parent
+                    name: "cube"
+                    color: Theme.accent
+                    size: 17
+                }
             }
-            Text {
-                text: "HDR Shelf"
-                color: Theme.textPrimary
-                font.pixelSize: 16
-                font.weight: Font.DemiBold
+            ColumnLayout {
+                spacing: 0
+                Text {
+                    text: "HDR Shelf"
+                    color: Theme.textPrimary
+                    font.pixelSize: 15
+                    font.weight: Font.DemiBold
+                }
+                Text {
+                    text: "HDRI 素材库"
+                    color: Theme.textSecondary
+                    font.pixelSize: 11
+                }
             }
         }
+
         HsTextField {
             id: searchField
             Layout.fillWidth: true
             Layout.bottomMargin: 10
             implicitHeight: 34
             iconName: "search"
+            clearable: true
             placeholderText: "搜索素材、标签…"
             shortcutHint: Qt.platform.os === "osx" ? "⌘K" : "Ctrl+K"
             text: app.search
             onTextEdited: app.search = text
+            onCleared: app.search = ""
             Keys.onEscapePressed: {
                 app.search = ""
                 focus = false
@@ -242,6 +273,7 @@ Rectangle {
                 searchField.selectAll()
             }
         }
+
         SidebarItem {
             Layout.fillWidth: true
             iconName: "grid"
@@ -279,7 +311,10 @@ Rectangle {
             }
         }
 
+        Rule {}
+
         SectionHeader {
+            Layout.topMargin: 2
             title: "合集"
             addable: true
             addLabel: "新建合集"
@@ -293,7 +328,7 @@ Rectangle {
             id: collectionScroll
             Layout.fillWidth: true
             Layout.leftMargin: -10
-            Layout.preferredHeight: Math.min(collectionColumn.implicitHeight, 36 * 5)
+            Layout.preferredHeight: Math.min(collectionColumn.implicitHeight, 34 * 5)
             visible: app.collections.length > 0
             contentWidth: availableWidth
             clip: true
@@ -330,6 +365,7 @@ Rectangle {
         Text {
             visible: app.collections.length === 0
             Layout.leftMargin: 10
+            Layout.bottomMargin: 4
             text: "点 + 新建一个合集"
             color: Theme.textSecondary
             font.pixelSize: 12
@@ -401,7 +437,7 @@ Rectangle {
         ScrollView {
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(tagFlow.implicitHeight + 8, 108)
-            Layout.bottomMargin: 6
+            Layout.bottomMargin: 4
             visible: app.tags.length > 0
             contentWidth: availableWidth
             clip: true
@@ -416,11 +452,16 @@ Rectangle {
                     Chip {
                         required property var modelData
                         text: modelData.name
-                        border.width: root.isScope("tag", modelData.name) ? 1 : 0
+                        selected: root.isScope("tag", modelData.name)
                         onClicked: app.showScope("tag", modelData.name)
                     }
                 }
             }
+        }
+
+        Rule {
+            Layout.topMargin: 4
+            Layout.bottomMargin: 4
         }
 
         SidebarItem {
