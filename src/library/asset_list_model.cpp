@@ -164,6 +164,14 @@ void AssetListModel::setFavoritesOnly(bool only)
     rebuild();
 }
 
+void AssetListModel::setMatchColor(const QColor &color)
+{
+    if (color == matchColor_)
+        return;
+    matchColor_ = color;
+    rebuild();
+}
+
 void AssetListModel::setSort(Sort sort, bool descending)
 {
     if (sort == sort_ && descending == descending_)
@@ -234,7 +242,17 @@ void AssetListModel::rebuild()
         const int order = collator.compare(a->name(), b->name());
         return order != 0 ? order < 0 : a->path < b->path;
     };
+    QHash<const Asset *, double> closeness;
+    if (matchColor_.isValid()) {
+        closeness.reserve(shown.size());
+        for (const Asset *asset : std::as_const(shown))
+            closeness.insert(asset, colorMatch(asset->colors, matchColor_));
+    }
     std::sort(shown.begin(), shown.end(), [&](const Asset *a, const Asset *b) {
+        if (matchColor_.isValid()) {
+            const double left = closeness.value(a), right = closeness.value(b);
+            return left != right ? left > right : byName(a, b);
+        }
         if (scope_ == Scope::Recent)
             return a->previewed > b->previewed; // newest first, always
         qint64 left = 0, right = 0;
@@ -300,7 +318,8 @@ void AssetListModel::assetsUpdated(const QVector<qint64> &ids)
         || !tagFilter_.isEmpty() || !searchTerms_.isEmpty() || minimumWidth_ > 0 || favoritesOnly_;
     // Sizes arrive one by one while thumbnails are made; sorted by resolution
     // the list has to follow them (rebuild() keeps still when nothing moves).
-    if (membershipMayChange || sort_ == Sort::Resolution)
+    // The same goes for colours while ordering by colour.
+    if (membershipMayChange || sort_ == Sort::Resolution || matchColor_.isValid())
         rebuildSoon_.start();
     if (ids.contains(currentId_))
         emit selectionChanged();

@@ -5,6 +5,7 @@
 #include <memory>
 #include <QDir>
 #include <QGuiApplication>
+#include <QImage>
 #include <QCoreApplication>
 #include <QFile>
 #include <QJsonArray>
@@ -52,10 +53,12 @@ AppController::AppController(const QString &dataDirectory, QObject *parent)
     connect(&library_, &Library::assetsUpdated, this, &AppController::sidebarChanged);
     connect(model_, &AssetListModel::selectionChanged, this, &AppController::currentChanged);
     connect(&thumbnails_, &ThumbnailService::ready, this,
-            [this](qint64 assetId, const QString &, int width, int height, const QString &format) {
+            [this](qint64 assetId, const QString &, int width, int height, const QString &format,
+                   const QString &colors) {
                 const Asset *asset = library_.asset(assetId);
-                if (asset && (asset->width != width || asset->height != height || !asset->error.isEmpty()))
-                    library_.setImageInfo(assetId, width, height, format, {});
+                if (asset && (asset->width != width || asset->height != height || !asset->error.isEmpty()
+                              || (asset->colors.isEmpty() && !colors.isEmpty())))
+                    library_.setImageInfo(assetId, width, height, format, {}, colors);
                 if (assetId == model_->currentId())
                     emit currentChanged();
             });
@@ -89,6 +92,7 @@ AppController::AppController(const QString &dataDirectory, QObject *parent)
             scanFolders();
     });
     scanFolders();
+    fillMissingColors();
 }
 
 // --- Sidebar data -----------------------------------------------------------------
@@ -326,6 +330,17 @@ void AppController::setSortKey(int key)
     emit viewChanged();
 }
 
+void AppController::setMatchColor(const QColor &color)
+{
+    model_->setMatchColor(color);
+    emit viewChanged();
+}
+
+void AppController::clearMatchColor()
+{
+    setMatchColor(QColor());
+}
+
 void AppController::setFavoritesOnly(bool only)
 {
     model_->setFavoritesOnly(only);
@@ -347,6 +362,9 @@ QVariantMap AppController::current() const
     for (const Collection &collection : library_.collectionsOf(asset->id))
         memberOf.append(QVariantMap{{"id", collection.id}, {"name", collection.name}});
     const bool cached = thumbnails_.isCached(*asset);
+    QVariantList swatches;
+    for (const ColorSwatch &swatch : asset->colors)
+        swatches.append(QVariantMap{{"color", swatch.color()}, {"share", qRound(swatch.weight * 100)}});
     return {
         {"id", asset->id},
         {"name", asset->name()},
@@ -360,6 +378,7 @@ QVariantMap AppController::current() const
         {"note", asset->note},
         {"tags", asset->tags},
         {"collections", memberOf},
+        {"colors", swatches},
         {"thumbnail", cached ? QUrl::fromLocalFile(thumbnails_.cachePath(*asset)).toString() : QString()},
     };
 }
@@ -463,6 +482,44 @@ void AppController::scanFinished(qint64 folderId, const QString &path, const Sca
     applyLegacyMarks(library_);
     watcher_.watch(folderId, result.directories);
     requestThumbnails(folderId);
+    fillMissingColors();
+}
+
+// Pictures whose thumbnail was made before colours were recorded get theirs
+// from that thumbnail: no image is decoded again. Reading thousands of small
+// pictures still takes a while, so it happens on other threads, in portions.
+void AppController::fillMissingColors()
+{
+    if (!library_.isOpen())
+        return;
+    using Portion = QVector<QPair<qint64, QString>>; // asset id, thumbnail file
+    QVector<Portion> portions;
+    for (const Asset &asset : library_.assets()) {
+        if (!asset.colors.isEmpty() || asset.missing || !asset.error.isEmpty() || colorJobs_.contains(asset.id)
+            || !thumbnails_.isCached(asset))
+            continue;
+        if (portions.isEmpty() || portions.last().size() >= 200)
+            portions.append(Portion());
+        portions.last().append({asset.id, thumbnails_.cachePath(asset)});
+        colorJobs_.insert(asset.id);
+    }
+    const QPointer<AppController> self(this);
+    for (const Portion &portion : std::as_const(portions)) {
+        QThreadPool::globalInstance()->start([self, portion] {
+            QVector<QPair<qint64, QString>> found;
+            for (const auto &[id, file] : portion)
+                found.append({id, encodeSignature(colorSignature(QImage(file)))});
+            QMetaObject::invokeMethod(qApp, [self, found] {
+                if (!self)
+                    return;
+                for (const auto &entry : found)
+                    self->colorJobs_.remove(entry.first);
+                // Ids that are gone by now and pictures that could not be read are skipped.
+                if (self->library_.isOpen())
+                    self->library_.setColors(found);
+            });
+        });
+    }
 }
 
 void AppController::requestThumbnails(qint64 folderId)

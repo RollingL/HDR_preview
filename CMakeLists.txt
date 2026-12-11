@@ -10,6 +10,7 @@ qt_standard_project_setup(REQUIRES 6.8)
 
 # --- Core library: image maths and decoding. No user interface. ------------
 add_library(hdr_core STATIC
+  src/core/color_signature.cpp
   src/core/gpu_image.cpp
   src/core/light_probe.cpp
   src/core/pixel_math.cpp
@@ -71,7 +72,7 @@ qt_add_executable(HDRShelf WIN32
   src/app/self_test.cpp
   src/app/self_test.h
 )
-set(qml_files AssetGrid Chip Compass DetailPanel DuplicatesDialog ExposureRuler HsButton HsCheckBox HsComboBox HsDialog HsMenu HsMenuItem HsMenuSeparator HsMessage HsProgressBar HsScrollBar HsSlider HsTextField Icon LibraryPage LightBall Main NameDialog PreviewPage SettingsDialog Sidebar SidebarItem Theme)
+set(qml_files AssetGrid Chip ColorMatchButton Compass DetailPanel DuplicatesDialog ExposureRuler HsButton HsCheckBox HsComboBox HsDialog HsMenu HsMenuItem HsMenuSeparator HsMessage HsProgressBar HsScrollBar HsSlider HsTextField Icon LibraryPage LightBall Main NameDialog PreviewPage SettingsDialog Sidebar SidebarItem Theme)
 list(TRANSFORM qml_files PREPEND src/qml/)
 list(TRANSFORM qml_files APPEND .qml)
 foreach(file IN LISTS qml_files)
@@ -108,7 +109,7 @@ install(TARGETS HDRShelf RUNTIME DESTINATION .)
 # --- Tests --------------------------------------------------------------------
 include(CTest)
 if(BUILD_TESTING)
-  foreach(suite IN ITEMS pixel_math gpu_image light_probe decode library thumbnails files)
+  foreach(suite IN ITEMS pixel_math color_signature gpu_image light_probe decode library thumbnails files)
     add_executable(test_${suite} tests/test_${suite}.cpp)
     target_link_libraries(test_${suite} PRIVATE hdr_library hdr_files Qt6::Test)
     add_test(NAME ${suite} COMMAND test_${suite})

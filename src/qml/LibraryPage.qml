@@ -117,6 +117,10 @@ Item {
             if (what === "duplicatesRun")
                 files.findDuplicates()
         }
+        else if (what === "color")
+            colorButton.open()
+        else if (what === "colorBlue")
+            app.matchColor = "#5b9bea"
         else if (what === "list")
             root.listMode = true
         else if (what.startsWith("settings")) {
@@ -199,19 +203,24 @@ Item {
                     HsComboBox {
                         id: sortBox
                         Layout.preferredWidth: 118
-                        enabled: app.scopeKind !== "recent"
+                        // Ordering by colour takes the place of the usual order.
+                        enabled: app.scopeKind !== "recent" && !app.matchingColor
                         model: ["按名称", "按分辨率", "按文件大小", "按修改时间", "按添加时间"]
                         currentIndex: app.sortKey
                         onActivated: index => app.sortKey = index
                     }
                     HsButton {
-                        enabled: app.scopeKind !== "recent"
+                        enabled: app.scopeKind !== "recent" && !app.matchingColor
                         implicitWidth: Theme.controlHeight
                         iconName: app.sortDescending ? "sortDesc" : "sortAsc"
                         Accessible.name: "排序方向"
                         ToolTip.visible: hovered
                         ToolTip.text: app.sortDescending ? "现在从大到小，点一下反过来" : "现在从小到大，点一下反过来"
                         onClicked: app.sortDescending = !app.sortDescending
+                    }
+
+                    ColorMatchButton {
+                        id: colorButton
                     }
 
                     HsButton {

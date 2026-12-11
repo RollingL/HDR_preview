@@ -619,6 +619,65 @@ private slots:
         QCOMPARE(reopened.assets().size(), 2);
         QCOMPARE(idOf(reopened, "Sky.HDR"), id);
     }
+
+    void coloursAreKeptAndOrderTheList()
+    {
+        QTemporaryDir data;
+        const QString blue = "0.6000,-0.0300,-0.1200,1.0000";
+        const QString orange = "0.7000,0.0800,0.1200,0.7000;0.6000,-0.0300,-0.1200,0.3000";
+        const QString green = "0.6000,-0.1200,0.1000,1.0000";
+        qint64 sky = 0, dusk = 0, field = 0, unknown = 0;
+        {
+            Library library;
+            QVERIFY(library.open(data.path()));
+            const qint64 folder = library.addFolder("/hdri");
+            library.applyScan(folder, {{"/hdri/a_field.hdr", 1, 1}, {"/hdri/b_dusk.hdr", 1, 1}, {"/hdri/c_sky.hdr", 1, 1},
+                                       {"/hdri/d_unknown.hdr", 1, 1}}, true);
+            sky = idOf(library, "c_sky.hdr");
+            dusk = idOf(library, "b_dusk.hdr");
+            field = idOf(library, "a_field.hdr");
+            unknown = idOf(library, "d_unknown.hdr");
+            // One arrives with the picture's size, the others in a batch.
+            library.setImageInfo(sky, 2048, 1024, "hdr", {}, blue);
+            QSignalSpy updated(&library, &Library::assetsUpdated);
+            QVERIFY(library.setColors({{dusk, orange}, {field, green}, {unknown, "rubbish"}, {9999, blue}}));
+            QCOMPARE(updated.size(), 1);
+            QCOMPARE(updated.first().first().value<QVector<qint64>>().size(), 2);
+            QCOMPARE(library.asset(dusk)->colors.size(), 2);
+            QVERIFY(library.asset(unknown)->colors.isEmpty());
+        }
+        Library library;
+        QVERIFY(library.open(data.path()));
+        QCOMPARE(library.asset(sky)->colors.size(), 1);
+        QCOMPARE(library.asset(sky)->width, 2048);
+        QCOMPARE(library.asset(dusk)->colors.size(), 2);
+
+        AssetListModel model(&library, nullptr);
+        QCOMPARE(model.idAt(0), field); // by name
+        model.setMatchColor(QColor("#5b9bea"));
+        // Closest first; nothing is hidden; unknown colours come last.
+        QCOMPARE(model.count(), 4);
+        QCOMPARE(model.idAt(0), sky);
+        QCOMPARE(model.idAt(1), dusk);
+        QCOMPARE(model.idAt(2), field);
+        QCOMPARE(model.idAt(3), unknown);
+        model.setMatchColor(QColor("#ee8a3a"));
+        QCOMPARE(model.idAt(0), dusk);
+        QCOMPARE(model.idAt(3), unknown);
+        // Filters still apply while ordering by colour.
+        model.setSearch("sky");
+        QCOMPARE(model.count(), 1);
+        model.setSearch({});
+        model.setMatchColor(QColor());
+        QCOMPARE(model.idAt(0), field);
+
+        // A file that changed on disk loses its colours until it is read again.
+        library.applyScan(library.folders().first().id,
+                          {{"/hdri/a_field.hdr", 1, 1}, {"/hdri/b_dusk.hdr", 1, 1}, {"/hdri/c_sky.hdr", 2, 2},
+                           {"/hdri/d_unknown.hdr", 1, 1}}, true);
+        QVERIFY(library.asset(sky)->colors.isEmpty());
+        QCOMPARE(library.asset(dusk)->colors.size(), 2);
+    }
 };
 
 QTEST_GUILESS_MAIN(LibraryTest)

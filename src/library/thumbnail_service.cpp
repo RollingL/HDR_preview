@@ -206,7 +206,7 @@ void ThumbnailService::readReplies(Worker *worker)
         finishJob(worker);
         if (reply["ok"].toBool())
             emit ready(job.assetId, job.output, reply["width"].toInt(), reply["height"].toInt(),
-                       reply["format"].toString());
+                       reply["format"].toString(), reply["colors"].toString());
         else
             emit failed(job.assetId, reply["message"].toString());
     }

@@ -41,7 +41,9 @@ public:
     bool clearCache(QStringList *problems = nullptr);
 
 signals:
-    void ready(qint64 assetId, const QString &file, int width, int height, const QString &format);
+    // `colors` is the picture's colour signature in its text form (see color_signature.h).
+    void ready(qint64 assetId, const QString &file, int width, int height, const QString &format,
+               const QString &colors);
     void failed(qint64 assetId, const QString &message);
     void pendingChanged();
 

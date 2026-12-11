@@ -1,3 +1,4 @@
+#include "color_signature.h"
 #include "image_reader.h"
 #include "thumbnail_service.h"
 #include "thumbnail_worker.h"
@@ -115,6 +116,8 @@ private slots:
                 QCOMPARE(arguments.at(2).toInt(), 3000);
                 QCOMPARE(arguments.at(3).toInt(), 1500);
             }
+            // Every finished thumbnail brings the picture's colours along.
+            QVERIFY(!decodeSignature(arguments.at(5).toString()).isEmpty());
         }
 
         // A changed file gets a different cache entry.
