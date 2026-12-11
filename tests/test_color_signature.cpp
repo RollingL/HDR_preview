@@ -91,6 +91,20 @@ private slots:
         QVERIFY(colorMatch({}, Sky) < colorMatch(sunset, Sky));
     }
 
+    void theScoreIsShareTimesCloseness()
+    {
+        // Half the picture has exactly the colour, the other half nothing like it.
+        const ColorSignature half = colorSignature(bands({{Sky, 0.5}, {Sunset, 0.5}}, QSize(200, 200)));
+        QVERIFY2(qAbs(colorMatch(half, Sky) - 0.5) < 0.01, qPrintable(QString::number(colorMatch(half, Sky))));
+        QVERIFY(qAbs(colorMatch(colorSignature(bands({{Sky, 1.0}})), Sky) - 1.0) < 0.01);
+        // A large area of a similar colour beats a small area of the exact one:
+        // how close the single closest swatch is adds nothing of its own.
+        const QColor black(20, 20, 20);
+        const ColorSignature dim = colorSignature(bands({{QColor(70, 70, 70), 1.0}}, QSize(200, 200)));
+        const ColorSignature speck = colorSignature(bands({{black, 0.04}, {QColor(250, 250, 250), 0.96}}, QSize(200, 200)));
+        QVERIFY(colorMatch(dim, black) > colorMatch(speck, black));
+    }
+
     void theSamePictureGivesTheSameSignature()
     {
         const QImage image = bands({{Sky, 0.4}, {Grey, 0.1}, {Grass, 0.3}, {Sunset, 0.2}});

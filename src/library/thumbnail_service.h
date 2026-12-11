@@ -24,6 +24,9 @@ public:
 
     // Where the thumbnail of this exact file version lives (it may not exist yet).
     QString cachePath(const Asset &asset) const;
+    // The same, usable from any thread.
+    static QString cachePathIn(const QString &cacheDirectory, const Asset &asset);
+    QString cacheDirectory() const { return cacheDirectory_; }
     bool isCached(const Asset &asset) const;
 
     // Queues the asset unless it is already queued. `urgent` jobs go first.

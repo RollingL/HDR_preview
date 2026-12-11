@@ -34,8 +34,9 @@ ColorSignature colorSignature(const QImage &thumbnail);
 QString encodeSignature(const ColorSignature &signature);
 ColorSignature decodeSignature(const QString &text);
 
-// How well the picture matches `target`: 0 not at all .. about 1 when the
-// whole picture has that colour. Larger is closer. An empty signature gives -1
+// How well the picture matches `target`: the sum over its swatches of share
+// times closeness, 0 not at all .. 1 when the whole picture has that colour.
+// Larger is closer. An empty signature gives -1
 // so that unknown pictures come last.
 double colorMatch(const ColorSignature &signature, const QColor &target);
 

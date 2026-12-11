@@ -218,16 +218,14 @@ double colorMatch(const ColorSignature &signature, const QColor &target)
     if (signature.isEmpty())
         return -1;
     const Lab wanted = toLab(target);
+    // Share times closeness, summed over the swatches, and nothing else: a
+    // large area of a similar colour beats a speck of the exact one.
     double match = 0;
-    float closest = 1e9f;
     for (const ColorSwatch &swatch : signature) {
         const float d = distance({swatch.lightness, swatch.a, swatch.b}, wanted);
-        closest = std::min(closest, d);
         match += swatch.weight * std::exp(-double(d) * d / (MatchWidth * MatchWidth));
     }
-    // Among pictures that hold nothing like the colour, the less far one still
-    // comes first; this part is too small to disturb real matches.
-    return match + 0.001 / (1.0 + closest);
+    return match;
 }
 
 } // namespace hdr

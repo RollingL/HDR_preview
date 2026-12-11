@@ -9,6 +9,9 @@ import QtQuick.Layouts
 Item {
     id: root
 
+    // Without its label, for narrow windows.
+    property bool compact: false
+
     // The picker opens itself; for --show color.
     function open() {
         picker.open()
@@ -30,12 +33,12 @@ Item {
     Button {
         id: button
         anchors.fill: parent
-        implicitWidth: content.implicitWidth + 22
+        implicitWidth: content.implicitWidth + (root.compact ? 16 : 22)
         focusPolicy: Qt.TabFocus
         Accessible.name: "按颜色排序"
         ToolTip.visible: hovered && !picker.visible
         ToolTip.delay: 600
-        ToolTip.text: app.matchingColor ? "现在按颜色接近程度排序，点一下换颜色" : "选一个颜色，素材按接近程度排序"
+        ToolTip.text: app.matchingColor ? "现在按颜色接近程度排序，点一下换颜色" : "按颜色排序：选一个颜色，素材按接近程度排列"
         onClicked: picker.visible ? picker.close() : picker.open()
 
         background: Rectangle {
@@ -68,6 +71,7 @@ Item {
                     }
                 }
                 Text {
+                    visible: !root.compact
                     text: app.matchingColor ? "按颜色" : "颜色"
                     color: app.matchingColor ? Theme.accentInk : Theme.textBody
                     font: button.font
@@ -105,7 +109,12 @@ Item {
         id: picker
         y: root.height + 6
         padding: 12
+        // The popup takes the keyboard while it is open: Tab walks through the
+        // colours, Enter or Space picks one, Esc closes.
+        focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+        onOpened: presetRepeater.itemAt(0).forceActiveFocus(Qt.TabFocusReason)
+        onClosed: button.forceActiveFocus(Qt.TabFocusReason)
 
         background: Rectangle {
             color: Theme.raised
@@ -126,30 +135,34 @@ Item {
                 rowSpacing: 8
                 columnSpacing: 8
                 Repeater {
+                    id: presetRepeater
                     model: root.presets
-                    Rectangle {
+                    AbstractButton {
                         id: preset
                         required property var modelData
                         readonly property bool chosen: app.matchingColor && Qt.colorEqual(app.matchColor, modelData.color)
                         implicitWidth: 30
                         implicitHeight: 30
-                        radius: 15
-                        color: modelData.color
-                        border.width: chosen ? 2 : 1
-                        border.color: chosen ? Theme.accent : presetArea.containsMouse ? Theme.textPrimary : Theme.borderStrong
+                        focusPolicy: Qt.StrongFocus
                         Accessible.name: modelData.name
-                        ToolTip.visible: presetArea.containsMouse
+                        ToolTip.visible: hovered
                         ToolTip.delay: 400
                         ToolTip.text: modelData.name
-                        MouseArea {
-                            id: presetArea
-                            anchors.fill: parent
-                            hoverEnabled: true
+                        Keys.onReturnPressed: clicked()
+                        Keys.onEnterPressed: clicked()
+                        onClicked: {
+                            app.matchColor = modelData.color
+                            picker.close()
+                        }
+                        background: Rectangle {
+                            radius: width / 2
+                            color: preset.modelData.color
+                            border.width: preset.chosen || preset.visualFocus ? 2 : 1
+                            border.color: preset.chosen || preset.visualFocus ? Theme.accent
+                                : preset.hovered ? Theme.textPrimary : Theme.borderStrong
+                        }
+                        HoverHandler {
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                app.matchColor = preset.modelData.color
-                                picker.close()
-                            }
                         }
                     }
                 }

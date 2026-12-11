@@ -53,9 +53,13 @@ AppController::AppController(const QString &dataDirectory, QObject *parent)
     connect(&library_, &Library::assetsUpdated, this, &AppController::sidebarChanged);
     connect(model_, &AssetListModel::selectionChanged, this, &AppController::currentChanged);
     connect(&thumbnails_, &ThumbnailService::ready, this,
-            [this](qint64 assetId, const QString &, int width, int height, const QString &format,
+            [this](qint64 assetId, const QString &file, int width, int height, const QString &format,
                    const QString &colors) {
                 const Asset *asset = library_.asset(assetId);
+                // A thumbnail of an earlier version of the file (it was replaced
+                // while the job ran) says nothing about the file as it is now.
+                if (asset && thumbnails_.cachePath(*asset) != file)
+                    return;
                 if (asset && (asset->width != width || asset->height != height || !asset->error.isEmpty()
                               || (asset->colors.isEmpty() && !colors.isEmpty())))
                     library_.setImageInfo(assetId, width, height, format, {}, colors);
@@ -482,44 +486,65 @@ void AppController::scanFinished(qint64 folderId, const QString &path, const Sca
     applyLegacyMarks(library_);
     watcher_.watch(folderId, result.directories);
     requestThumbnails(folderId);
-    fillMissingColors();
+    fillMissingColors(folderId);
 }
 
 // Pictures whose thumbnail was made before colours were recorded get theirs
-// from that thumbnail: no image is decoded again. Reading thousands of small
-// pictures still takes a while, so it happens on other threads, in portions.
-void AppController::fillMissingColors()
+// from that thumbnail: no image is decoded again. Looking for and reading
+// thousands of small pictures takes a while, so both happen on other threads,
+// in portions. `folderId` 0 means every folder.
+void AppController::fillMissingColors(qint64 folderId)
 {
     if (!library_.isOpen())
         return;
-    using Portion = QVector<QPair<qint64, QString>>; // asset id, thumbnail file
-    QVector<Portion> portions;
+    QVector<QVector<Asset>> portions;
     for (const Asset &asset : library_.assets()) {
-        if (!asset.colors.isEmpty() || asset.missing || !asset.error.isEmpty() || colorJobs_.contains(asset.id)
-            || !thumbnails_.isCached(asset))
+        if ((folderId != 0 && asset.folderId != folderId) || !asset.colors.isEmpty() || asset.missing
+            || !asset.error.isEmpty() || colorJobs_.contains(asset.id))
             continue;
         if (portions.isEmpty() || portions.last().size() >= 200)
-            portions.append(Portion());
-        portions.last().append({asset.id, thumbnails_.cachePath(asset)});
+            portions.append(QVector<Asset>());
+        // Only what names the file and its version travels to the other thread.
+        Asset wanted;
+        wanted.id = asset.id;
+        wanted.path = asset.path;
+        wanted.size = asset.size;
+        wanted.modified = asset.modified;
+        portions.last().append(wanted);
         colorJobs_.insert(asset.id);
     }
     const QPointer<AppController> self(this);
-    for (const Portion &portion : std::as_const(portions)) {
-        QThreadPool::globalInstance()->start([self, portion] {
-            QVector<QPair<qint64, QString>> found;
-            for (const auto &[id, file] : portion)
-                found.append({id, encodeSignature(colorSignature(QImage(file)))});
+    const QString cache = thumbnails_.cacheDirectory();
+    for (const QVector<Asset> &portion : std::as_const(portions)) {
+        QThreadPool::globalInstance()->start([self, cache, portion] {
+            QVector<ColorResult> found;
+            for (const Asset &asset : portion) {
+                const QString file = ThumbnailService::cachePathIn(cache, asset);
+                // No thumbnail yet: its colours will come with it.
+                const QImage picture = QFileInfo::exists(file) ? QImage(file) : QImage();
+                found.append({asset.id, file, encodeSignature(colorSignature(picture))});
+            }
             QMetaObject::invokeMethod(qApp, [self, found] {
-                if (!self)
-                    return;
-                for (const auto &entry : found)
-                    self->colorJobs_.remove(entry.first);
-                // Ids that are gone by now and pictures that could not be read are skipped.
-                if (self->library_.isOpen())
-                    self->library_.setColors(found);
+                if (self)
+                    self->applyColorResults(found);
             });
         });
     }
+}
+
+void AppController::applyColorResults(const QVector<ColorResult> &results)
+{
+    QVector<QPair<qint64, QString>> current;
+    for (const ColorResult &result : results) {
+        colorJobs_.remove(result.id);
+        const Asset *asset = library_.asset(result.id);
+        // The file may have been replaced since the thumbnail was read: then
+        // these are the colours of what it used to be.
+        if (asset && !result.colors.isEmpty() && thumbnails_.cachePath(*asset) == result.file)
+            current.append({result.id, result.colors});
+    }
+    if (library_.isOpen())
+        library_.setColors(current);
 }
 
 void AppController::requestThumbnails(qint64 folderId)

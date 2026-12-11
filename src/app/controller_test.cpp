@@ -1,6 +1,7 @@
 #include "app_controller.h"
 #include "file_controller.h"
 #include "self_test.h"
+#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -308,6 +309,29 @@ int runControllerSelfTest(QGuiApplication &)
               "older libraries get their colours from the thumbnails already made");
         reopened.setMatchColor(QColor("#5b9bea"));
         check(reopened.assets()->idAt(0) == blue, "and can be ordered by colour too");
+
+        // The blue file is replaced by an orange one of the same name. Colours
+        // read from the thumbnail of what it used to be must not come back.
+        const QString oldThumbnail = reopened.thumbnailFile(blue);
+        const QString oldColours = encodeSignature(reopened.library()->asset(blue)->colors);
+        writePicture(folder + "/c_blue.hdr", char(255), char(128), char(26));
+        {
+            QFile replaced(folder + "/c_blue.hdr");
+            replaced.open(QIODevice::ReadWrite);
+            replaced.setFileTime(QDateTime::currentDateTime().addSecs(90), QFileDevice::FileModificationTime);
+        }
+        reopened.rescanAll();
+        check(waitUntil([&] {
+                  const Asset *asset = reopened.library()->asset(blue);
+                  return asset && !asset->colors.isEmpty() && encodeSignature(asset->colors) != oldColours;
+              }, 60000), "a replaced file gets new colours");
+        const QString newColours = encodeSignature(reopened.library()->asset(blue)->colors);
+        reopened.applyColorResults({{blue, oldThumbnail, oldColours}});
+        check(encodeSignature(reopened.library()->asset(blue)->colors) == newColours,
+              "colours of the file's earlier version, arriving late, are dropped");
+        reopened.applyColorResults({{blue, reopened.thumbnailFile(blue), oldColours}});
+        check(encodeSignature(reopened.library()->asset(blue)->colors) == oldColours,
+              "colours read from the current thumbnail are taken");
     }
 
     // --- Data folder (last: the library is closed by it) ---

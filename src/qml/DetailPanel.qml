@@ -390,9 +390,11 @@ Rectangle {
                             id: swatch
                             required property var modelData
                             required property int index
-                            // Every colour stays wide enough to click.
-                            width: Math.max(18, (swatchRow.width - swatchRow.spacing * (root.asset.colors.length - 1))
-                                            * modelData.share / 100)
+                            // Every colour first gets enough width to be clicked;
+                            // what is left of the row is shared out by area.
+                            readonly property int count: root.hasAsset && root.asset.colors !== undefined ? root.asset.colors.length : 1
+                            readonly property real spare: swatchRow.width - swatchRow.spacing * (count - 1) - 18 * count
+                            width: 18 + Math.max(0, spare) * modelData.share / 100
                             height: 22
                             radius: 5
                             color: modelData.color
