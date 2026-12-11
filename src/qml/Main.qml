@@ -13,12 +13,16 @@ ApplicationWindow {
 
     function openAsset(assetId) {
         clearPreviewTimer.stop()
+        // Coming from the library the controls always show, also when the
+        // last preview was left in clean mode a moment ago.
+        previewPage.hudHidden = false
         previewPage.showAsset(assetId)
         pages.currentIndex = 1
         previewPage.forceActiveFocus()
     }
     function openFile(url) {
         clearPreviewTimer.stop()
+        previewPage.hudHidden = false
         previewPage.showFile(url)
         pages.currentIndex = 1
         previewPage.forceActiveFocus()
@@ -43,6 +47,8 @@ ApplicationWindow {
                 previewPage.clear()
         }
     }
+
+    onClosing: libraryPage.savePending()
 
     width: 1440
     height: 860
@@ -104,14 +110,22 @@ ApplicationWindow {
 
         LibraryPage {
             id: libraryPage
+            objectName: "libraryPage"
             anchors.fill: parent
             focus: true
             visible: pages.currentIndex === 0 || previewPage.opacity < 1
             enabled: pages.currentIndex === 0
             onOpenRequested: assetId => window.openAsset(assetId)
+            // A dialog that stepped aside for the preview has closed; closing can
+            // give the keyboard back to the library, and the preview needs it.
+            onDialogClosed: {
+                if (pages.currentIndex === 1)
+                    previewPage.forceActiveFocus()
+            }
         }
         PreviewPage {
             id: previewPage
+            objectName: "previewPage"
             anchors.fill: parent
             z: 1
             opacity: pages.currentIndex === 1 ? 1 : 0

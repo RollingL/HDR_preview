@@ -35,24 +35,9 @@ Dialog {
         }
     }
 
-    exit: Transition {
-        ParallelAnimation {
-            NumberAnimation {
-                property: "opacity"
-                from: 1.0
-                to: 0.0
-                duration: 110
-                easing.type: Easing.InCubic
-            }
-            NumberAnimation {
-                property: "scale"
-                from: 1.0
-                to: 0.97
-                duration: 110
-                easing.type: Easing.InCubic
-            }
-        }
-    }
+    // No fade-out: Qt hands the keyboard back to where it was before the dialog
+    // only once an exit transition has ended, taking it from whatever the user
+    // (or the preview that opened meanwhile) focused in between.
 
     Overlay.modal: Rectangle {
         color: "#aa000000"

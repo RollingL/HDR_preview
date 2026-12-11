@@ -1,0 +1,419 @@
+#include "app_controller.h"
+#include "file_controller.h"
+#include "self_test.h"
+#include <QDir>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QFile>
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQmlProperty>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include <QTemporaryDir>
+#include <QTextStream>
+#include <QTimer>
+#include <functional>
+#include <qpa/qwindowsysteminterface.h>
+
+namespace hdr {
+
+namespace {
+
+// The window under test and the few ways the test touches it: real mouse and
+// key events through the window system, properties read back from the items.
+struct Bench {
+    QQuickWindow *window = nullptr;
+    int failures = 0;
+
+    void wait(int ms) const
+    {
+        QEventLoop loop;
+        QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+        loop.exec();
+    }
+    bool waitUntil(const std::function<bool()> &condition, int timeoutMs = 20000) const
+    {
+        QElapsedTimer timer;
+        timer.start();
+        while (!condition()) {
+            if (timer.elapsed() > timeoutMs)
+                return false;
+            wait(20);
+        }
+        return true;
+    }
+    void check(bool condition, const QString &what)
+    {
+        if (condition)
+            return;
+        ++failures;
+        QTextStream(stderr) << "FAIL: " << what << '\n';
+    }
+
+    // Looks through the visual tree, where delegates and popups' contents are too.
+    static void collect(QQuickItem *from, const QString &name, QList<QQuickItem *> &found)
+    {
+        if (from->objectName() == name)
+            found.append(from);
+        for (QQuickItem *child : from->childItems())
+            collect(child, name, found);
+    }
+    QList<QQuickItem *> items(const QString &name) const
+    {
+        QList<QQuickItem *> found;
+        collect(window->contentItem(), name, found);
+        return found;
+    }
+    QQuickItem *item(const QString &name) const
+    {
+        return items(name).value(0);
+    }
+    static QVariant read(QObject *object, const char *property)
+    {
+        return QQmlProperty::read(object, QString::fromLatin1(property));
+    }
+    static QPointF centre(const QQuickItem *item)
+    {
+        return item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+    }
+
+    void mouse(QEvent::Type type, QPointF at, Qt::MouseButtons held, Qt::MouseButton button,
+               Qt::KeyboardModifiers modifiers = {}) const
+    {
+        QWindowSystemInterface::handleMouseEvent(window, at, window->mapToGlobal(at), held, button, type, modifiers);
+        QCoreApplication::processEvents();
+    }
+    void press(QPointF at, Qt::KeyboardModifiers modifiers = {}) const
+    {
+        mouse(QEvent::MouseMove, at, {}, Qt::NoButton, modifiers);
+        mouse(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton, modifiers);
+    }
+    void move(QPointF at) const
+    {
+        mouse(QEvent::MouseMove, at, Qt::LeftButton, Qt::NoButton);
+    }
+    void release(QPointF at, Qt::KeyboardModifiers modifiers = {}) const
+    {
+        mouse(QEvent::MouseButtonRelease, at, {}, Qt::LeftButton, modifiers);
+    }
+    void click(QPointF at, Qt::KeyboardModifiers modifiers = {}) const
+    {
+        press(at, modifiers);
+        release(at, modifiers);
+    }
+    // Shortcuts first, as the window system does, then the focused item.
+    void key(int code, Qt::KeyboardModifiers modifiers = {}, const QString &text = {}) const
+    {
+        if (!QWindowSystemInterface::handleShortcutEvent(window, 0, code, modifiers, 0, 0, 0, text)) {
+            QWindowSystemInterface::handleKeyEvent(window, QEvent::KeyPress, code, modifiers, text);
+            QWindowSystemInterface::handleKeyEvent(window, QEvent::KeyRelease, code, modifiers, text);
+        }
+        QCoreApplication::processEvents();
+    }
+    bool focusIsIn(const QQuickItem *ancestor) const
+    {
+        for (const QQuickItem *at = window->activeFocusItem(); at; at = at->parentItem()) {
+            if (at == ancestor)
+                return true;
+        }
+        return false;
+    }
+};
+
+void writeFile(const QString &path, const QByteArray &contents)
+{
+    QFile file(path);
+    if (file.open(QIODevice::WriteOnly))
+        file.write(contents);
+}
+
+// A tiny Radiance picture of one colour; rows this narrow are stored unpacked.
+void writePicture(const QString &path, char red, char green, char blue)
+{
+    QByteArray contents("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 4\n");
+    for (int pixel = 0; pixel < 8; ++pixel)
+        contents.append(red).append(green).append(blue).append(char(128));
+    writeFile(path, contents);
+}
+
+// Every control of the toolbar keeps its full size inside the toolbar and
+// none lies over the next one.
+bool toolbarFits(const QQuickItem *toolbarRow)
+{
+    qreal edge = 0;
+    for (const QQuickItem *child : toolbarRow->childItems()) {
+        if (!child->isVisible())
+            continue;
+        if (child->x() < edge - 0.5 || child->x() + child->width() > toolbarRow->width() + 0.5)
+            return false;
+        if (child->implicitWidth() > 0 && child->width() < child->implicitWidth() - 0.5)
+            return false;
+        edge = child->x() + child->width();
+    }
+    return true;
+}
+
+} // namespace
+
+int runInterfaceSelfTest(QGuiApplication &app)
+{
+    QTemporaryDir data, material;
+    const QString folder = QDir(material.path()).canonicalPath();
+    writePicture(folder + "/a_orange.hdr", char(255), char(128), char(26));
+    writePicture(folder + "/b_green.hdr", char(40), char(200), char(40));
+    writePicture(folder + "/c_blue.hdr", char(26), char(77), char(255));
+    // Two identical files, for the duplicate search.
+    writePicture(folder + "/d_grey.hdr", char(128), char(128), char(128));
+    writePicture(folder + "/e_grey.hdr", char(128), char(128), char(128));
+
+    AppController controller(data.path());
+    FileController files(&controller);
+    files.countDragsForTest();
+    controller.addFolder(QUrl::fromLocalFile(folder));
+
+    QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("app", &controller);
+    engine.rootContext()->setContextProperty("files", &files);
+    engine.loadFromModule("HDRShelf", "Main");
+    Bench bench;
+    bench.window = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+    if (!bench.window)
+        return 1;
+    QQuickWindow *window = bench.window;
+    window->resize(1440, 860);
+    window->requestActivate();
+    const auto check = [&](bool condition, const char *what) { bench.check(condition, QString::fromUtf8(what)); };
+    check(bench.waitUntil([&] { return !controller.busy() && controller.totalCount() == 5 && window->isActive(); }, 60000),
+          "the scratch library is ready and the window has the keyboard");
+    bench.wait(300);
+
+    QQuickItem *library = bench.item("libraryPage");
+    QQuickItem *preview = bench.item("previewPage");
+    QQuickItem *detailToggle = bench.item("detailToggle");
+    QQuickItem *viewSwitch = bench.item("viewSwitch");
+    QQuickItem *search = bench.item("searchField");
+    QQuickItem *colorButton = bench.item("colorButton");
+    QObject *picker = window->findChild<QObject *>("colorPicker");
+    QObject *duplicates = window->findChild<QObject *>("duplicatesDialog");
+    QQuickItem *toast = bench.item("toast");
+    if (!library || !preview || !detailToggle || !viewSwitch || !search || !colorButton || !picker || !duplicates || !toast) {
+        QTextStream(stderr) << "FAIL: an item the test looks for by name is missing\n";
+        return 1;
+    }
+    const auto libraryValue = [&](const char *name) { return Bench::read(library, name); };
+    const auto setLibrary = [&](const char *name, const QVariant &value) {
+        QQmlProperty::write(library, QString::fromLatin1(name), value);
+    };
+    const auto previewShowing = [&] { return preview->isEnabled(); };
+    const qint64 orange = controller.assets()->idAt(0);
+    const qint64 green = controller.assets()->idAt(1);
+
+    // --- Toolbar: the view switch and the detail panel's button always show ---
+    {
+        setLibrary("paneDragging", true); // No sliding panels while measuring.
+        int bad = 0;
+        QString firstBad;
+        for (int panes = 0; panes < 2; ++panes) {
+            setLibrary("sidebarWidth", panes ? 340 : 236);
+            setLibrary("detailWidth", panes ? 400 : 300);
+            for (int width = 1040; width <= 1700; width += 12) {
+                window->resize(width, 700);
+                for (int state = 0; state < 8; ++state) {
+                    if (state & 1)
+                        controller.setMatchColor(QColor("#5b9bea"));
+                    else
+                        controller.clearMatchColor();
+                    setLibrary("listMode", bool(state & 2));
+                    setLibrary("detailOpen", !(state & 4));
+                    bench.wait(8);
+                    if (toolbarFits(detailToggle->parentItem()) && detailToggle->isVisible() && viewSwitch->isVisible())
+                        continue;
+                    if (bad++ == 0)
+                        firstBad = QString("width %1, state %2, panes %3").arg(width).arg(state).arg(panes);
+                }
+            }
+        }
+        bench.check(bad == 0, QString("the toolbar fits at every width (%1 layouts do not, first: %2)").arg(bad).arg(firstBad));
+        controller.clearMatchColor();
+        setLibrary("listMode", false);
+        setLibrary("detailOpen", true);
+        setLibrary("sidebarWidth", 236);
+        setLibrary("detailWidth", 300);
+        setLibrary("paneDragging", false);
+        window->resize(1440, 860);
+        bench.wait(400);
+    }
+
+    // --- The star on a thumbnail takes plain clicks and nothing else ---
+    {
+        QQuickItem *star = nullptr;
+        for (QQuickItem *candidate : bench.items("favoriteStar")) {
+            if (Bench::read(candidate->parentItem(), "index").toInt() == 1)
+                star = candidate;
+        }
+        check(star, "the second thumbnail has a star");
+        if (star) {
+            const QPointF at = Bench::centre(star);
+            const auto isFavorite = [&] { return controller.library()->asset(green)->favorite; };
+            controller.assets()->select(0);
+            bench.click(at);
+            bench.wait(350); // Past the double-click interval.
+            check(isFavorite() && controller.assets()->currentId() == orange && controller.assets()->selectionCount() == 1,
+                  "a click on the star makes a favourite and leaves the selection alone");
+            check(Bench::read(toast, "active").toBool(), "and says so");
+            bench.wait(450);
+            bench.click(at);
+            bench.wait(450);
+            check(!isFavorite(), "another click takes it back");
+
+            bench.click(at, Qt::ShiftModifier);
+            bench.wait(450);
+            check(!isFavorite() && controller.assets()->selectionCount() == 2, "Shift + click on the star extends the selection");
+
+            controller.assets()->select(0);
+            bench.click(at);
+            bench.click(at);
+            bench.wait(400);
+            check(previewShowing() && !isFavorite(), "a double-click on the star opens the preview and changes no favourite");
+            QMetaObject::invokeMethod(window, "closePreview");
+            bench.wait(400);
+
+            bench.press(at);
+            bench.move(at + QPointF(-20, 12));
+            bench.move(at + QPointF(-40, 24));
+            bench.release(at + QPointF(-40, 24));
+            bench.wait(100);
+            check(files.dragsForTest() == 1 && !isFavorite(), "a drag that starts on the star takes the file along");
+
+            // Another connection holds the database: the change cannot be saved.
+            bench.wait(1800); // The toast of an earlier click is gone.
+            {
+                QSqlDatabase other = QSqlDatabase::addDatabase("QSQLITE", "interface-test-lock");
+                other.setDatabaseName(data.path() + "/library.sqlite");
+                check(other.open() && QSqlQuery(other).exec("BEGIN IMMEDIATE"), "a second connection takes the write lock");
+                bench.click(at);
+                bench.wait(450);
+                check(!isFavorite() && !Bench::read(toast, "active").toBool(), "a favourite that was not saved is not announced");
+                QSqlQuery(other).exec("ROLLBACK");
+                other.close();
+            }
+            QSqlDatabase::removeDatabase("interface-test-lock");
+        }
+    }
+
+    // --- The colour picker gives the keyboard back without taking it again ---
+    {
+        const auto pickerOpen = [&] { return Bench::read(picker, "opened").toBool(); };
+        bench.click(Bench::centre(colorButton));
+        check(bench.waitUntil(pickerOpen, 2000), "a click opens the colour picker");
+        bench.click(Bench::centre(search));
+        bench.wait(400); // Longer than the picker's fade-out.
+        bench.key(Qt::Key_A, {}, "a");
+        bench.key(Qt::Key_B, {}, "b");
+        check(Bench::read(search, "text").toString() == "ab", "a click on the search box while the picker is open lets one type there");
+        controller.setSearch({});
+
+        bench.click(Bench::centre(colorButton));
+        check(bench.waitUntil(pickerOpen, 2000), "the picker opens again");
+        bench.wait(200);
+        bench.key(Qt::Key_Escape);
+        bench.key(Qt::Key_Tab);
+        bench.wait(400);
+        check(!pickerOpen() && !bench.focusIsIn(colorButton), "Esc and then Tab moves on from the colour button");
+
+        bench.click(Bench::centre(colorButton));
+        check(bench.waitUntil(pickerOpen, 2000), "the picker opens a third time");
+        bench.wait(200);
+        bench.key(Qt::Key_Tab);
+        bench.key(Qt::Key_Return);
+        bench.wait(400);
+        check(controller.matchingColor() && controller.matchColor() == QColor("#1f3f7a") && !pickerOpen(),
+              "Tab and Enter pick the second colour");
+        check(bench.focusIsIn(colorButton), "and the keyboard is back on the colour button");
+        controller.clearMatchColor();
+    }
+
+    // --- Panel widths are saved the moment the drag ends ---
+    {
+        QQuickItem *sidebarHandle = bench.item("sidebarHandle");
+        QQuickItem *detailHandle = bench.item("detailHandle");
+        check(sidebarHandle && detailHandle, "both dividers are there");
+        if (sidebarHandle && detailHandle) {
+            QPointF at = Bench::centre(sidebarHandle);
+            bench.press(at);
+            bench.move(at + QPointF(20, 0));
+            bench.move(at + QPointF(40, 0));
+            bench.release(at + QPointF(40, 0));
+            check(controller.preference("sidebarWidth", "") == "276", "the sidebar's width is saved on release");
+
+            at = Bench::centre(detailHandle);
+            bench.press(at);
+            bench.move(at + QPointF(-30, 0));
+            bench.key(Qt::Key_I, Qt::ControlModifier); // Folds the panel away mid-drag.
+            bench.release(at + QPointF(-30, 0));
+            bench.wait(300);
+            check(!libraryValue("detailOpen").toBool() && !libraryValue("paneDragging").toBool(),
+                  "folding the panel away during a drag ends the drag");
+            bench.key(Qt::Key_I, Qt::ControlModifier);
+            bench.wait(300);
+            check(libraryValue("detailOpen").toBool(), "Ctrl+I brings the panel back");
+        }
+    }
+
+    // --- Opening and leaving the preview ---
+    {
+        QMetaObject::invokeMethod(window, "openAsset", Q_ARG(QVariant, orange));
+        bench.key(Qt::Key_I, Qt::ControlModifier); // While the preview still fades in.
+        bench.wait(400);
+        check(libraryValue("detailOpen").toBool(), "Ctrl+I belongs to the library, not to the preview fading in");
+        bench.key(Qt::Key_H);
+        check(Bench::read(preview, "hudHidden").toBool(), "H hides the preview's controls");
+        bench.key(Qt::Key_Escape);
+        check(!previewShowing(), "Esc leaves the preview");
+        QMetaObject::invokeMethod(window, "openAsset", Q_ARG(QVariant, green)); // Before the fade-out ends.
+        bench.wait(400);
+        check(previewShowing() && !Bench::read(preview, "hudHidden").toBool(), "the next preview starts with its controls showing");
+        bench.key(Qt::Key_Escape);
+        bench.wait(400);
+    }
+
+    // --- The duplicates dialog steps aside for the preview ---
+    {
+        const auto dialogOpen = [&] { return Bench::read(duplicates, "opened").toBool(); };
+        QMetaObject::invokeMethod(duplicates, "open");
+        files.findDuplicates();
+        check(bench.waitUntil([&] { return !files.busy() && files.duplicateGroups().size() == 1 && dialogOpen(); }),
+              "the two identical files are found");
+        files.markDuplicate(0, 1, true);
+        const qint64 copy = files.duplicateGroups().value(0).toMap().value("files").toList().value(0).toMap().value("id").toLongLong();
+
+        QMetaObject::invokeMethod(duplicates, "openRequested", Q_ARG(QVariant, copy));
+        bench.wait(500); // The dialog has faded out, the preview has faded in.
+        check(previewShowing() && bench.focusIsIn(preview), "the preview has the keyboard once the dialog is gone");
+        bench.key(Qt::Key_Escape);
+        bench.wait(500);
+        check(!previewShowing() && dialogOpen() && files.markedCount() == 1, "Esc returns to the dialog with its results");
+
+        // Back again before the dialog has finished fading out.
+        QMetaObject::invokeMethod(duplicates, "openRequested", Q_ARG(QVariant, copy));
+        bench.wait(20);
+        QMetaObject::invokeMethod(window, "closePreview");
+        bench.wait(500);
+        check(dialogOpen() && files.duplicateGroups().size() == 1, "a quick return keeps the results too");
+        QMetaObject::invokeMethod(duplicates, "close");
+        bench.wait(500);
+        check(!dialogOpen() && files.duplicateGroups().isEmpty() && files.markedCount() == 0,
+              "closing the dialog afterwards clears results and ticks");
+    }
+
+    QTextStream(bench.failures ? stderr : stdout)
+        << (bench.failures ? "interface test FAILED\n" : "interface test passed\n");
+    Q_UNUSED(app)
+    return bench.failures ? 1 : 0;
+}
+
+} // namespace hdr

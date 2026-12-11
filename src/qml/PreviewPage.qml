@@ -346,7 +346,8 @@ FocusScope {
         anchors.leftMargin: 14
         anchors.topMargin: 8
         radius: 7
-        opacity: root.hudHidden ? 0 : 1
+        // Clean mode hides progress and plain facts, never a warning.
+        opacity: root.hudHidden && !preview.degraded && preview.status !== PreviewItem.Error ? 0 : 1
         // The plain texture facts are only for wide windows; progress and warnings always show.
         visible: stateText.text !== "" && (!preview.sharp || root.width > 1560) && opacity > 0.01
         implicitWidth: stateRow.implicitWidth + 20

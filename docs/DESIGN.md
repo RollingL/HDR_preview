@@ -35,4 +35,4 @@ HDR Shelf 1.0 采用「暗房曜石 × 测光琥珀（Obsidian Amber）」深色
 
 - **设置窗口**：左侧导航（L1）与右侧内容区（L1.5）拉开明暗层次，切页带柔和淡入，设置项按分组圆角卡片排版，“清空数据”采用柔红警示样式。
 - **查重窗口**：每组重复文件带独立分组表头，未勾选文件显示绿色“保留原件”徽章，已勾选文件显示红色删除线与“移入回收站”徽章。
-- **基础控件与动效**：全部自定义控件位于 `src/qml/`（`HsButton`、`HsCheckBox` 矢量对勾、`HsComboBox`、`HsTextField`、`HsSlider`、`HsProgressBar`、`HsScrollBar`、`HsToolTip` 暗色圆角提示气泡、`HsToast` 轻量反馈条、`Chip`、`Icon`、`HsMenu*`、`HsDialog`、`HsMessage`、`ColorMatchButton`），统一 110–180ms `OutCubic` 克制微交互与弹窗/弹层进出场过渡。
+- **基础控件与动效**：全部自定义控件位于 `src/qml/`（`HsButton`、`HsCheckBox` 矢量对勾、`HsComboBox`、`HsTextField`、`HsSlider`、`HsProgressBar`、`HsScrollBar`、`HsToolTip` 暗色圆角提示气泡、`HsToast` 轻量反馈条、`Chip`、`Icon`、`HsMenu*`、`HsDialog`、`HsMessage`、`ColorMatchButton`），统一 110–180ms `OutCubic` 克制微交互与弹窗/弹层进场过渡。会拿走键盘焦点的弹层（对话框、菜单、下拉框、取色面板）不做退场过渡：Qt 要等退场过渡结束才归还焦点，会抢走用户这期间点到的控件。改动界面交互后跑 `--interface-test`。

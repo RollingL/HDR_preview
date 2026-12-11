@@ -277,6 +277,10 @@ void FileController::dragSelection()
     // Not while files are being copied or cleaned up.
     if (urls.isEmpty() || dragging_ || busy_)
         return;
+    if (countDrags_) {
+        ++dragCount_;
+        return;
+    }
     auto *data = new QMimeData;
     data->setUrls(urls);
     auto *drag = new QDrag(this); // Deletes itself (and the data) when done.

@@ -11,6 +11,7 @@ FocusScope {
     property int tileSize: 200
     // One asset per line with its facts in columns, instead of large thumbnails.
     property bool listMode: false
+    // Filters that hide assets. Ordering by colour is not one of them.
     property bool hasActiveFilters: false
     signal openRequested(var assetId)
     signal newCollectionRequested()
@@ -311,7 +312,7 @@ FocusScope {
                 return width >= 1536 ? formatCode + " · " + Math.round(width / 1024) + "K" : formatCode
             }
             readonly property string facts: parts.slice(-2).join(" · ")
-            readonly property bool tileHovered: tileMouse.containsMouse || favMouse.containsMouse
+            readonly property bool tileHovered: tileMouse.containsMouse
 
             width: grid.cellWidth
             height: grid.cellHeight
@@ -675,12 +676,31 @@ FocusScope {
                 preventStealing: true
                 property point pressedAt
                 property bool dragStarted: false
+                // The star takes plain clicks only. Dragging, double-clicking and
+                // Ctrl / Shift selection that start on it work as anywhere on the tile.
+                // dragStarted is cleared on release, before the click arrives.
+                property bool dragged: false
+                property bool starPressed: false
+                property bool starToggled: false
+                readonly property bool overStar: containsMouse && onStar(mouseX, mouseY)
+                function onStar(x, y) {
+                    return favBadge.visible && x >= favBadge.x && x < favBadge.x + favBadge.width
+                        && y >= favBadge.y && y < favBadge.y + favBadge.height
+                }
+                function toggleFavorite() {
+                    const next = !tile.favorite
+                    // Says so only once it is saved; a failure shows in the status bar.
+                    if (app.setFavorite(tile.assetId, next))
+                        root.feedback(next ? "已加入收藏" : "已取消收藏")
+                }
+                cursorShape: overStar ? Qt.PointingHandCursor : Qt.ArrowCursor
                 onPositionChanged: event => {
                     if (!(event.buttons & Qt.LeftButton) || dragStarted || tile.missing)
                         return
                     if (Math.abs(event.x - pressedAt.x) + Math.abs(event.y - pressedAt.y) < 12)
                         return
                     dragStarted = true
+                    dragged = true
                     if (!tile.selected)
                         app.assets.select(tile.index)
                     files.dragSelection()
@@ -689,7 +709,13 @@ FocusScope {
                 onPressed: event => {
                     pressedAt = Qt.point(event.x, event.y)
                     dragStarted = false
+                    dragged = false
                     grid.forceActiveFocus()
+                    starPressed = event.button === Qt.LeftButton && onStar(event.x, event.y)
+                        && !(event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))
+                    // A click on the star leaves the selection alone.
+                    if (starPressed)
+                        return
                     if (event.button === Qt.RightButton) {
                         if (!tile.selected)
                             app.assets.select(tile.index)
@@ -704,21 +730,35 @@ FocusScope {
                                       event.modifiers & Qt.ShiftModifier)
                 }
                 onClicked: event => {
+                    if (starPressed && !dragged) {
+                        starToggled = true
+                        toggleFavorite()
+                        return
+                    }
                     // A plain click on one of several selected tiles narrows the selection to it.
-                    if (event.button === Qt.LeftButton && !dragStarted && app.assets.selectionCount > 1
+                    if (event.button === Qt.LeftButton && !dragged && app.assets.selectionCount > 1
                             && !(event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)))
                         app.assets.select(tile.index)
                 }
                 onDoubleClicked: event => {
-                    if (event.button === Qt.LeftButton && !tile.missing)
-                        root.openRequested(tile.assetId)
+                    if (event.button !== Qt.LeftButton || tile.missing)
+                        return
+                    // The first click of a double-click on the star toggled it: put that back.
+                    if (starPressed && starToggled) {
+                        starToggled = false
+                        app.setFavorite(tile.assetId, !tile.favorite)
+                    }
+                    if (starPressed && !tile.selected)
+                        app.assets.select(tile.index)
+                    root.openRequested(tile.assetId)
                 }
             }
 
-            // Quick favourite toggle placed above tileMouse at the top-right corner of
-            // the frameless image so hovering reveals a hollow star without blocking drag-out.
+            // Quick favourite toggle at the top-right corner of the image. It only draws;
+            // tileMouse handles the mouse (see starPressed there).
             Rectangle {
                 id: favBadge
+                objectName: "favoriteStar"
                 anchors.right: parent.right
                 anchors.rightMargin: 15
                 anchors.top: parent.top
@@ -729,10 +769,10 @@ FocusScope {
                 radius: 12
                 opacity: tile.favorite ? 1 : tile.tileHovered ? 0.92 : 0
                 visible: !root.listMode && !tile.missing
-                scale: favMouse.pressed ? 0.88 : favMouse.containsMouse ? 1.08 : 1.0
-                color: favMouse.containsMouse ? "#dc1a1d24" : "#b80c0d10"
+                scale: tileMouse.overStar ? (tileMouse.pressed ? 0.88 : 1.08) : 1.0
+                color: tileMouse.overStar ? "#dc1a1d24" : "#b80c0d10"
                 border.width: 1
-                border.color: tile.favorite ? Theme.accentLine : favMouse.containsMouse ? Theme.borderStrong : "#24ffffff"
+                border.color: tile.favorite ? Theme.accentLine : tileMouse.overStar ? Theme.borderStrong : "#24ffffff"
 
                 Behavior on opacity {
                     NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
@@ -748,25 +788,13 @@ FocusScope {
                     anchors.centerIn: parent
                     name: "star"
                     filled: tile.favorite
-                    color: tile.favorite || favMouse.containsMouse ? Theme.sun : Theme.textPrimary
+                    color: tile.favorite || tileMouse.overStar ? Theme.sun : Theme.textPrimary
                     size: 12
-                }
-
-                MouseArea {
-                    id: favMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        const next = !tile.favorite
-                        app.setFavorite(tile.assetId, next)
-                        root.feedback(next ? "已加入收藏" : "已取消收藏")
-                    }
                 }
 
                 HsToolTip {
                     parent: favBadge
-                    visible: favMouse.containsMouse
+                    visible: tileMouse.overStar && !tileMouse.pressed
                     delay: 450
                     text: tile.favorite ? "取消收藏" : "加入收藏"
                 }

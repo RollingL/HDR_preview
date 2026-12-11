@@ -97,15 +97,7 @@ ComboBox {
             }
         }
 
-        exit: Transition {
-            NumberAnimation {
-                property: "opacity"
-                from: 1.0
-                to: 0.0
-                duration: 90
-                easing.type: Easing.InCubic
-            }
-        }
+        // No fade-out, for the keyboard focus: see HsDialog.
 
         contentItem: ListView {
             clip: true

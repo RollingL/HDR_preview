@@ -250,6 +250,7 @@ Rectangle {
 
         HsTextField {
             id: searchField
+            objectName: "searchField"
             Layout.fillWidth: true
             Layout.bottomMargin: 10
             implicitHeight: 34

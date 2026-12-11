@@ -37,11 +37,18 @@ Item {
         return "自定义"
     }
 
+    // What the label adds to the width, and the width with the label, whether
+    // or not it shows now: the toolbar decides from these when to go compact.
+    readonly property real labelExtra: label.implicitWidth + content.spacing + 6
+    readonly property real compactWidth: 14 + (app.matchingColor ? content.spacing + 16 : 0) + 16
+    readonly property real fullWidth: compactWidth + labelExtra
+
     implicitWidth: button.implicitWidth
     implicitHeight: Theme.controlHeight
 
     Button {
         id: button
+        objectName: "colorButton"
         anchors.fill: parent
         implicitWidth: content.implicitWidth + (root.compact ? 16 : 22)
         focusPolicy: Qt.TabFocus
@@ -93,6 +100,7 @@ Item {
                     }
                 }
                 Text {
+                    id: label
                     visible: !root.compact
                     text: app.matchingColor ? "按颜色" : "颜色"
                     color: app.matchingColor ? Theme.accentInk : Theme.textBody
@@ -129,6 +137,7 @@ Item {
 
     Popup {
         id: picker
+        objectName: "colorPicker"
         y: root.height + 6
         padding: 12
         // The popup takes the keyboard while it is open: Tab walks through the
@@ -157,24 +166,7 @@ Item {
             }
         }
 
-        exit: Transition {
-            ParallelAnimation {
-                NumberAnimation {
-                    property: "opacity"
-                    from: 1.0
-                    to: 0.0
-                    duration: 95
-                    easing.type: Easing.InCubic
-                }
-                NumberAnimation {
-                    property: "scale"
-                    from: 1.0
-                    to: 0.97
-                    duration: 95
-                    easing.type: Easing.InCubic
-                }
-            }
-        }
+        // No fade-out, for the keyboard focus: see HsDialog.
 
         background: Rectangle {
             color: Theme.raised

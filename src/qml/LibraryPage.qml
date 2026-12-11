@@ -9,6 +9,8 @@ Item {
     id: root
 
     signal openRequested(var assetId)
+    // A dialog of this page has closed completely.
+    signal dialogClosed()
     property real tileSize: 280
     property bool listMode: false
     property int sidebarWidth: 236
@@ -25,10 +27,11 @@ Item {
         : 0
 
     readonly property bool favoritesFilterActive: app.favoritesOnly && app.scopeKind !== "favorites"
-    readonly property bool hasActiveFilters: app.search !== "" || app.formatFilter !== ""
-        || app.minimumWidth > 0 || favoritesFilterActive || app.matchingColor
-    readonly property bool colorOnlyActive: app.matchingColor && app.search === ""
-        && app.formatFilter === "" && app.minimumWidth === 0 && !favoritesFilterActive
+    // Filters hide assets; ordering by colour hides nothing. Both show in the bar.
+    readonly property bool hidingFilters: app.search !== "" || app.formatFilter !== ""
+        || app.minimumWidth > 0 || favoritesFilterActive
+    readonly property bool hasActiveFilters: hidingFilters || app.matchingColor
+    readonly property bool colorOnlyActive: app.matchingColor && !hidingFilters
 
     // What the status bar has to warn about: data that could not be opened,
     // or a change that could not be saved.
@@ -70,18 +73,24 @@ Item {
         interval: 400
         onTriggered: app.setPreference("tileSize", String(Math.round(root.tileSize)))
     }
-    Timer {
-        id: savePaneWidths
-        interval: 300
-        onTriggered: {
-            app.setPreference("sidebarWidth", String(root.sidebarWidth))
-            app.setPreference("detailWidth", String(root.detailWidth))
+    // Saved the moment a drag ends: the window may close right after.
+    function savePaneWidths() {
+        app.setPreference("sidebarWidth", String(root.sidebarWidth))
+        app.setPreference("detailWidth", String(root.detailWidth))
+    }
+    // Called when the window closes: nothing waits for a timer.
+    function savePending() {
+        savePaneWidths()
+        if (saveTileSize.running) {
+            saveTileSize.stop()
+            app.setPreference("tileSize", String(Math.round(root.tileSize)))
         }
     }
 
     Shortcut {
         sequence: "Ctrl+I"
-        enabled: root.visible
+        // Not while the preview fades in over this page, which is still visible then.
+        enabled: root.enabled
         onActivated: root.detailOpen = !root.detailOpen
     }
 
@@ -131,6 +140,7 @@ Item {
     }
     DuplicatesDialog {
         id: duplicatesDialog
+        objectName: "duplicatesDialog"
         // The dialog steps aside for the preview and comes back afterwards.
         onOpenRequested: assetId => {
             root.resumeDuplicates = true
@@ -138,12 +148,16 @@ Item {
             duplicatesDialog.close()
             root.openRequested(assetId)
         }
+        onClosed: root.dialogClosed()
     }
     property bool resumeDuplicates: false
     // Called when the preview closes and this page shows again.
     function resumed() {
         if (resumeDuplicates) {
             resumeDuplicates = false
+            // Back before the dialog had faded out, its onClosed never ran:
+            // the results were kept for this return only.
+            duplicatesDialog.keepResults = false
             duplicatesDialog.open()
         }
     }
@@ -193,6 +207,8 @@ Item {
                     handle.dragMoved(mapToItem(root, event.x, 0).x - startX)
             }
             onReleased: handle.dragEnded()
+            // The handle went away mid-drag (the panel was folded): no release follows.
+            onCanceled: handle.dragEnded()
             onDoubleClicked: handle.resetRequested()
         }
         HsToolTip {
@@ -260,6 +276,7 @@ Item {
         }
 
         SplitterHandle {
+            objectName: "sidebarHandle"
             property int startWidth: 236
             tip: "拖动调整左侧栏宽度，双击恢复默认"
             onDragStarted: {
@@ -272,26 +289,46 @@ Item {
             }
             onDragEnded: {
                 root.paneDragging = false
-                savePaneWidths.restart()
+                root.savePaneWidths()
             }
             onResetRequested: {
                 root.sidebarWidth = 236
-                savePaneWidths.restart()
+                root.savePaneWidths()
                 toast.show("已重置左侧栏宽度")
             }
         }
 
         ColumnLayout {
             id: centre
+            objectName: "centre"
             Layout.fillWidth: true
             Layout.fillHeight: true
             // The window never gets narrower than sidebar + this + detail panel
             // (see Main.qml), so the detail panel is never pushed out of view.
             Layout.minimumWidth: 500
             spacing: 0
-            // In a narrow window the toolbar's buttons drop their labels, so
-            // the switch between grid and list at its end always stays in view.
-            readonly property bool compact: width < 740
+            // The switch between grid and list and the detail panel's button at
+            // the end of the toolbar always keep their place. What is left over
+            // decides the rest: as the window narrows the size slider goes first,
+            // then the buttons' labels, then the size filter. All widths here are
+            // the full ones, so nothing depends on what is showing now.
+            readonly property real toolbarRoom: width - 32
+            readonly property real favoritesLabel: favoritesMetrics.advanceWidth + 6
+            readonly property real needBare: 90 + 5 + 88 + sortDirection.implicitWidth
+                + colorButton.compactWidth + (Theme.controlHeight + 4)
+                + viewSwitch.implicitWidth + detailToggle.implicitWidth + 8 * 8
+            readonly property real needWithSize: needBare + 112 + 8
+            readonly property real needWithLabels: needWithSize + 10 + 30 + colorButton.labelExtra + favoritesLabel + 20
+            readonly property real needWithSlider: needWithLabels + 148 + 8
+            readonly property bool showSizeFilter: toolbarRoom >= needWithSize
+            readonly property bool compact: toolbarRoom < needWithLabels
+            readonly property bool showSizeSlider: !root.listMode && toolbarRoom >= needWithSlider
+
+            TextMetrics {
+                id: favoritesMetrics
+                font: favoritesButton.font
+                text: "仅收藏"
+            }
 
             // Dedicated chrome bar so scrolling thumbnails clip crisply beneath it.
             Rectangle {
@@ -306,7 +343,7 @@ Item {
                     spacing: 8
 
                     HsComboBox {
-                        Layout.preferredWidth: 100
+                        Layout.preferredWidth: centre.compact ? 90 : 100
                         active: app.formatFilter !== ""
                         model: [{ text: "全部格式", value: "" }, { text: "HDR", value: "hdr" }, { text: "EXR", value: "exr" }]
                         textRole: "text"
@@ -316,7 +353,7 @@ Item {
                     }
                     HsComboBox {
                         Layout.preferredWidth: 112
-                        visible: centre.width >= 600
+                        visible: centre.showSizeFilter
                         active: app.minimumWidth > 0
                         model: [{ text: "全部尺寸", value: 0 }, { text: "4K 及以上", value: 4096 },
                                 { text: "8K 及以上", value: 8192 }, { text: "16K 及以上", value: 16384 }]
@@ -333,7 +370,7 @@ Item {
 
                     HsComboBox {
                         id: sortBox
-                        Layout.preferredWidth: centre.compact ? 104 : 118
+                        Layout.preferredWidth: centre.compact ? 88 : 118
                         // Ordering by colour takes the place of the usual order.
                         enabled: app.scopeKind !== "recent" && !app.matchingColor
                         model: ["按名称", "按分辨率", "按文件大小", "按修改时间", "按添加时间"]
@@ -341,6 +378,7 @@ Item {
                         onActivated: index => app.sortKey = index
                     }
                     HsButton {
+                        id: sortDirection
                         enabled: app.scopeKind !== "recent" && !app.matchingColor
                         implicitWidth: Theme.controlHeight
                         iconName: app.sortDescending ? "sortDesc" : "sortAsc"
@@ -355,6 +393,7 @@ Item {
                     }
 
                     HsButton {
+                        id: favoritesButton
                         readonly property bool on: app.favoritesOnly || app.scopeKind === "favorites"
                         // "Favourites" scope already shows nothing else.
                         enabled: app.scopeKind !== "favorites"
@@ -376,7 +415,7 @@ Item {
                     // Thumbnail size. Ctrl + wheel over the grid does the same.
                     RowLayout {
                         spacing: 6
-                        visible: !root.listMode && centre.width >= 860
+                        visible: centre.showSizeSlider
                         Icon {
                             name: "zoomOut"
                             size: 14
@@ -406,6 +445,8 @@ Item {
 
                     // Segmented switch with a sliding indicator between grid and list modes.
                     Rectangle {
+                        id: viewSwitch
+                        objectName: "viewSwitch"
                         implicitWidth: 64
                         implicitHeight: Theme.controlHeight
                         radius: Theme.radius
@@ -473,6 +514,8 @@ Item {
 
                     // Collapses or restores the right detail panel so the grid can take the full width.
                     HsButton {
+                        id: detailToggle
+                        objectName: "detailToggle"
                         implicitWidth: Theme.controlHeight
                         kind: root.detailOpen ? "tinted" : "plain"
                         iconName: "panelRight"
@@ -603,7 +646,7 @@ Item {
                     id: grid
                     anchors.fill: parent
                     listMode: root.listMode
-                    hasActiveFilters: root.hasActiveFilters
+                    hasActiveFilters: root.hidingFilters
                     focus: true
                     tileSize: root.tileSize
                     onResizeRequested: steps => root.tileSize = Math.max(sizeSlider.from, Math.min(sizeSlider.to, root.tileSize + steps * 30))
@@ -620,6 +663,7 @@ Item {
 
                 HsToast {
                     id: toast
+                    objectName: "toast"
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: 16
@@ -756,6 +800,7 @@ Item {
 
         SplitterHandle {
             visible: root.detailOpen
+            objectName: "detailHandle"
             property int startWidth: 300
             tip: "拖动调整详情栏宽度，双击恢复默认"
             onDragStarted: {
@@ -768,11 +813,11 @@ Item {
             }
             onDragEnded: {
                 root.paneDragging = false
-                savePaneWidths.restart()
+                root.savePaneWidths()
             }
             onResetRequested: {
                 root.detailWidth = 300
-                savePaneWidths.restart()
+                root.savePaneWidths()
                 toast.show("已重置详情栏宽度")
             }
         }

@@ -95,6 +95,8 @@ int main(int argc, char **argv)
         return hdr::runRenderSelfTest(app);
     if (app.arguments().contains("--controller-test"))
         return hdr::runControllerSelfTest(app);
+    if (app.arguments().contains("--interface-test"))
+        return hdr::runInterfaceSelfTest(app);
 
     if (const qsizetype index = app.arguments().indexOf("--load-test"); index > 0 && index + 1 < app.arguments().size())
         return hdr::runLoadTest(app, app.arguments().at(index + 1), app.arguments().value(index + 2));
