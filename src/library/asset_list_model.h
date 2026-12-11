@@ -50,6 +50,8 @@ public:
     void setFormatFilter(const QString &format);   // "", "hdr" or "exr"
     void setMinimumWidth(int pixels);              // 0 = any
     void setTagFilter(const QString &tag);         // "" = any
+    void setFavoritesOnly(bool only);              // narrows whatever scope is shown
+    bool favoritesOnly() const { return favoritesOnly_; }
     void setSort(Sort sort, bool descending);
     QString search() const { return search_; }
     QString formatFilter() const { return formatFilter_; }
@@ -91,6 +93,7 @@ private:
     QString search_, formatFilter_, tagFilter_;
     QStringList searchTerms_;
     int minimumWidth_ = 0;
+    bool favoritesOnly_ = false;
     Sort sort_ = Sort::Name;
     bool descending_ = false;
 

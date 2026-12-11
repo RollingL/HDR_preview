@@ -67,10 +67,11 @@ qt_add_executable(HDRShelf WIN32
   src/app/main.cpp
   src/app/preview_renderer.cpp
   src/app/preview_renderer.h
+  src/app/controller_test.cpp
   src/app/self_test.cpp
   src/app/self_test.h
 )
-set(qml_files AssetGrid Chip Compass DetailPanel DuplicatesDialog ExposureRuler HsButton HsComboBox HsDialog HsMenu HsMenuItem HsProgressBar HsScrollBar HsSlider HsTextField Icon LibraryPage LightBall Main NameDialog PreviewPage SettingsDialog Sidebar SidebarItem Theme)
+set(qml_files AssetGrid Chip Compass DetailPanel DuplicatesDialog ExposureRuler HsButton HsCheckBox HsComboBox HsDialog HsMenu HsMenuItem HsMessage HsProgressBar HsScrollBar HsSlider HsTextField Icon LibraryPage LightBall Main NameDialog PreviewPage SettingsDialog Sidebar SidebarItem Theme)
 list(TRANSFORM qml_files PREPEND src/qml/)
 list(TRANSFORM qml_files APPEND .qml)
 foreach(file IN LISTS qml_files)
@@ -118,6 +119,10 @@ if(BUILD_TESTING)
   # The QML interface loads without errors (no display needed).
   add_test(NAME app_smoke COMMAND HDRShelf --smoke-test)
   set_tests_properties(app_smoke PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+  # Folder tree, excluded sub-folders, shared folder, data folder, clearing.
+  add_test(NAME app_controller COMMAND HDRShelf --controller-test)
+  set_tests_properties(app_controller PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
   # Real GPU rendering compared with the CPU reference. Windows CI machines
   # have no graphics card, so Direct3D's software device stands in there.

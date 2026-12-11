@@ -110,23 +110,63 @@ Rectangle {
             }
 
             // --- One asset ---
-            Text {
+            // Name and folder can be selected with the mouse and copied; the
+            // button copies the complete path in one go.
+            RowLayout {
                 visible: !root.many
                 Layout.fillWidth: true
-                wrapMode: Text.WrapAnywhere
-                color: Theme.textPrimary
-                font.pixelSize: 15
-                font.weight: Font.DemiBold
-                text: root.hasAsset ? root.asset.name : ""
+                spacing: 4
+                TextEdit {
+                    Layout.fillWidth: true
+                    readOnly: true
+                    selectByMouse: true
+                    wrapMode: TextEdit.WrapAnywhere
+                    color: Theme.textPrimary
+                    selectionColor: Theme.accentSoft
+                    selectedTextColor: Theme.textPrimary
+                    font.pixelSize: 15
+                    font.weight: Font.DemiBold
+                    text: root.hasAsset ? root.asset.name : ""
+                }
+                HsButton {
+                    Layout.alignment: Qt.AlignTop
+                    kind: "ghost"
+                    iconName: "copy"
+                    implicitWidth: 26
+                    implicitHeight: 26
+                    Accessible.name: "复制文件名"
+                    ToolTip.visible: hovered
+                    ToolTip.text: "复制文件名"
+                    onClicked: files.copyText(root.asset.name)
+                }
             }
-            Text {
+            RowLayout {
                 visible: !root.many
                 Layout.fillWidth: true
                 Layout.topMargin: -4
-                wrapMode: Text.WrapAnywhere
-                color: Theme.textSecondary
-                font.pixelSize: 12
-                text: root.hasAsset ? root.asset.directory : ""
+                spacing: 4
+                TextEdit {
+                    Layout.fillWidth: true
+                    readOnly: true
+                    selectByMouse: true
+                    wrapMode: TextEdit.WrapAnywhere
+                    color: Theme.textSecondary
+                    selectionColor: Theme.accentSoft
+                    selectedTextColor: Theme.textPrimary
+                    font.pixelSize: 12
+                    text: root.hasAsset ? root.asset.directory : ""
+                }
+                HsButton {
+                    Layout.alignment: Qt.AlignTop
+                    kind: "ghost"
+                    iconName: "copy"
+                    implicitWidth: 26
+                    implicitHeight: 26
+                    Accessible.name: "复制完整路径"
+                    ToolTip.visible: hovered
+                    ToolTip.text: "复制完整路径"
+                    onClicked: files.copyPath(root.asset.id)
+                }
             }
             Rectangle {
                 visible: !root.many

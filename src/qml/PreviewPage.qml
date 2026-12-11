@@ -20,6 +20,7 @@ FocusScope {
     function showAsset(id) {
         assetId = id
         title = app.assetName(id)
+        resetExposure()
         preview.source = app.fileUrl(id)
         app.recordPreview(id)
         const index = app.assets.rowOf(id)
@@ -30,7 +31,14 @@ FocusScope {
         assetId = 0
         const text = decodeURIComponent(url.toString())
         title = text.substring(text.lastIndexOf("/") + 1)
+        resetExposure()
         preview.source = url
+    }
+    // Every image starts at 0 EV: an adjustment made for the last one would
+    // mislead on the next. (With "自动" ticked the suggested value applies.)
+    function resetExposure() {
+        if (!autoExposure.checked)
+            preview.exposure = 0
     }
     function clear() {
         preview.source = ""
@@ -259,9 +267,12 @@ FocusScope {
         }
     }
 
-    // Top right: which way a 360° view is looking.
+    // Bottom right, clear of the buttons in the top bar: which way a 360° view is looking.
     Plate {
         anchors.right: parent.right
+        anchors.bottom: controls.top
+        anchors.rightMargin: 18
+        anchors.bottomMargin: 14
         visible: preview.panorama && preview.status === PreviewItem.Ready
         implicitWidth: 76
         implicitHeight: 92

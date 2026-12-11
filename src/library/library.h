@@ -29,6 +29,11 @@ public:
     QString setting(const QString &key) const;
     bool setSetting(const QString &key, const QString &value);
 
+    // Forgets every folder, asset, tag and collection. Settings stay.
+    bool clearAll();
+    // Writes a complete copy of the database to `file` (which must not exist).
+    bool exportTo(const QString &file);
+
     // --- Folders ---------------------------------------------------------
     QVector<Folder> folders() const { return folders_; }
     // Returns the folder id, or 0 when the path is already covered or invalid.

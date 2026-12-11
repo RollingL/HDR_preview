@@ -111,6 +111,8 @@ FocusScope {
         anchors.margins: 12
         anchors.topMargin: 8
         anchors.bottomMargin: 0
+        // Leaves a lane for the scroll bar, clear of the thumbnails.
+        anchors.rightMargin: 20
         clip: true
         focus: true
         model: app.assets
@@ -118,11 +120,38 @@ FocusScope {
         cellHeight: root.listMode ? 52 : Math.round((cellWidth - 16) / 2) + 50
         cacheBuffer: 600
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: HsScrollBar {}
+        ScrollBar.vertical: HsScrollBar {
+            parent: root
+            x: root.width - width - 3
+            y: grid.y
+            height: grid.height
+        }
 
         WheelHandler {
             acceptedModifiers: Qt.ControlModifier
             onWheel: event => root.resizeRequested(event.angleDelta.y > 0 ? 1 : -1)
+        }
+        // A mouse wheel moves one row of thumbnails per notch (the built-in
+        // step is a few text lines, far too little here). Touchpads keep
+        // their own pixel-exact scrolling.
+        WheelHandler {
+            acceptedModifiers: Qt.NoModifier
+            acceptedDevices: PointerDevice.Mouse
+            onWheel: event => {
+                const from = wheelScroll.running ? wheelScroll.to : grid.contentY
+                const step = Math.max(grid.cellHeight, 120) * event.angleDelta.y / 120
+                const top = grid.originY
+                const bottom = Math.max(top, grid.originY + grid.contentHeight - grid.height)
+                wheelScroll.to = Math.max(top, Math.min(bottom, from - step))
+                wheelScroll.restart()
+            }
+        }
+        NumberAnimation {
+            id: wheelScroll
+            target: grid
+            property: "contentY"
+            duration: 140
+            easing.type: Easing.OutCubic
         }
 
         Keys.onPressed: event => {
@@ -405,7 +434,25 @@ FocusScope {
                 anchors.fill: parent
                 hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
+                // Dragging a thumbnail takes the file along (into a 3D package,
+                // a folder window...) instead of scrolling the grid.
+                preventStealing: true
+                property point pressedAt
+                property bool dragStarted: false
+                onPositionChanged: event => {
+                    if (!(event.buttons & Qt.LeftButton) || dragStarted || tile.missing)
+                        return
+                    if (Math.abs(event.x - pressedAt.x) + Math.abs(event.y - pressedAt.y) < 12)
+                        return
+                    dragStarted = true
+                    if (!tile.selected)
+                        app.assets.select(tile.index)
+                    files.dragSelection()
+                }
+                onReleased: dragStarted = false
                 onPressed: event => {
+                    pressedAt = Qt.point(event.x, event.y)
+                    dragStarted = false
                     grid.forceActiveFocus()
                     if (event.button === Qt.RightButton) {
                         if (!tile.selected)
@@ -413,8 +460,18 @@ FocusScope {
                         contextMenu.popup()
                         return
                     }
+                    // Pressing an already selected tile keeps the selection, so
+                    // several files can be dragged together.
+                    if (tile.selected && !(event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)))
+                        return
                     app.assets.select(tile.index, event.modifiers & Qt.ControlModifier,
                                       event.modifiers & Qt.ShiftModifier)
+                }
+                onClicked: event => {
+                    // A plain click on one of several selected tiles narrows the selection to it.
+                    if (event.button === Qt.LeftButton && !dragStarted && app.assets.selectionCount > 1
+                            && !(event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)))
+                        app.assets.select(tile.index)
                 }
                 onDoubleClicked: event => {
                     if (event.button === Qt.LeftButton && !tile.missing)

@@ -15,6 +15,29 @@ HsDialog {
     rejectText: "关闭"
 
     FolderDialog {
+        id: dataDialog
+        title: "选择保存数据的位置"
+        onAccepted: root.dataMessage = app.chooseDataFolder(selectedFolder)
+    }
+    // What the last change of the data location did, in words.
+    property string dataMessage
+
+    HsMessage {
+        id: confirmClear
+        title: "清空数据"
+        text: "清空图库里的全部数据？"
+        informativeText: "会清除：已添加的文件夹列表、收藏、标签、备注、合集、最近预览和缩略图缓存。\n\n不会动：磁盘上的素材文件。\n\n清空后无法恢复。"
+        acceptText: "清空"
+        danger: true
+        onAccepted: {
+            if (!app.clearLibrary())
+                root.dataMessage = "没能清空数据，什么都没有改变。"
+            else
+                root.dataMessage = "数据已清空。"
+        }
+    }
+
+    FolderDialog {
         id: sharedDialog
         title: "选择公用素材文件夹"
         onAccepted: files.setSharedFolder(selectedFolder)
@@ -84,13 +107,75 @@ HsDialog {
         }
 
         Heading {
+            visible: app.excludedFolders.length > 0
+            text: "已排除的子文件夹"
+        }
+        Repeater {
+            model: app.excludedFolders
+            RowLayout {
+                required property string modelData
+                Layout.fillWidth: true
+                spacing: 8
+                PathText {
+                    text: modelData
+                }
+                HsButton {
+                    text: "恢复显示"
+                    onClicked: app.includeFolder(modelData)
+                }
+            }
+        }
+
+        Heading {
             text: "数据位置"
         }
         Hint {
             text: "收藏、标签、备注、合集和缩略图缓存保存在这里。素材文件本身不会被移动。"
         }
-        PathText {
-            text: app.dataFolder()
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            PathText {
+                text: app.dataFolder()
+            }
+            HsButton {
+                text: "更改…"
+                onClicked: dataDialog.open()
+            }
+            HsButton {
+                text: "恢复默认"
+                onClicked: root.dataMessage = app.useDefaultDataFolder()
+            }
+        }
+        Hint {
+            visible: text !== ""
+            color: Theme.accentInk
+            text: root.dataMessage
+        }
+        RowLayout {
+            visible: app.pendingDataFolder !== ""
+            Layout.fillWidth: true
+            spacing: 8
+            Hint {
+                text: "重启后使用：" + app.pendingDataFolder
+            }
+            HsButton {
+                kind: "primary"
+                text: "现在重启"
+                onClicked: app.restart()
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            spacing: 8
+            Hint {
+                text: "清空图库的全部数据，从头开始。素材文件不受影响。"
+            }
+            HsButton {
+                text: "清空数据…"
+                onClicked: confirmClear.open()
+            }
         }
 
         Hint {

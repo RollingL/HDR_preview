@@ -15,7 +15,8 @@ struct ScanResult {
 };
 
 // Walks a folder tree. Blocking; call it from a background thread.
-ScanResult scanFolder(const QString &path, const std::atomic_bool &cancelled);
+// Sub-folders listed in `excluded` are not entered at all.
+ScanResult scanFolder(const QString &path, const std::atomic_bool &cancelled, const QStringList &excluded = {});
 
 // Runs scans in the background and reports each result on the caller's thread.
 class FolderScanner : public QObject {
@@ -25,7 +26,7 @@ public:
     ~FolderScanner() override;
 
     // Starts a scan unless one for the same folder and path is already running.
-    void scan(qint64 folderId, const QString &path);
+    void scan(qint64 folderId, const QString &path, const QStringList &excluded = {});
     bool busy() const { return !running_.isEmpty(); }
 
 signals:
