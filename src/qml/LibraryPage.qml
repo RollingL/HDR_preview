@@ -106,8 +106,11 @@ Item {
             grid.showMenuForReview()
         else if (what === "name")
             newCollection.open()
-        else if (what === "duplicates")
+        else if (what === "duplicates" || what === "duplicatesRun") {
             duplicatesDialog.open()
+            if (what === "duplicatesRun")
+                files.findDuplicates()
+        }
         else if (what === "list")
             root.listMode = true
         else if (what.startsWith("settings")) {

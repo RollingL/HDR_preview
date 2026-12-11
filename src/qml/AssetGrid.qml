@@ -164,7 +164,7 @@ FocusScope {
             acceptedDevices: PointerDevice.Mouse
             onWheel: event => {
                 const from = wheelScroll.running ? wheelScroll.to : grid.contentY
-                const step = grid.cellHeight * (root.listMode ? 3 : 1) * event.angleDelta.y / 120
+                const step = grid.cellHeight * (root.listMode ? 2 : 1) * event.angleDelta.y / 120
                 const top = grid.originY
                 const bottom = Math.max(top, grid.originY + grid.contentHeight - grid.height)
                 wheelScroll.to = Math.max(top, Math.min(bottom, from - step))
