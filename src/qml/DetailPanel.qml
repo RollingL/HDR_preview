@@ -94,7 +94,7 @@ Rectangle {
                 horizontalAlignment: Text.AlignHCenter
                 text: specCell.label
                 color: Theme.textSecondary
-                font.pixelSize: 10.5
+                font.pixelSize: 11
             }
             Text {
                 Layout.fillWidth: true
@@ -103,7 +103,7 @@ Rectangle {
                 text: specCell.value
                 color: Theme.textPrimary
                 font.family: Theme.monoFamily
-                font.pixelSize: 12.5
+                font.pixelSize: 13
                 font.weight: Font.DemiBold
             }
             Text {
