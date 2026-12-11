@@ -100,6 +100,8 @@ public:
 
     // Actions on the selected assets.
     Q_INVOKABLE void setSelectionFavorite(bool favorite);
+    // True when every selected asset is a favourite.
+    Q_INVOKABLE bool selectionAllFavorite() const;
     Q_INVOKABLE void addTagToSelection(const QString &tag);
     Q_INVOKABLE void removeTagFromSelection(const QString &tag);
     Q_INVOKABLE void addSelectionToCollection(qint64 collectionId);
@@ -126,6 +128,9 @@ public:
     // what went wrong (then nothing has changed). The old data is not deleted.
     Q_INVOKABLE QString switchDataFolder(const QUrl &folder);
     Q_INVOKABLE QString switchToDefaultDataFolder();
+    // For listeners of aboutToSwitchDataFolder(): `what` could not be saved,
+    // so the switch must not go ahead.
+    Q_INVOKABLE void reportUnsaved(const QString &what);
     Q_INVOKABLE void restart();
     // Empties the catalogue (folders, favourites, tags, notes, collections)
     // and the thumbnail cache. Image files are not touched. Returns "" when
@@ -170,6 +175,7 @@ private:
     // The automatic look at every folder (start, window activated).
     void scanFolders();
     void startScan(const Folder &folder);
+    void recaseSoon(const Folder &folder);
     QString switchDataTo(const QString &target, const QString &remembered);
 
     QString dataDirectory_;
@@ -181,6 +187,7 @@ private:
     AssetListModel *model_ = nullptr;
     QString error_;
     QString problem_;
+    QString unsaved_;
     QSet<QString> expanded_; // folders whose sub-folders show in the sidebar
     QTimer problemTimer_;
     QElapsedTimer sinceRescan_;

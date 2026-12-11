@@ -34,6 +34,45 @@ QString normalizedPath(const QString &path)
     return clean;
 }
 
+QString trueCasePath(const QString &path)
+{
+    const QString clean = normalizedPath(path);
+    const QStringList parts = clean.split('/');
+    QString built;
+    qsizetype next = 0;
+    if (clean.startsWith("//")) {
+        // "//server/share": the names of the server and the share stay as typed.
+        if (parts.size() < 4)
+            return clean;
+        built = "//" + parts[2] + '/' + parts[3];
+        next = 4;
+    } else if (parts.first().size() == 2 && parts.first().at(1) == ':') {
+        built = parts.first().toUpper();
+        next = 1;
+    } else if (clean.startsWith('/')) {
+        next = 1;
+    } else {
+        return clean;
+    }
+    for (; next < parts.size(); ++next) {
+        const QString &name = parts[next];
+        if (name.isEmpty())
+            continue;
+        const QStringList entries = QDir(built + '/').entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
+        QString spelled;
+        for (const QString &entry : entries) {
+            if (entry == name) {
+                spelled = entry;
+                break;
+            }
+            if (spelled.isEmpty() && entry.compare(name, Qt::CaseInsensitive) == 0)
+                spelled = entry;
+        }
+        built += '/' + (spelled.isEmpty() ? name : spelled);
+    }
+    return normalizedPath(built.endsWith(':') ? built + '/' : built);
+}
+
 bool isInside(const QString &path, const QString &folder)
 {
     if (samePath(path, folder))
@@ -324,6 +363,36 @@ bool Library::removeFolder(qint64 folderId)
     emit assetsReset();
     emit tagsChanged();
     emit collectionsChanged();
+    return true;
+}
+
+bool Library::recaseFolder(qint64 folderId, const QString &path)
+{
+    const auto folder = std::find_if(folders_.begin(), folders_.end(), [&](const Folder &f) { return f.id == folderId; });
+    if (folder == folders_.end() || folder->path == path || folder->path.compare(path, Qt::CaseInsensitive) != 0)
+        return false;
+    const QString old = folder->path;
+    const bool saved = write([&] {
+        return run("UPDATE folders SET path = ? WHERE id = ?", {path, folderId})
+            // Qt counts UTF-16 units, SQLite counts characters; an emoji in the
+            // folder name makes the two differ. So SQLite measures the old
+            // path itself.
+            && run("UPDATE assets SET path = ? || substr(path, length(?) + 1) WHERE folder_id = ? AND length(path) >= length(?)",
+                   {path, old, folderId, old});
+    });
+    if (!saved)
+        return false;
+    folder->path = path;
+    QVector<qint64> changed;
+    for (Asset &asset : assets_) {
+        if (asset.folderId == folderId && asset.path.startsWith(old, Qt::CaseInsensitive)) {
+            asset.path = path + asset.path.mid(old.size());
+            changed.append(asset.id);
+        }
+    }
+    emit foldersChanged();
+    if (!changed.isEmpty())
+        emit assetsUpdated(changed);
     return true;
 }
 

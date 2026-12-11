@@ -106,12 +106,18 @@ Item {
             grid.showMenuForReview()
         else if (what === "name")
             newCollection.open()
-        else if (what === "duplicates")
+        else if (what === "duplicates" || what === "duplicatesRun") {
             duplicatesDialog.open()
+            if (what === "duplicatesRun")
+                files.findDuplicates()
+        }
         else if (what === "list")
             root.listMode = true
-        else if (what === "settings")
+        else if (what.startsWith("settings")) {
+            // "settings", "settings1", "settings2"...: the page to show.
+            settingsDialog.page = what.length > 8 ? Number(what.substring(8)) : 0
             settingsDialog.open()
+        }
         else if (what === "trash")
             confirmTrash.open()
         else if (what === "sort")

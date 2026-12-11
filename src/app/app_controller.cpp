@@ -9,7 +9,9 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QPointer>
 #include <QProcess>
+#include <QThreadPool>
 #include <QSettings>
 #include <QStandardPaths>
 
@@ -36,6 +38,10 @@ AppController::AppController(const QString &dataDirectory, QObject *parent)
 {
     if (!library_.open(dataDirectory))
         error_ = "无法打开图库数据：" + library_.errorString();
+    // HDR Shelf 0.5.x kept folder paths in lower case, and they came over that
+    // way. Show them the way the disk spells them.
+    for (const Folder &folder : library_.folders())
+        recaseSoon(folder);
     model_ = new AssetListModel(&library_, &thumbnails_, this);
 
     connect(&library_, &Library::foldersChanged, this, &AppController::sidebarChanged);
@@ -379,10 +385,29 @@ bool AppController::addFolder(const QUrl &folder)
     if (id == 0)
         return false;
     for (const Folder &added : library_.folders()) {
-        if (added.id == id)
+        if (added.id == id) {
             startScan(added);
+            recaseSoon(added);
+        }
     }
     return true;
+}
+
+// Looking up how the disk spells a path lists every folder on the way, which
+// can take long on a network share. So it happens off the interface thread.
+void AppController::recaseSoon(const Folder &folder)
+{
+    const QPointer<AppController> self(this);
+    QThreadPool::globalInstance()->start([self, id = folder.id, path = folder.path] {
+        const QString spelled = trueCasePath(path);
+        if (spelled == path)
+            return;
+        QMetaObject::invokeMethod(qApp, [=] {
+            // Refuses by itself when the folder is gone or means another path now.
+            if (self && self->library_.recaseFolder(id, spelled))
+                emit self->viewChanged();
+        });
+    });
 }
 
 void AppController::startScan(const Folder &folder)
@@ -456,6 +481,15 @@ void AppController::requestThumbnails(qint64 folderId)
 void AppController::setSelectionFavorite(bool favorite)
 {
     library_.setFavorite(model_->selectedIds(), favorite);
+}
+
+bool AppController::selectionAllFavorite() const
+{
+    const QVector<qint64> ids = model_->selectedIds();
+    return !ids.isEmpty() && std::all_of(ids.begin(), ids.end(), [&](qint64 id) {
+        const Asset *asset = library_.asset(id);
+        return asset && asset->favorite;
+    });
 }
 
 void AppController::addTagToSelection(const QString &tag)
@@ -634,11 +668,19 @@ QString AppController::switchDataTo(const QString &target, const QString &rememb
 {
     if (QDir(target) == QDir(dataDirectory_))
         return "数据已经在这个位置了。";
-    if (!library_.isOpen() && !QFileInfo::exists(target + "/library.sqlite"))
+    // Going back to the default must always be possible, also when the data
+    // in use cannot be opened (its drive is away) and the default place is
+    // empty: then the app starts there with an empty library.
+    const bool startEmpty = !library_.isOpen() && remembered.isEmpty();
+    if (!library_.isOpen() && !startEmpty && !QFileInfo::exists(target + "/library.sqlite"))
         return "现在的图库数据打不开，没法复制到新位置。";
     // Whatever is still being typed (a note) has to be in the database first.
+    // A listener that cannot save says so with reportUnsaved().
+    unsaved_.clear();
     emit aboutToSwitchDataFolder();
-    if (!QFileInfo::exists(target + "/library.sqlite")) {
+    if (!unsaved_.isEmpty())
+        return unsaved_ + "还没能保存，数据位置没有改变。请稍后再试，输入的内容还在。";
+    if (!startEmpty && !QFileInfo::exists(target + "/library.sqlite")) {
         if (!QDir().mkpath(target))
             return "没能在这个位置创建文件夹，数据位置没有改变。";
         if (!library_.exportTo(target + "/library.sqlite"))
@@ -656,6 +698,11 @@ QString AppController::switchDataTo(const QString &target, const QString &rememb
     // to this one, or it would be missing after the restart.
     library_.close();
     return {};
+}
+
+void AppController::reportUnsaved(const QString &what)
+{
+    unsaved_ = what;
 }
 
 void AppController::restart()

@@ -3,16 +3,22 @@ import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import QtQuick.Layouts
 
-// The few things that are set once rather than while working. View choices
-// (grid or list, thumbnail size, tone mapping) are simply remembered where
-// they are made and need no entry here.
+// The things that are set once rather than while working, on four pages:
+// shared assets, library, data, about. View choices (grid or list, thumbnail
+// size, tone mapping) are simply remembered where they are made.
 HsDialog {
     id: root
 
-    title: "设置"
-    width: 560
-    acceptText: ""
-    rejectText: "关闭"
+    // Which page shows: 0 shared assets, 1 library, 2 data, 3 about.
+    property int page: 0
+
+    width: Math.min(780, Overlay.overlay ? Overlay.overlay.width - 60 : 780)
+    height: Math.min(520, Overlay.overlay ? Overlay.overlay.height - 60 : 520)
+    padding: 0
+    topPadding: 0
+    // The pages carry their own headings and the close button.
+    header: Item {}
+    footer: Item {}
 
     FolderDialog {
         id: dataDialog
@@ -35,7 +41,9 @@ HsDialog {
         title: "更改数据位置"
         text: toDefault ? "改回默认的数据位置并重启 HDR Shelf？" : "把图库数据放到这个位置并重启 HDR Shelf？"
         informativeText: (toDefault ? "" : decodeURIComponent(target.toString().replace(/^file:\/\/\/?/, "")) + "\n\n")
-            + "那里已经有图库数据的话会直接使用，没有就把现在的数据复制过去。现在位置的数据原样保留，不会被删除。缩略图会重新生成。"
+            + (app.errorText !== "" && toDefault
+                ? "现在的图库数据打不开。默认位置如果还有以前的数据会直接使用，没有的话会从一个空图库开始。"
+                : "那里已经有图库数据的话会直接使用，没有就把现在的数据复制过去。现在位置的数据原样保留，不会被删除。缩略图会重新生成。")
         acceptText: "更改并重启"
         onAccepted: {
             const problem = toDefault ? app.switchToDefaultDataFolder() : app.switchDataFolder(target)
@@ -65,159 +73,366 @@ HsDialog {
         onAccepted: files.setSharedFolder(selectedFolder)
     }
 
-    component Heading: Text {
-        Layout.topMargin: 8
-        color: Theme.textPrimary
-        font.weight: Font.DemiBold
-    }
-    component Hint: Text {
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-        color: Theme.textSecondary
-        font.pixelSize: 12
-        lineHeight: 1.25
-    }
-    component PathText: TextEdit {
-        Layout.fillWidth: true
-        readOnly: true
-        selectByMouse: true
-        wrapMode: TextEdit.WrapAnywhere
-        color: Theme.textBody
-        selectionColor: Theme.accentSoft
-        selectedTextColor: Theme.textPrimary
-    }
+    // One setting: what it is, a line of explanation, and its control on the right.
+    component Setting: RowLayout {
+        property string title
+        property string hint
+        default property alias controls: controlRow.data
 
-    ColumnLayout {
-        anchors.fill: parent
-        spacing: 8
-
-        Heading {
-            Layout.topMargin: 0
-            text: "公用素材文件夹"
-        }
-        Hint {
-            text: "团队共用的素材放在这里。右键素材可以把它复制进来。"
+        Layout.fillWidth: true
+        spacing: 16
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            Text {
+                Layout.fillWidth: true
+                text: title
+                color: Theme.textPrimary
+                font.weight: Font.Medium
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: hint !== ""
+                text: hint
+                wrapMode: Text.Wrap
+                color: Theme.textSecondary
+                font.pixelSize: 12
+                lineHeight: 1.3
+            }
         }
         RowLayout {
-            Layout.fillWidth: true
+            id: controlRow
+            Layout.alignment: Qt.AlignTop
             spacing: 8
-            PathText {
-                text: files.sharedFolder === "" ? "还没有设置" : files.sharedFolder
-                color: files.sharedFolder === "" ? Theme.textSecondary : Theme.textBody
-            }
-            HsButton {
-                text: files.sharedFolder === "" ? "选择…" : "更换…"
-                onClicked: sharedDialog.open()
-            }
-            HsButton {
-                visible: files.sharedFolder !== ""
-                text: "不再使用"
-                onClicked: files.clearSharedFolder()
-            }
         }
+    }
+    // A path in a well: can be selected and copied.
+    component PathBox: Rectangle {
+        property alias text: pathText.text
+        property bool empty: false
+        Layout.fillWidth: true
+        implicitHeight: pathText.implicitHeight + 16
+        radius: Theme.radius - 2
+        color: Theme.field
+        TextEdit {
+            id: pathText
+            anchors.fill: parent
+            anchors.margins: 8
+            anchors.leftMargin: 10
+            readOnly: true
+            selectByMouse: true
+            wrapMode: TextEdit.WrapAnywhere
+            color: parent.empty ? Theme.textSecondary : Theme.textBody
+            selectionColor: Theme.accentSoft
+            selectedTextColor: Theme.textPrimary
+            font.pixelSize: 12
+        }
+    }
+    component Divider: Rectangle {
+        Layout.fillWidth: true
+        Layout.topMargin: 8
+        Layout.bottomMargin: 8
+        implicitHeight: 1
+        color: Theme.line
+    }
+    component PageTitle: Text {
+        Layout.bottomMargin: 14
+        color: Theme.textPrimary
+        font.pixelSize: 17
+        font.weight: Font.DemiBold
+    }
 
-        Heading {
-            text: "图库"
-        }
-        Hint {
-            text: "文件夹有变化时图库会自己更新。如果发现没跟上，可以手动重新扫描一遍。"
-        }
-        HsButton {
-            text: "重新扫描全部文件夹"
-            enabled: app.folderCount > 0
-            onClicked: app.rescanAll()
-        }
+    RowLayout {
+        anchors.fill: parent
+        spacing: 0
 
-        Heading {
-            visible: app.excludedFolders.length > 0
-            text: "已排除的子文件夹"
-        }
-        // A long list scrolls by itself instead of pushing the rest out of the window.
-        ScrollView {
-            id: excludedScroll
-            Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(excludedColumn.implicitHeight, 132)
-            visible: app.excludedFolders.length > 0
-            contentWidth: availableWidth
-            clip: true
-            ScrollBar.vertical: HsScrollBar {
-                parent: excludedScroll
-                x: excludedScroll.width - width
-                height: excludedScroll.height
-                policy: excludedScroll.contentHeight > excludedScroll.height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+        // Left: the pages.
+        Rectangle {
+            Layout.preferredWidth: 180
+            Layout.fillHeight: true
+            color: Theme.window
+            radius: Theme.radius + 2
+            // Square off the right side, which meets the content.
+            Rectangle {
+                anchors.right: parent.right
+                width: parent.radius
+                height: parent.height
+                color: parent.color
             }
+
             ColumnLayout {
-                id: excludedColumn
-                width: parent.width - (excludedScroll.contentHeight > excludedScroll.height ? 14 : 0)
-                spacing: 6
+                anchors.fill: parent
+                anchors.margins: 12
+                anchors.topMargin: 18
+                spacing: 2
+
+                Text {
+                    Layout.leftMargin: 10
+                    Layout.bottomMargin: 12
+                    text: "设置"
+                    color: Theme.textSecondary
+                    font.pixelSize: 12
+                }
                 Repeater {
-                    model: app.excludedFolders
-                    RowLayout {
-                        required property string modelData
+                    model: [{ icon: "shared", text: "公用素材" }, { icon: "grid", text: "图库" },
+                            { icon: "database", text: "数据" }, { icon: "info", text: "关于" }]
+                    SidebarItem {
+                        required property var modelData
+                        required property int index
                         Layout.fillWidth: true
-                        spacing: 8
-                        PathText {
-                            text: modelData
+                        iconName: modelData.icon
+                        text: modelData.text
+                        selected: root.page === index
+                        onClicked: root.page = index
+                    }
+                }
+                Item {
+                    Layout.fillHeight: true
+                }
+            }
+        }
+        Rectangle {
+            Layout.fillHeight: true
+            implicitWidth: 1
+            color: Theme.line
+        }
+
+        // Right: the chosen page.
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+
+            HsButton {
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 12
+                z: 1
+                kind: "ghost"
+                iconName: "close"
+                implicitWidth: 30
+                implicitHeight: 30
+                Accessible.name: "关闭"
+                onClicked: root.close()
+            }
+
+            StackLayout {
+                anchors.fill: parent
+                anchors.margins: 26
+                anchors.topMargin: 22
+                currentIndex: root.page
+
+                // --- Shared assets ---
+                ColumnLayout {
+                    spacing: 6
+                    PageTitle {
+                        text: "公用素材"
+                    }
+                    Setting {
+                        title: "公用素材文件夹"
+                        hint: "团队共用的素材放在这里，可以是共享盘上的文件夹。右键素材选“复制到公用素材”就能把它放进来。"
+                        HsButton {
+                            kind: files.sharedFolder === "" ? "primary" : "plain"
+                            text: files.sharedFolder === "" ? "选择…" : "更换…"
+                            onClicked: sharedDialog.open()
                         }
                         HsButton {
-                            text: "恢复显示"
-                            onClicked: app.includeFolder(modelData)
+                            visible: files.sharedFolder !== ""
+                            text: "不再使用"
+                            onClicked: files.clearSharedFolder()
+                        }
+                    }
+                    PathBox {
+                        Layout.topMargin: 6
+                        empty: files.sharedFolder === ""
+                        text: empty ? "还没有设置" : files.sharedFolder
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 6
+                        wrapMode: Text.Wrap
+                        color: Theme.textSecondary
+                        font.pixelSize: 12
+                        lineHeight: 1.3
+                        text: "公用素材只出现在左侧“公用素材”一项里，查找重复文件时不参与比较，也不能从这里移到回收站。"
+                    }
+                    Item {
+                        Layout.fillHeight: true
+                    }
+                }
+
+                // --- Library ---
+                ColumnLayout {
+                    spacing: 6
+                    PageTitle {
+                        text: "图库"
+                    }
+                    Setting {
+                        title: "重新扫描"
+                        hint: "文件夹有变化时图库会自己更新。如果发现没跟上，可以手动再扫一遍；之前失败的缩略图也会重试。"
+                        HsButton {
+                            iconName: "refresh"
+                            text: "重新扫描全部文件夹"
+                            enabled: app.folderCount > 0
+                            onClicked: app.rescanAll()
+                        }
+                    }
+                    Divider {}
+                    Setting {
+                        title: "已排除的子文件夹"
+                        hint: "这些子文件夹里的素材不会出现在图库里。在左侧右键一个子文件夹可以排除它。"
+                    }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.topMargin: 6
+                        radius: Theme.radius - 2
+                        color: Theme.field
+
+                        Text {
+                            anchors.centerIn: parent
+                            visible: app.excludedFolders.length === 0
+                            color: Theme.textSecondary
+                            font.pixelSize: 12
+                            text: "没有排除任何子文件夹"
+                        }
+                        ListView {
+                            id: excludedList
+                            anchors.fill: parent
+                            anchors.margins: 6
+                            clip: true
+                            spacing: 2
+                            model: app.excludedFolders
+                            ScrollBar.vertical: HsScrollBar {}
+                            delegate: RowLayout {
+                                required property string modelData
+                                width: excludedList.width - 12
+                                spacing: 8
+                                Icon {
+                                    Layout.leftMargin: 6
+                                    name: "eyeOff"
+                                    size: 14
+                                    color: Theme.textSecondary
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData
+                                    elide: Text.ElideMiddle
+                                    color: Theme.textBody
+                                    font.pixelSize: 12
+                                }
+                                HsButton {
+                                    kind: "ghost"
+                                    implicitHeight: 28
+                                    text: "恢复显示"
+                                    onClicked: app.includeFolder(modelData)
+                                }
+                            }
                         }
                     }
                 }
-            }
-        }
 
-        Heading {
-            text: "数据位置"
-        }
-        Hint {
-            text: "收藏、标签、备注、合集和缩略图缓存保存在这里。素材文件本身不会被移动。"
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8
-            PathText {
-                text: app.dataFolder()
-            }
-            HsButton {
-                text: "更改…"
-                onClicked: dataDialog.open()
-            }
-            HsButton {
-                text: "恢复默认"
-                onClicked: {
-                    confirmMove.toDefault = true
-                    confirmMove.open()
+                // --- Data ---
+                ColumnLayout {
+                    spacing: 6
+                    PageTitle {
+                        text: "数据"
+                    }
+                    Setting {
+                        title: "数据位置"
+                        hint: "收藏、标签、备注、合集和缩略图缓存保存在这里。素材文件本身不会被移动。更改位置后软件会自动重启。"
+                        HsButton {
+                            text: "更改…"
+                            onClicked: dataDialog.open()
+                        }
+                        HsButton {
+                            text: "恢复默认"
+                            onClicked: {
+                                confirmMove.toDefault = true
+                                confirmMove.open()
+                            }
+                        }
+                    }
+                    PathBox {
+                        Layout.topMargin: 6
+                        text: app.dataFolder()
+                    }
+                    Divider {}
+                    Setting {
+                        title: "清空数据"
+                        hint: "清除文件夹列表、收藏、标签、备注、合集、最近预览和缩略图缓存，从头开始。素材文件不受影响。清空后无法恢复。"
+                        HsButton {
+                            iconName: "trash"
+                            iconColor: Theme.danger
+                            text: "清空数据…"
+                            onClicked: confirmClear.open()
+                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 10
+                        visible: text !== ""
+                        wrapMode: Text.Wrap
+                        color: Theme.accentInk
+                        font.pixelSize: 12
+                        lineHeight: 1.3
+                        text: root.dataMessage
+                    }
+                    Item {
+                        Layout.fillHeight: true
+                    }
+                }
+
+                // --- About ---
+                ColumnLayout {
+                    spacing: 6
+                    PageTitle {
+                        text: "关于"
+                    }
+                    RowLayout {
+                        spacing: 12
+                        Icon {
+                            name: "cube"
+                            color: Theme.accent
+                            size: 34
+                        }
+                        ColumnLayout {
+                            spacing: 2
+                            Text {
+                                text: "HDR Shelf"
+                                color: Theme.textPrimary
+                                font.pixelSize: 15
+                                font.weight: Font.DemiBold
+                            }
+                            Text {
+                                text: "版本 " + Qt.application.version
+                                color: Theme.textSecondary
+                                font.pixelSize: 12
+                            }
+                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 10
+                        wrapMode: Text.Wrap
+                        color: Theme.textBody
+                        lineHeight: 1.3
+                        text: "HDR / EXR 素材的预览与管理工具。全部功能离线可用，不会修改素材文件。"
+                    }
+                    Divider {
+                        visible: legacyText.text !== ""
+                    }
+                    Setting {
+                        id: legacyText
+                        readonly property string text: app.legacySummary()
+                        visible: text !== ""
+                        title: "旧版数据"
+                        hint: text
+                    }
+                    Item {
+                        Layout.fillHeight: true
+                    }
                 }
             }
-        }
-        Hint {
-            visible: text !== ""
-            color: Theme.accentInk
-            text: root.dataMessage
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: 4
-            spacing: 8
-            Hint {
-                text: "清空图库的全部数据，从头开始。素材文件不受影响。"
-            }
-            HsButton {
-                text: "清空数据…"
-                onClicked: confirmClear.open()
-            }
-        }
-
-        Hint {
-            visible: text !== ""
-            text: app.legacySummary()
-        }
-
-        Hint {
-            Layout.topMargin: 10
-            text: "HDR Shelf " + Qt.application.version
         }
     }
 }

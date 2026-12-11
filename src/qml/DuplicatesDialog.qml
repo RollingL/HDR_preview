@@ -43,9 +43,15 @@ HsDialog {
 
         RowLayout {
             Layout.fillWidth: true
+            visible: files.busy || files.duplicateGroups.length > 0
             spacing: 10
             HsButton {
-                text: files.busy ? "取消" : "开始查找"
+                // With groups to go through, searching again is the lesser action
+                // and sits up here. With nothing found, the button stays in the middle.
+                visible: files.busy || files.duplicateGroups.length > 0
+                kind: files.busy ? "plain" : "primary"
+                iconName: files.busy ? "" : "search"
+                text: files.busy ? "取消" : "重新查找"
                 onClicked: files.busy ? files.cancel() : files.findDuplicates()
             }
             HsProgressBar {
@@ -55,13 +61,48 @@ HsDialog {
             }
             Label {
                 Layout.fillWidth: true
-                visible: !files.busy
+                visible: !files.busy && files.duplicateGroups.length > 0
                 text: files.duplicateSummary
+            }
+        }
+
+        // Before the first search, and after one that found nothing: one large
+        // button in the middle, with the outcome under it.
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: !files.busy && files.duplicateGroups.length === 0
+            Column {
+                anchors.centerIn: parent
+                spacing: 14
+                Icon {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    name: "copies"
+                    size: 40
+                    color: Theme.textSecondary
+                }
+                HsButton {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    kind: "primary"
+                    iconName: "search"
+                    implicitHeight: 42
+                    leftPadding: 22
+                    font.pixelSize: 15
+                    text: files.duplicateSummary === "" ? "开始查找" : "重新查找"
+                    onClicked: files.findDuplicates()
+                }
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    color: Theme.textSecondary
+                    font.pixelSize: 12
+                    text: files.duplicateSummary !== "" ? files.duplicateSummary : "图库里现在有 " + app.totalCount + " 个素材"
+                }
             }
         }
 
         ListView {
             id: groupList
+            visible: files.busy || files.duplicateGroups.length > 0
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true

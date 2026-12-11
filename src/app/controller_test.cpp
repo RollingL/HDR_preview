@@ -151,6 +151,40 @@ int runControllerSelfTest(QGuiApplication &)
         const Asset *kept = second.library()->asset(second.assetIdForPath(top + "/mine/kept.hdr"));
         check(kept && kept->favorite, "giving up a shared folder keeps what the user had inside it before");
 
+        // A marker left by an earlier build must not cost the user anything either.
+        secondFiles.setSharedFolder(QUrl::fromLocalFile(top));
+        second.library()->setSetting("shared_folder_owned", "1");
+        second.library()->setSetting("shared_folder_added", "1");
+        secondFiles.clearSharedFolder();
+        kept = second.library()->asset(second.assetIdForPath(top + "/mine/kept.hdr"));
+        check(kept && kept->favorite, "nor does a shared folder that holds favourites vanish, whatever the markers say");
+
+#ifndef Q_OS_WIN
+        // --- The shared folder reached by a second path (a link) ---
+        QTemporaryDir linkHolder, realShared;
+        writeFile(realShared.filePath("team.hdr"), "team picture");
+        const QString alias = normalizedPath(linkHolder.path()) + "/alias";
+        if (QFile::link(realShared.path(), alias)) {
+            second.clearLibrary();
+            writeFile(normalizedPath(linkHolder.path()) + "/own/team_copy.hdr", "team picture");
+            second.addFolder(QUrl::fromLocalFile(alias));
+            second.addFolder(QUrl::fromLocalFile(normalizedPath(linkHolder.path()) + "/own"));
+            waitUntil([&] { return second.totalCount() == 2; });
+            secondFiles.setSharedFolder(QUrl::fromLocalFile(realShared.path()));
+            waitUntil([&] { return second.totalCount() == 3 && !second.busy(); });
+            second.assets()->select(second.assets()->rowOf(second.assetIdForPath(alias + "/team.hdr")));
+            check(secondFiles.selectionInShared(), "a shared asset reached by another path is still a shared asset");
+            secondFiles.trashSelection();
+            check(QFile::exists(realShared.filePath("team.hdr")), "and is not sent to the recycle bin");
+            secondFiles.findDuplicates();
+            waitUntil([&] { return !secondFiles.busy(); });
+            check(secondFiles.duplicateGroups().isEmpty(), "nor compared when looking for duplicates");
+            second.assets()->select(second.assets()->rowOf(second.assetIdForPath(normalizedPath(linkHolder.path()) + "/own/team_copy.hdr")));
+            check(!secondFiles.selectionInShared(), "an ordinary asset is not taken for a shared one");
+            secondFiles.clearSharedFolder();
+        }
+#endif
+
         // --- A whole drive as a folder (paths like "D:/" end with a slash) ---
         // Cannot be scanned here, so the assets are put in by hand.
         second.clearLibrary();
@@ -190,8 +224,11 @@ int runControllerSelfTest(QGuiApplication &)
     // --- Clearing everything (on a library of its own) ---
     {
         QTemporaryDir clearData, target;
-        writeFile(clearData.filePath("thumbnails-v1/0123456789abcdef0123456789abcdef01234567.png"), "picture");
+        writeFile(clearData.filePath("thumbnails-v1/0123456789abcdef0123456789abcdef01234567.png"), QByteArray("\x89PNG\r\n\x1a\n", 8) + "picture");
         writeFile(clearData.filePath("thumbnails-v1/notes.txt"), "not ours");
+        // Named almost like thumbnails, but not thumbnails.
+        writeFile(clearData.filePath("thumbnails-v1/0123456789abcdef0123456789abcdef01234567.png.hdr"), "an image");
+        writeFile(clearData.filePath("thumbnails-v1/89abcdef0123456789abcdef0123456789abcdef.png"), "not a PNG inside");
         AppController third(clearData.path());
         third.addFolder(QUrl::fromLocalFile(root));
         waitUntil([&] { return third.totalCount() == 4; });
@@ -199,7 +236,10 @@ int runControllerSelfTest(QGuiApplication &)
         check(third.totalCount() == 0 && third.folders().isEmpty() && third.favoriteCount() == 0, "nothing is left in it");
         check(!QFile::exists(clearData.filePath("thumbnails-v1/0123456789abcdef0123456789abcdef01234567.png")),
               "the thumbnail cache is emptied");
-        check(QFile::exists(clearData.filePath("thumbnails-v1/notes.txt")), "files in the cache folder that are not thumbnails stay");
+        check(QFile::exists(clearData.filePath("thumbnails-v1/notes.txt"))
+                  && QFile::exists(clearData.filePath("thumbnails-v1/0123456789abcdef0123456789abcdef01234567.png.hdr"))
+                  && QFile::exists(clearData.filePath("thumbnails-v1/89abcdef0123456789abcdef0123456789abcdef.png")),
+              "files in the cache folder that are not thumbnails stay");
         check(third.library()->setting("legacy.state") == "done", "old 0.5.x data will not be imported again");
         check(QFile::exists(root + "/a/x.hdr") && QFile::exists(root + "/c/z.hdr"), "the image files are untouched");
     }
@@ -220,6 +260,16 @@ int runControllerSelfTest(QGuiApplication &)
     // --- Data folder (last: the library is closed by it) ---
     const qint64 noted = app.assetIdForPath(root + "/c/z.hdr");
     QObject::connect(&app, &AppController::aboutToSwitchDataFolder, &app, [&] { app.setNote(noted, "typed just before moving"); });
+    // A listener that could not save what is being typed stops the move.
+    {
+        const QMetaObject::Connection refusing = QObject::connect(&app, &AppController::aboutToSwitchDataFolder, &app,
+                                                                  [&] { app.reportUnsaved("备注"); });
+        check(!app.switchDataFolder(QUrl::fromLocalFile(elsewhere.path())).isEmpty()
+                  && AppController::configuredDataFolder().isEmpty() && app.library()->isOpen()
+                  && !QFile::exists(elsewhere.filePath("HDRShelfData/library.sqlite")),
+              "unsaved input stops the move and changes nothing");
+        QObject::disconnect(refusing);
+    }
     const QString problem = app.switchDataFolder(QUrl::fromLocalFile(elsewhere.path()));
     const QString moved = normalizedPath(elsewhere.path()) + "/HDRShelfData";
     check(problem.isEmpty() && AppController::configuredDataFolder() == moved, "a chosen data folder is remembered for the next start");

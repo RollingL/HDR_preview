@@ -562,6 +562,63 @@ private slots:
         library.setImageInfo(idOf(library, "b.hdr"), 8192, 4096, "hdr", {});
         QTRY_COMPARE_WITH_TIMEOUT(names(model), (QStringList{"b.hdr", "a.hdr"}), 3000);
     }
+
+    void foldersAreSpelledLikeOnDisk()
+    {
+        QTemporaryDir data;
+        QTemporaryDir files;
+        touch(files.filePath("MixedCase/Sub Folder/Sky.HDR"));
+        const QString real = normalizedPath(files.filePath("MixedCase/Sub Folder"));
+        if (!QFileInfo::exists(real.toLower()))
+            QSKIP("This disk tells upper and lower case apart");
+        QCOMPARE(trueCasePath(real.toLower()), trueCasePath(real));
+        QVERIFY(trueCasePath(real.toLower()).endsWith("/MixedCase/Sub Folder"));
+        // What does not exist is kept as typed.
+        QVERIFY(trueCasePath(real.toLower() + "/Nothing/Here").endsWith("/MixedCase/Sub Folder/Nothing/Here"));
+
+        // A folder that came over from 0.5.x in lower case is put right, with its assets.
+        Library library;
+        QVERIFY(library.open(data.path()));
+        const qint64 folder = library.addFolder(real.toLower());
+        library.applyScan(folder, {{real.toLower() + "/Sky.HDR", 1, 1}}, true);
+        const qint64 id = idOf(library, "Sky.HDR");
+        QVERIFY(library.setFavorite({id}, true));
+        QVERIFY(library.recaseFolder(folder, trueCasePath(real.toLower())));
+        QCOMPARE(library.folders().first().path, trueCasePath(real));
+        QCOMPARE(library.asset(id)->path, trueCasePath(real) + "/Sky.HDR");
+        QVERIFY(library.asset(id)->favorite);
+        // Only the spelling may change.
+        QVERIFY(!library.recaseFolder(folder, real + "/elsewhere"));
+        Library reopened;
+        QVERIFY(reopened.open(data.path()));
+        QCOMPARE(reopened.asset(id)->path, trueCasePath(real) + "/Sky.HDR");
+    }
+
+    void recasingKeepsPathsWithEmojiWhole()
+    {
+        // Qt and SQLite measure "🌅" differently (two units, one character).
+        QTemporaryDir data;
+        Library library;
+        QVERIFY(library.open(data.path()));
+        const QString typed = QString::fromUtf8("/volumes/hdri🌅");
+        const QString spelled = QString::fromUtf8("/Volumes/HDRI🌅");
+        const qint64 folder = library.addFolder(typed);
+        library.applyScan(folder, {{typed + "/Sky.HDR", 1, 1}, {typed + QString::fromUtf8("/子目录🌙/Moon.exr"), 1, 1}}, true);
+        const qint64 id = idOf(library, "Sky.HDR");
+        QVERIFY(library.setFavorite({id}, true));
+        QVERIFY(library.recaseFolder(folder, spelled));
+        QCOMPARE(library.asset(id)->path, spelled + "/Sky.HDR");
+
+        Library reopened;
+        QVERIFY(reopened.open(data.path()));
+        QCOMPARE(reopened.asset(id)->path, spelled + "/Sky.HDR");
+        QCOMPARE(reopened.asset(idOf(reopened, "Moon.exr"))->path, spelled + QString::fromUtf8("/子目录🌙/Moon.exr"));
+        QVERIFY(reopened.asset(id)->favorite);
+        // A scan of the same files finds the same assets again.
+        reopened.applyScan(folder, {{spelled + "/Sky.HDR", 1, 1}, {spelled + QString::fromUtf8("/子目录🌙/Moon.exr"), 1, 1}}, true);
+        QCOMPARE(reopened.assets().size(), 2);
+        QCOMPARE(idOf(reopened, "Sky.HDR"), id);
+    }
 };
 
 QTEST_GUILESS_MAIN(LibraryTest)
