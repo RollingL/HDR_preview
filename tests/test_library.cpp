@@ -619,6 +619,125 @@ private slots:
         QCOMPARE(reopened.assets().size(), 2);
         QCOMPARE(idOf(reopened, "Sky.HDR"), id);
     }
+
+    void coloursAreKeptAndOrderTheList()
+    {
+        QTemporaryDir data;
+        const QString blue = "0.6000,-0.0300,-0.1200,1.0000";
+        const QString orange = "0.7000,0.0800,0.1200,0.7000;0.6000,-0.0300,-0.1200,0.3000";
+        const QString green = "0.6000,-0.1200,0.1000,1.0000";
+        qint64 sky = 0, dusk = 0, field = 0, unknown = 0;
+        {
+            Library library;
+            QVERIFY(library.open(data.path()));
+            const qint64 folder = library.addFolder("/hdri");
+            library.applyScan(folder, {{"/hdri/a_field.hdr", 1, 1}, {"/hdri/b_dusk.hdr", 1, 1}, {"/hdri/c_sky.hdr", 1, 1},
+                                       {"/hdri/d_unknown.hdr", 1, 1}}, true);
+            sky = idOf(library, "c_sky.hdr");
+            dusk = idOf(library, "b_dusk.hdr");
+            field = idOf(library, "a_field.hdr");
+            unknown = idOf(library, "d_unknown.hdr");
+            // One arrives with the picture's size, the others in a batch.
+            library.setImageInfo(sky, 2048, 1024, "hdr", {}, blue);
+            QSignalSpy updated(&library, &Library::assetsUpdated);
+            QVERIFY(library.setColors({{dusk, orange}, {field, green}, {unknown, "rubbish"}, {9999, blue}}));
+            QCOMPARE(updated.size(), 1);
+            QCOMPARE(updated.first().first().value<QVector<qint64>>().size(), 2);
+            QCOMPARE(library.asset(dusk)->colors.size(), 2);
+            QVERIFY(library.asset(unknown)->colors.isEmpty());
+        }
+        Library library;
+        QVERIFY(library.open(data.path()));
+        QCOMPARE(library.asset(sky)->colors.size(), 1);
+        QCOMPARE(library.asset(sky)->width, 2048);
+        QCOMPARE(library.asset(dusk)->colors.size(), 2);
+
+        AssetListModel model(&library, nullptr);
+        QCOMPARE(model.idAt(0), field); // by name
+        model.setMatchColor(QColor("#5b9bea"));
+        // Closest first; nothing is hidden; unknown colours come last.
+        QCOMPARE(model.count(), 4);
+        QCOMPARE(model.idAt(0), sky);
+        QCOMPARE(model.idAt(1), dusk);
+        QCOMPARE(model.idAt(2), field);
+        QCOMPARE(model.idAt(3), unknown);
+        model.setMatchColor(QColor("#ee8a3a"));
+        QCOMPARE(model.idAt(0), dusk);
+        QCOMPARE(model.idAt(3), unknown);
+        // Filters still apply while ordering by colour.
+        model.setSearch("sky");
+        QCOMPARE(model.count(), 1);
+        model.setSearch({});
+        model.setMatchColor(QColor());
+        QCOMPARE(model.idAt(0), field);
+
+        // A file that changed on disk loses its colours until it is read again.
+        library.applyScan(library.folders().first().id,
+                          {{"/hdri/a_field.hdr", 1, 1}, {"/hdri/b_dusk.hdr", 1, 1}, {"/hdri/c_sky.hdr", 2, 2},
+                           {"/hdri/d_unknown.hdr", 1, 1}}, true);
+        QVERIFY(library.asset(sky)->colors.isEmpty());
+        QCOMPARE(library.asset(dusk)->colors.size(), 2);
+    }
+
+    void aLibraryFromBeforeColoursIsUpgraded()
+    {
+        // The tables exactly as version 2 of the app made them.
+        QTemporaryDir data;
+        {
+            QSqlDatabase database = QSqlDatabase::addDatabase("QSQLITE", "version2");
+            database.setDatabaseName(data.filePath("library.sqlite"));
+            QVERIFY(database.open());
+            QSqlQuery query(database);
+            const QStringList statements = {
+                "CREATE TABLE folders (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE COLLATE NOCASE)",
+                "CREATE TABLE assets ("
+                " id INTEGER PRIMARY KEY,"
+                " folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,"
+                " path TEXT NOT NULL UNIQUE COLLATE NOCASE,"
+                " size INTEGER NOT NULL, modified INTEGER NOT NULL,"
+                " width INTEGER NOT NULL DEFAULT 0, height INTEGER NOT NULL DEFAULT 0,"
+                " format TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '',"
+                " missing INTEGER NOT NULL DEFAULT 0, favorite INTEGER NOT NULL DEFAULT 0,"
+                " note TEXT NOT NULL DEFAULT '', added INTEGER NOT NULL, previewed INTEGER NOT NULL DEFAULT 0)",
+                "CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)",
+                "CREATE TABLE asset_tags ("
+                " asset_id INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,"
+                " tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,"
+                " PRIMARY KEY (asset_id, tag_id))",
+                "CREATE TABLE collections (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)",
+                "CREATE TABLE collection_assets ("
+                " collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,"
+                " asset_id INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,"
+                " PRIMARY KEY (collection_id, asset_id))",
+                "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+                "INSERT INTO folders (id, path) VALUES (1, '/hdri')",
+                "INSERT INTO assets (id, folder_id, path, size, modified, width, height, format, favorite, note, added)"
+                " VALUES (7, 1, '/hdri/sky.hdr', 10, 20, 4096, 2048, 'hdr', 1, 'keep me', 5)",
+                "INSERT INTO tags (id, name) VALUES (1, 'outdoor')",
+                "INSERT INTO asset_tags VALUES (7, 1)",
+                "PRAGMA user_version = 2",
+            };
+            for (const QString &statement : statements)
+                QVERIFY2(query.exec(statement), qPrintable(statement));
+            database.close();
+        }
+        QSqlDatabase::removeDatabase("version2");
+
+        Library library;
+        QVERIFY2(library.open(data.path()), qPrintable(library.errorString()));
+        const Asset *sky = library.asset(7);
+        QVERIFY(sky);
+        QVERIFY(sky->favorite);
+        QCOMPARE(sky->note, QString("keep me"));
+        QCOMPARE(sky->tags, QStringList{"outdoor"});
+        QCOMPARE(sky->width, 4096);
+        QVERIFY(sky->colors.isEmpty());
+        QVERIFY(library.setColors({{7, "0.6000,-0.0300,-0.1200,1.0000"}}));
+        Library again;
+        QVERIFY(again.open(data.path()));
+        QCOMPARE(again.asset(7)->colors.size(), 1);
+        QVERIFY(again.asset(7)->favorite);
+    }
 };
 
 QTEST_GUILESS_MAIN(LibraryTest)

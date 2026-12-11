@@ -89,11 +89,16 @@ void ThumbnailService::setWorkerProgram(const QString &program)
 
 QString ThumbnailService::cachePath(const Asset &asset) const
 {
+    return cachePathIn(cacheDirectory_, asset);
+}
+
+QString ThumbnailService::cachePathIn(const QString &cacheDirectory, const Asset &asset)
+{
     // The key changes whenever the file does, so stale pictures are never shown.
     const QByteArray identity = asset.path.toLower().toUtf8() + '\n' + QByteArray::number(asset.size) + '\n'
         + QByteArray::number(asset.modified);
     const QString name = QString::fromLatin1(QCryptographicHash::hash(identity, QCryptographicHash::Sha1).toHex());
-    return cacheDirectory_ + '/' + name + ".png";
+    return cacheDirectory + '/' + name + ".png";
 }
 
 bool ThumbnailService::isCached(const Asset &asset) const
@@ -206,7 +211,7 @@ void ThumbnailService::readReplies(Worker *worker)
         finishJob(worker);
         if (reply["ok"].toBool())
             emit ready(job.assetId, job.output, reply["width"].toInt(), reply["height"].toInt(),
-                       reply["format"].toString());
+                       reply["format"].toString(), reply["colors"].toString());
         else
             emit failed(job.assetId, reply["message"].toString());
     }

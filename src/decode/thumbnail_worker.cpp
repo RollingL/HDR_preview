@@ -1,4 +1,5 @@
 #include "thumbnail_worker.h"
+#include "color_signature.h"
 #include "image_reader.h"
 #include "pixel_math.h"
 #include <QFile>
@@ -60,6 +61,8 @@ int runThumbnailWorker()
             reply["width"] = info.width;
             reply["height"] = info.height;
             reply["format"] = info.format;
+            // The colours come from the picture just made, at no extra decoding cost.
+            reply["colors"] = encodeSignature(colorSignature(thumbnail));
         } else {
             reply["code"] = error.code;
             reply["message"] = error.message;

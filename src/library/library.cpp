@@ -11,7 +11,7 @@ namespace hdr {
 
 namespace {
 
-constexpr int SchemaVersion = 2;
+constexpr int SchemaVersion = 3;
 
 qint64 now()
 {
@@ -205,6 +205,9 @@ bool Library::migrate()
     }
     if (ok && current < 2)
         ok = run("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    // 3: the dominant colours of each picture, for ordering by colour.
+    if (ok && current < 3)
+        ok = run("ALTER TABLE assets ADD COLUMN colors TEXT NOT NULL DEFAULT ''");
     ok = ok && run(QString("PRAGMA user_version = %1").arg(SchemaVersion));
     if (!ok) {
         database_.rollback();
@@ -223,7 +226,7 @@ void Library::loadAll()
         folders_.append({query.value(0).toLongLong(), query.value(1).toString(), false});
 
     query.exec("SELECT id, folder_id, path, size, modified, width, height, format, error, missing, favorite,"
-               " note, added, previewed FROM assets");
+               " note, added, previewed, colors FROM assets");
     while (query.next()) {
         Asset asset;
         asset.id = query.value(0).toLongLong();
@@ -240,6 +243,7 @@ void Library::loadAll()
         asset.note = query.value(11).toString();
         asset.added = query.value(12).toLongLong();
         asset.previewed = query.value(13).toLongLong();
+        asset.colors = decodeSignature(query.value(14).toString());
         assets_.append(asset);
     }
     rebuildIndex();
@@ -484,7 +488,7 @@ void Library::applyScan(qint64 folderId, const QVector<ScannedFile> &files, bool
         }
         for (const Replaced &entry : std::as_const(replaced)) {
             if (!run("UPDATE assets SET path = ?, size = ?, modified = ?, width = 0, height = 0, format = '',"
-                     " error = '', missing = 0 WHERE id = ?",
+                     " error = '', missing = 0, colors = '' WHERE id = ?",
                      {entry.file.path, entry.file.size, entry.file.modified, assets_[entry.index].id}))
                 return false;
         }
@@ -514,6 +518,7 @@ void Library::applyScan(qint64 folderId, const QVector<ScannedFile> &files, bool
         asset.width = asset.height = 0;
         asset.format.clear();
         asset.error.clear();
+        asset.colors.clear();
         asset.missing = false;
         updated.append(asset.id);
     }
@@ -549,22 +554,67 @@ void Library::applyScan(qint64 folderId, const QVector<ScannedFile> &files, bool
 
 // --- Assets --------------------------------------------------------------------
 
-void Library::setImageInfo(qint64 id, int width, int height, const QString &format, const QString &error)
+void Library::setImageInfo(qint64 id, int width, int height, const QString &format, const QString &error,
+                           const QString &colors)
 {
     Asset *asset = find(id);
     if (!asset)
         return;
+    const ColorSignature signature = decodeSignature(colors);
     const bool saved = write([&] {
+        // One write for both: thousands of these arrive while thumbnails are made.
+        if (!signature.isEmpty())
+            return run("UPDATE assets SET width = ?, height = ?, format = ?, error = ?, colors = ? WHERE id = ?",
+                       {width, height, format, error, colors, id});
         return run("UPDATE assets SET width = ?, height = ?, format = ?, error = ? WHERE id = ?",
                    {width, height, format, error, id});
     });
     if (!saved)
         return;
+    if (!signature.isEmpty())
+        asset->colors = signature;
     asset->width = width;
     asset->height = height;
     asset->format = format;
     asset->error = error;
     emit assetsUpdated({id});
+}
+
+bool Library::forgetColorsForTest()
+{
+    const bool saved = write([&] { return run("UPDATE assets SET colors = ''"); });
+    if (saved) {
+        for (Asset &asset : assets_)
+            asset.colors.clear();
+    }
+    return saved;
+}
+
+bool Library::setColors(const QVector<QPair<qint64, QString>> &colors)
+{
+    QVector<QPair<qint64, QString>> usable;
+    for (const auto &entry : colors) {
+        if (find(entry.first) && !decodeSignature(entry.second).isEmpty())
+            usable.append(entry);
+    }
+    if (usable.isEmpty())
+        return true;
+    const bool saved = write([&] {
+        for (const auto &[id, text] : std::as_const(usable)) {
+            if (!run("UPDATE assets SET colors = ? WHERE id = ?", {text, id}))
+                return false;
+        }
+        return true;
+    });
+    if (!saved)
+        return false;
+    QVector<qint64> changed;
+    for (const auto &[id, text] : std::as_const(usable)) {
+        find(id)->colors = decodeSignature(text);
+        changed.append(id);
+    }
+    emit assetsUpdated(changed);
+    return true;
 }
 
 bool Library::setFavorite(const QVector<qint64> &ids, bool favorite)

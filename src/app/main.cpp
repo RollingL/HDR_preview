@@ -149,6 +149,12 @@ int main(int argc, char **argv)
         if (!window || !preview)
             return 1;
         const QString target = app.arguments().at(index + 1);
+        // --window <width>x<height>: review the layout at that window size.
+        if (const qsizetype sizeIndex = app.arguments().indexOf("--window"); sizeIndex > 0) {
+            const QStringList size = app.arguments().value(sizeIndex + 1).split('x');
+            if (size.size() == 2)
+                window->resize(size[0].toInt(), size[1].toInt());
+        }
         // Optional: --select <row> picks an asset first, --open shows it in the preview,
         // --show menu|name|duplicates opens that menu or dialog before the picture is taken.
         const qsizetype selectIndex = app.arguments().indexOf("--select");

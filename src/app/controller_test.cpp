@@ -1,6 +1,7 @@
 #include "app_controller.h"
 #include "file_controller.h"
 #include "self_test.h"
+#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -256,6 +257,82 @@ int runControllerSelfTest(QGuiApplication &)
         QFile::remove(root + "/a/0123456789abcdef0123456789abcdef01234567.png");
     }
 #endif
+
+    // --- Ordering by colour (real pictures, thumbnails made by the worker) ---
+    {
+        // A tiny Radiance picture of one colour; rows this narrow are stored unpacked.
+        const auto writePicture = [](const QString &path, char red, char green, char blue) {
+            QByteArray contents("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 4\n");
+            for (int pixel = 0; pixel < 8; ++pixel)
+                contents.append(red).append(green).append(blue).append(char(128));
+            writeFile(path, contents);
+        };
+        QTemporaryDir colourData, colourFiles;
+        const QString folder = normalizedPath(colourFiles.path());
+        writePicture(folder + "/a_orange.hdr", char(255), char(128), char(26));
+        writePicture(folder + "/b_green.hdr", char(40), char(200), char(40));
+        writePicture(folder + "/c_blue.hdr", char(26), char(77), char(255));
+        qint64 blue = 0, orange = 0;
+        const auto allKnown = [](AppController &controller) {
+            for (const Asset &asset : controller.library()->assets()) {
+                if (asset.colors.isEmpty())
+                    return false;
+            }
+            return controller.totalCount() == 3;
+        };
+        {
+            AppController colours(colourData.path());
+            colours.addFolder(QUrl::fromLocalFile(folder));
+            check(waitUntil([&] { return allKnown(colours); }, 60000), "each new thumbnail brings the picture's colours");
+            blue = colours.assetIdForPath(folder + "/c_blue.hdr");
+            orange = colours.assetIdForPath(folder + "/a_orange.hdr");
+            check(colours.assets()->idAt(0) == orange && !colours.matchingColor(), "the usual order is by name");
+            colours.setMatchColor(QColor("#5b9bea"));
+            check(colours.matchingColor() && colours.assets()->idAt(0) == blue && colours.assets()->count() == 3,
+                  "a picked colour brings the closest picture first and hides nothing");
+            colours.setMatchColor(QColor("#ee8a3a"));
+            check(colours.assets()->idAt(0) == orange, "another colour, another order");
+            colours.assets()->select(0);
+            check(!colours.current().value("colors").toList().isEmpty(), "the detail panel gets the colours to show");
+            colours.clearMatchColor();
+            check(!colours.matchingColor() && colours.assets()->idAt(0) == orange && colours.assets()->idAt(2) == blue,
+                  "without a colour the usual order is back");
+        }
+        {
+            // A library from before colours were recorded: thumbnails exist, colours do not.
+            Library old;
+            old.open(colourData.path());
+            old.forgetColorsForTest();
+        }
+        AppController reopened(colourData.path());
+        check(waitUntil([&] { return allKnown(reopened); }, 60000),
+              "older libraries get their colours from the thumbnails already made");
+        reopened.setMatchColor(QColor("#5b9bea"));
+        check(reopened.assets()->idAt(0) == blue, "and can be ordered by colour too");
+
+        // The blue file is replaced by an orange one of the same name. Colours
+        // read from the thumbnail of what it used to be must not come back.
+        const QString oldThumbnail = reopened.thumbnailFile(blue);
+        const QString oldColours = encodeSignature(reopened.library()->asset(blue)->colors);
+        writePicture(folder + "/c_blue.hdr", char(255), char(128), char(26));
+        {
+            QFile replaced(folder + "/c_blue.hdr");
+            replaced.open(QIODevice::ReadWrite);
+            replaced.setFileTime(QDateTime::currentDateTime().addSecs(90), QFileDevice::FileModificationTime);
+        }
+        reopened.rescanAll();
+        check(waitUntil([&] {
+                  const Asset *asset = reopened.library()->asset(blue);
+                  return asset && !asset->colors.isEmpty() && encodeSignature(asset->colors) != oldColours;
+              }, 60000), "a replaced file gets new colours");
+        const QString newColours = encodeSignature(reopened.library()->asset(blue)->colors);
+        reopened.applyColorResults({{blue, oldThumbnail, oldColours}});
+        check(encodeSignature(reopened.library()->asset(blue)->colors) == newColours,
+              "colours of the file's earlier version, arriving late, are dropped");
+        reopened.applyColorResults({{blue, reopened.thumbnailFile(blue), oldColours}});
+        check(encodeSignature(reopened.library()->asset(blue)->colors) == oldColours,
+              "colours read from the current thumbnail are taken");
+    }
 
     // --- Data folder (last: the library is closed by it) ---
     const qint64 noted = app.assetIdForPath(root + "/c/z.hdr");

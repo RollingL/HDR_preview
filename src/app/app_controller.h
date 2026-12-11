@@ -4,6 +4,7 @@
 #include "folder_watcher.h"
 #include "library.h"
 #include "thumbnail_service.h"
+#include <QColor>
 #include <QElapsedTimer>
 #include <QObject>
 #include <QSet>
@@ -13,8 +14,17 @@
 
 namespace hdr {
 
+// The colours read from one cached thumbnail; `file` says which version of
+// the asset's file that thumbnail shows.
+struct ColorResult {
+    qint64 id = 0;
+    QString file;
+    QString colors;
+};
+
 // Everything the QML interface talks to: the asset list, the sidebar
 // contents, and the actions a user can take on the library.
+
 class AppController : public QObject {
     Q_OBJECT
     Q_PROPERTY(hdr::AssetListModel *assets READ assets CONSTANT)
@@ -33,6 +43,10 @@ class AppController : public QObject {
     Q_PROPERTY(int sortKey READ sortKey WRITE setSortKey NOTIFY viewChanged)
     Q_PROPERTY(bool sortDescending READ sortDescending WRITE setSortDescending NOTIFY viewChanged)
     Q_PROPERTY(bool favoritesOnly READ favoritesOnly WRITE setFavoritesOnly NOTIFY viewChanged)
+    // While `matchingColor`, the list is ordered by closeness to `matchColor`
+    // and the chosen sort rests.
+    Q_PROPERTY(QColor matchColor READ matchColor WRITE setMatchColor NOTIFY viewChanged)
+    Q_PROPERTY(bool matchingColor READ matchingColor NOTIFY viewChanged)
     Q_PROPERTY(QStringList excludedFolders READ excludedFolders NOTIFY sidebarChanged)
     // How many folders the library scans, including one hidden as the shared folder.
     Q_PROPERTY(int folderCount READ folderCount NOTIFY sidebarChanged)
@@ -69,6 +83,13 @@ public:
     bool sortDescending() const { return model_->descending(); }
     void setSortDescending(bool descending);
     bool favoritesOnly() const { return model_->favoritesOnly(); }
+    QColor matchColor() const { return model_->matchColor(); }
+    bool matchingColor() const { return model_->matchColor().isValid(); }
+    void setMatchColor(const QColor &color);
+    Q_INVOKABLE void clearMatchColor();
+    // Takes colours read in the background. Results for a file that has
+    // changed since are dropped. Public for the self-test.
+    void applyColorResults(const QVector<ColorResult> &results);
     void setFavoritesOnly(bool only);
     QStringList excludedFolders() const;
     int folderCount() const { return int(library_.folders().size()); }
@@ -172,6 +193,7 @@ signals:
 private:
     void scanFinished(qint64 folderId, const QString &path, const ScanResult &result);
     void requestThumbnails(qint64 folderId);
+    void fillMissingColors(qint64 folderId = 0);
     // The automatic look at every folder (start, window activated).
     void scanFolders();
     void startScan(const Folder &folder);
@@ -191,6 +213,7 @@ private:
     QSet<QString> expanded_; // folders whose sub-folders show in the sidebar
     QTimer problemTimer_;
     QElapsedTimer sinceRescan_;
+    QSet<qint64> colorJobs_; // assets whose colours are being read from their thumbnail
 };
 
 } // namespace hdr

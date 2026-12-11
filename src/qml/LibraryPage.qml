@@ -117,6 +117,10 @@ Item {
             if (what === "duplicatesRun")
                 files.findDuplicates()
         }
+        else if (what === "color")
+            colorButton.open()
+        else if (what === "colorBlue")
+            app.matchColor = "#5b9bea"
         else if (what === "list")
             root.listMode = true
         else if (what.startsWith("settings")) {
@@ -159,6 +163,9 @@ Item {
             // (see Main.qml), so the detail panel is never pushed out of view.
             Layout.minimumWidth: 500
             spacing: 0
+            // In a narrow window the toolbar's buttons drop their labels, so
+            // the switch between grid and list at its end always stays in view.
+            readonly property bool compact: width < 720
 
             // Dedicated chrome bar so scrolling thumbnails clip crisply beneath it.
             Rectangle {
@@ -198,20 +205,26 @@ Item {
 
                     HsComboBox {
                         id: sortBox
-                        Layout.preferredWidth: 118
-                        enabled: app.scopeKind !== "recent"
+                        Layout.preferredWidth: centre.compact ? 104 : 118
+                        // Ordering by colour takes the place of the usual order.
+                        enabled: app.scopeKind !== "recent" && !app.matchingColor
                         model: ["按名称", "按分辨率", "按文件大小", "按修改时间", "按添加时间"]
                         currentIndex: app.sortKey
                         onActivated: index => app.sortKey = index
                     }
                     HsButton {
-                        enabled: app.scopeKind !== "recent"
+                        enabled: app.scopeKind !== "recent" && !app.matchingColor
                         implicitWidth: Theme.controlHeight
                         iconName: app.sortDescending ? "sortDesc" : "sortAsc"
                         Accessible.name: "排序方向"
                         ToolTip.visible: hovered
                         ToolTip.text: app.sortDescending ? "现在从大到小，点一下反过来" : "现在从小到大，点一下反过来"
                         onClicked: app.sortDescending = !app.sortDescending
+                    }
+
+                    ColorMatchButton {
+                        id: colorButton
+                        compact: centre.compact
                     }
 
                     HsButton {
@@ -222,10 +235,11 @@ Item {
                         iconName: "star"
                         iconFilled: on
                         iconColor: on ? Theme.sun : Theme.textSecondary
-                        text: "仅收藏"
+                        text: centre.compact ? "" : "仅收藏"
+                        Accessible.name: "仅收藏"
                         ToolTip.visible: hovered
                         ToolTip.delay: 600
-                        ToolTip.text: "只显示当前位置里收藏过的素材"
+                        ToolTip.text: "仅收藏：只显示当前位置里收藏过的素材"
                         onClicked: app.favoritesOnly = !app.favoritesOnly
                     }
 

@@ -1,4 +1,5 @@
 #pragma once
+#include "color_signature.h"
 #include <QMetaType>
 #include <QString>
 #include <QStringList>
@@ -23,6 +24,7 @@ struct Asset {
     QStringList tags;    // sorted
     qint64 added = 0;
     qint64 previewed = 0; // last time it was opened in the preview, 0 = never
+    ColorSignature colors; // its dominant colours; empty until its thumbnail was made
 
     QString name() const { return path.mid(path.lastIndexOf('/') + 1); }
     QString directory() const { return path.left(path.lastIndexOf('/')); }

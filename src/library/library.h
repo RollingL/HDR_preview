@@ -58,7 +58,14 @@ public:
     // --- Assets ------------------------------------------------------------
     const QVector<Asset> &assets() const { return assets_; }
     const Asset *asset(qint64 id) const;
-    void setImageInfo(qint64 id, int width, int height, const QString &format, const QString &error);
+    // `colors` (a colour signature in text form) is stored too when it is readable.
+    void setImageInfo(qint64 id, int width, int height, const QString &format, const QString &error,
+                      const QString &colors = {});
+    // For tests: the state of a library made before colours were recorded.
+    bool forgetColorsForTest();
+    // Stores colour signatures (in their text form) for many assets at once.
+    // Unknown ids and unreadable signatures are skipped.
+    bool setColors(const QVector<QPair<qint64, QString>> &colors);
     // The setters return false when the change could not be saved; nothing
     // has changed then and writeFailed() was emitted.
     bool setFavorite(const QVector<qint64> &ids, bool favorite);

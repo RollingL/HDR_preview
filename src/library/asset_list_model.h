@@ -2,6 +2,7 @@
 #include "library.h"
 #include "thumbnail_service.h"
 #include <QAbstractListModel>
+#include <QColor>
 #include <QSet>
 #include <QTimer>
 
@@ -53,6 +54,10 @@ public:
     void setFavoritesOnly(bool only);              // narrows whatever scope is shown
     bool favoritesOnly() const { return favoritesOnly_; }
     void setSort(Sort sort, bool descending);
+    // A valid colour orders the list by how close each picture is to it,
+    // closest first, in place of the chosen sort. Nothing is hidden.
+    void setMatchColor(const QColor &color);
+    QColor matchColor() const { return matchColor_; }
     QString search() const { return search_; }
     QString formatFilter() const { return formatFilter_; }
     int minimumWidth() const { return minimumWidth_; }
@@ -96,6 +101,7 @@ private:
     bool favoritesOnly_ = false;
     Sort sort_ = Sort::Name;
     bool descending_ = false;
+    QColor matchColor_; // invalid = not ordering by colour
 
     QSet<qint64> selected_;
     qint64 currentId_ = 0;
