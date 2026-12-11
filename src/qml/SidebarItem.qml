@@ -23,17 +23,33 @@ Rectangle {
 
     readonly property color ink: selected ? Theme.textPrimary : dimmed ? Theme.textSecondary : Theme.textBody
 
-    implicitHeight: 34
+    implicitHeight: 32
     radius: Theme.radius
-    color: selected ? Theme.raised : mouse.containsMouse ? Theme.hover : "transparent"
+    color: selected ? Theme.accentSoft : mouse.containsMouse ? Theme.hover : "transparent"
+    border.width: selected ? 1 : 0
+    border.color: Theme.accentLine
 
-    // Marks the current place, at the sidebar's very edge.
+    Behavior on color {
+        ColorAnimation { duration: 110 }
+    }
+
+    // Fine vertical guide line aligning nested folders with their parent.
+    Rectangle {
+        visible: root.depth > 0
+        x: 10 + (root.depth - 1) * 14 + 7
+        y: 0
+        width: 1
+        height: parent.height
+        color: Theme.line
+    }
+
+    // Inner amber accent bar marking the current place without clipping outside the row.
     Rectangle {
         visible: root.selected
-        x: -10
+        x: 3
         anchors.verticalCenter: parent.verticalCenter
-        width: 3
-        height: parent.height - 10
+        width: 2.5
+        height: 16
         radius: 2
         color: Theme.accent
     }
@@ -42,21 +58,23 @@ Rectangle {
         anchors.fill: parent
         anchors.leftMargin: 10 + root.depth * 14
         anchors.rightMargin: 10
-        spacing: 10
+        spacing: 9
 
         Icon {
             visible: root.iconName !== ""
             name: root.iconName
-            color: root.selected ? Theme.accent : root.ink
+            size: 15
+            opacity: root.dimmed ? 0.55 : 1
+            color: root.selected ? Theme.accent : Theme.textSecondary
         }
         Item {
             visible: root.swatch.a > 0
-            implicitWidth: 16
-            implicitHeight: 16
+            implicitWidth: 15
+            implicitHeight: 15
             Rectangle {
                 anchors.centerIn: parent
-                width: 10
-                height: 10
+                width: 9
+                height: 9
                 radius: 3
                 color: root.swatch
             }
@@ -69,16 +87,23 @@ Rectangle {
             font.weight: root.selected ? Font.DemiBold : Font.Normal
         }
         Text {
+            visible: root.trailing !== ""
             text: root.trailing
-            color: Theme.textSecondary
+            color: root.selected ? Theme.accentInk : Theme.textSecondary
+            font.family: Theme.monoFamily
+            font.pixelSize: 11
         }
         // Opens and closes the rows below this one.
         Icon {
             visible: root.expandable
             name: "forward"
             rotation: root.expanded ? 90 : 0
-            size: 11
+            size: 10
             color: Theme.textSecondary
+
+            Behavior on rotation {
+                NumberAnimation { duration: 130; easing.type: Easing.OutCubic }
+            }
         }
     }
 
@@ -90,6 +115,7 @@ Rectangle {
         id: mouse
         anchors.fill: parent
         hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onDoubleClicked: {
             if (root.expandable)

@@ -1,7 +1,8 @@
 import QtQuick
 
-// Exposure as a ruler, like a camera's light meter: ticks every half stop,
-// a marker at the current value. Drag or click to set; double-click for 0.
+// Exposure as an optical light-meter ruler: ticks every half stop, an active
+// range ribbon from 0 EV to the current stop, and a glowing needle.
+// Drag or click to set; double-click to reset to 0 EV.
 Item {
     id: root
 
@@ -10,31 +11,57 @@ Item {
     property real to: 10
     signal moved(real value)
 
-    readonly property real inset: 8
+    readonly property real inset: 9
+    readonly property real clamped: Math.max(from, Math.min(to, value))
+    readonly property real zeroX: positionOf(0)
+    readonly property real valueX: positionOf(clamped)
 
-    implicitHeight: 30
+    implicitHeight: 28
     implicitWidth: 320
 
     function valueAt(x) {
-        const t = Math.max(0, Math.min(1, (x - inset) / (width - 2 * inset)))
+        const t = Math.max(0, Math.min(1, (x - inset) / Math.max(1, width - 2 * inset)))
         return Math.round((from + t * (to - from)) * 20) / 20
     }
     function positionOf(v) {
         return inset + (v - from) / (to - from) * (width - 2 * inset)
     }
 
+    // Active exposure ribbon extending from 0 EV to the current value.
+    Rectangle {
+        visible: Math.abs(root.clamped) > 0.04
+        x: Math.min(root.zeroX, root.valueX)
+        y: root.height - 10
+        width: Math.abs(root.valueX - root.zeroX)
+        height: 10
+        color: Theme.accentSoft
+    }
+    Rectangle {
+        visible: Math.abs(root.clamped) > 0.04
+        x: Math.min(root.zeroX, root.valueX)
+        y: root.height - 2
+        width: Math.abs(root.valueX - root.zeroX)
+        height: 2
+        radius: 1
+        color: Theme.accent
+    }
+
+    // Half-stop, whole-stop, 5-EV major, and bright 0-EV anchor ticks.
     Repeater {
         model: 41
         Rectangle {
             required property int index
+            readonly property bool isZero: index === 20
             readonly property bool major: index % 10 === 0
+            readonly property bool whole: index % 2 === 0
             x: Math.round(root.positionOf(root.from + index * 0.5))
             y: root.height - height
-            width: 1
-            height: major ? 12 : index % 2 === 0 ? 8 : 5
-            color: major ? Theme.textBody : "#6e6e6e"
+            width: isZero ? 1.5 : 1
+            height: major ? 11 : whole ? 7.5 : 4.5
+            color: isZero ? "#c8ffffff" : major ? "#75ffffff" : whole ? "#42ffffff" : "#24ffffff"
         }
     }
+
     Repeater {
         model: [-10, -5, 0, 5, 10]
         Text {
@@ -42,18 +69,30 @@ Item {
             x: root.positionOf(modelData) - width / 2
             y: 0
             text: (modelData > 0 ? "+" : modelData < 0 ? "−" : "") + Math.abs(modelData)
-            color: Theme.textSecondary
+            color: modelData === 0 ? Theme.textBody : Theme.textSecondary
+            font.family: Theme.monoFamily
             font.pixelSize: 10
         }
     }
+
+    // Soft optical glow behind the current EV needle.
     Rectangle {
-        x: root.positionOf(Math.max(root.from, Math.min(root.to, root.value))) - 1
-        y: root.height - height + 2
+        x: root.valueX - 3.5
+        y: root.height - height + 1
+        width: 7
+        height: 19
+        radius: 3.5
+        color: Theme.accentGlow
+    }
+    Rectangle {
+        x: root.valueX - 1.5
+        y: root.height - height + 1
         width: 3
-        height: 20
-        radius: 2
+        height: 18
+        radius: 1.5
         color: Theme.sun
     }
+
     MouseArea {
         anchors.fill: parent
         cursorShape: Qt.SizeHorCursor

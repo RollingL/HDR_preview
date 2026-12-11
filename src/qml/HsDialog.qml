@@ -14,39 +14,54 @@ Dialog {
     anchors.centerIn: Overlay.overlay
     modal: true
     padding: 20
-    topPadding: 12
+    topPadding: 14
 
     Overlay.modal: Rectangle {
-        color: "#99000000"
+        color: "#aa000000"
     }
 
     background: Rectangle {
-        color: Theme.panel
-        radius: Theme.radius + 2
+        color: Theme.panelAlt
+        radius: Theme.radiusLarge
         border.width: 1
-        border.color: Theme.fieldLine
+        border.color: Theme.borderStrong
     }
 
-    header: Text {
+    header: Item {
         visible: root.title !== ""
-        text: root.title
-        color: Theme.textPrimary
-        font.pixelSize: 15
-        font.weight: Font.DemiBold
-        elide: Text.ElideRight
-        leftPadding: 20
-        rightPadding: 20
-        topPadding: 18
+        implicitHeight: visible ? headerText.implicitHeight + 28 : 0
+
+        Text {
+            id: headerText
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 20
+            anchors.rightMargin: 20
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: 2
+            text: root.title
+            color: Theme.textPrimary
+            font.pixelSize: 15
+            font.weight: Font.DemiBold
+            elide: Text.ElideRight
+        }
     }
 
     footer: Item {
         implicitHeight: 56
 
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            height: 1
+            color: Theme.line
+        }
+
         RowLayout {
             anchors.right: parent.right
             anchors.rightMargin: 20
             anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: -4
             spacing: 8
 
             HsButton {

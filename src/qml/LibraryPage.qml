@@ -3,8 +3,8 @@ import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import QtQuick.Layouts
 
-// The main screen: sidebar, toolbar with search and filters, the asset grid,
-// and the detail panel.
+// The main screen: sidebar, toolbar with filters and sorting, the asset grid,
+// status bar, and the detail panel.
 Item {
     id: root
 
@@ -101,6 +101,12 @@ Item {
         color: Theme.line
     }
 
+    component ToolbarDivider: Rectangle {
+        implicitWidth: 1
+        implicitHeight: 16
+        color: Theme.line
+    }
+
     function showForReview(what) {
         if (what === "menu")
             grid.showMenuForReview()
@@ -154,115 +160,164 @@ Item {
             Layout.minimumWidth: 500
             spacing: 0
 
-            // Filters and sorting on the left, thumbnail size on the right. What is
-            // being shown is already marked in the sidebar, so there is no title.
-            RowLayout {
+            // Dedicated chrome bar so scrolling thumbnails clip crisply beneath it.
+            Rectangle {
                 Layout.fillWidth: true
-                Layout.topMargin: 14
-                Layout.bottomMargin: 6
-                Layout.leftMargin: 20
-                Layout.rightMargin: 20
-                spacing: 10
+                Layout.preferredHeight: 48
+                color: Theme.panel
 
-                HsComboBox {
-                    Layout.preferredWidth: 104
-                    active: currentIndex > 0
-                    model: [{ text: "全部格式", value: "" }, { text: "HDR", value: "hdr" }, { text: "EXR", value: "exr" }]
-                    textRole: "text"
-                    valueRole: "value"
-                    onActivated: app.formatFilter = currentValue
-                }
-                HsComboBox {
-                    Layout.preferredWidth: 116
-                    visible: centre.width >= 600
-                    active: currentIndex > 0
-                    model: [{ text: "全部尺寸", value: 0 }, { text: "4K 及以上", value: 4096 },
-                            { text: "8K 及以上", value: 8192 }, { text: "16K 及以上", value: 16384 }]
-                    textRole: "text"
-                    valueRole: "value"
-                    onActivated: app.minimumWidth = currentValue
-                }
-                HsComboBox {
-                    id: sortBox
-                    Layout.preferredWidth: 124
-                    enabled: app.scopeKind !== "recent"
-                    model: ["按名称", "按分辨率", "按文件大小", "按修改时间", "按添加时间"]
-                    currentIndex: app.sortKey
-                    onActivated: index => app.sortKey = index
-                }
-                HsButton {
-                    enabled: app.scopeKind !== "recent"
-                    iconName: "sort"
-                    Accessible.name: "排序方向"
-                    ToolTip.visible: hovered
-                    ToolTip.text: app.sortDescending ? "现在从大到小，点一下反过来" : "现在从小到大，点一下反过来"
-                    onClicked: app.sortDescending = !app.sortDescending
-                }
-                HsCheckBox {
-                    text: "仅收藏"
-                    // "Favourites" already shows nothing else.
-                    enabled: app.scopeKind !== "favorites"
-                    checked: app.favoritesOnly || app.scopeKind === "favorites"
-                    onToggled: app.favoritesOnly = checked
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 600
-                    ToolTip.text: "只显示当前位置里收藏过的素材"
-                }
-                Item {
-                    Layout.fillWidth: true
-                }
-                // Thumbnail size. Ctrl + wheel over the grid does the same.
                 RowLayout {
-                    spacing: 6
-                    visible: !root.listMode && centre.width >= 820
-                    Icon {
-                        name: "zoomOut"
-                        size: 15
-                        color: Theme.textSecondary
+                    anchors.fill: parent
+                    anchors.leftMargin: 16
+                    anchors.rightMargin: 16
+                    spacing: 8
+
+                    HsComboBox {
+                        Layout.preferredWidth: 100
+                        active: currentIndex > 0
+                        model: [{ text: "全部格式", value: "" }, { text: "HDR", value: "hdr" }, { text: "EXR", value: "exr" }]
+                        textRole: "text"
+                        valueRole: "value"
+                        onActivated: app.formatFilter = currentValue
                     }
-                    HsSlider {
-                        id: sizeSlider
-                        implicitWidth: 120
-                        from: 140
-                        to: 420
-                        value: root.tileSize
-                        Accessible.name: "缩略图大小"
-                        ToolTip.visible: hovered && !pressed
-                        ToolTip.text: "缩略图大小（也可以按住 Ctrl 滚动鼠标滚轮）"
-                        onMoved: root.tileSize = value
+                    HsComboBox {
+                        Layout.preferredWidth: 112
+                        visible: centre.width >= 600
+                        active: currentIndex > 0
+                        model: [{ text: "全部尺寸", value: 0 }, { text: "4K 及以上", value: 4096 },
+                                { text: "8K 及以上", value: 8192 }, { text: "16K 及以上", value: 16384 }]
+                        textRole: "text"
+                        valueRole: "value"
+                        onActivated: app.minimumWidth = currentValue
                     }
-                    Icon {
-                        name: "zoomIn"
-                        size: 15
-                        color: Theme.textSecondary
+
+                    ToolbarDivider {
+                        Layout.leftMargin: 2
+                        Layout.rightMargin: 2
                     }
-                }
-                // Large thumbnails or one asset per line.
-                Rectangle {
-                    implicitWidth: viewToggle.implicitWidth + 6
-                    implicitHeight: Theme.controlHeight
-                    radius: Theme.radius
-                    color: Theme.field
-                    Row {
-                        id: viewToggle
-                        anchors.centerIn: parent
-                        spacing: 2
-                        Repeater {
-                            model: [{ icon: "grid", list: false, tip: "网格" }, { icon: "list", list: true, tip: "列表" }]
-                            HsButton {
-                                required property var modelData
-                                kind: "ghost"
-                                implicitHeight: Theme.controlHeight - 6
-                                implicitWidth: Theme.controlHeight
-                                iconName: modelData.icon
-                                iconColor: root.listMode === modelData.list ? Theme.accent : Theme.textSecondary
-                                Accessible.name: modelData.tip
-                                ToolTip.visible: hovered
-                                ToolTip.text: modelData.tip
-                                onClicked: root.listMode = modelData.list
+
+                    HsComboBox {
+                        id: sortBox
+                        Layout.preferredWidth: 118
+                        enabled: app.scopeKind !== "recent"
+                        model: ["按名称", "按分辨率", "按文件大小", "按修改时间", "按添加时间"]
+                        currentIndex: app.sortKey
+                        onActivated: index => app.sortKey = index
+                    }
+                    HsButton {
+                        enabled: app.scopeKind !== "recent"
+                        implicitWidth: Theme.controlHeight
+                        iconName: app.sortDescending ? "sortDesc" : "sortAsc"
+                        Accessible.name: "排序方向"
+                        ToolTip.visible: hovered
+                        ToolTip.text: app.sortDescending ? "现在从大到小，点一下反过来" : "现在从小到大，点一下反过来"
+                        onClicked: app.sortDescending = !app.sortDescending
+                    }
+
+                    HsButton {
+                        readonly property bool on: app.favoritesOnly || app.scopeKind === "favorites"
+                        // "Favourites" scope already shows nothing else.
+                        enabled: app.scopeKind !== "favorites"
+                        kind: on ? "tinted" : "plain"
+                        iconName: "star"
+                        iconFilled: on
+                        iconColor: on ? Theme.sun : Theme.textSecondary
+                        text: "仅收藏"
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        ToolTip.text: "只显示当前位置里收藏过的素材"
+                        onClicked: app.favoritesOnly = !app.favoritesOnly
+                    }
+
+                    Item {
+                        Layout.fillWidth: true
+                    }
+
+                    // Thumbnail size. Ctrl + wheel over the grid does the same.
+                    RowLayout {
+                        spacing: 6
+                        visible: !root.listMode && centre.width >= 820
+                        Icon {
+                            name: "zoomOut"
+                            size: 14
+                            color: Theme.textSecondary
+                        }
+                        HsSlider {
+                            id: sizeSlider
+                            implicitWidth: 108
+                            from: 140
+                            to: 420
+                            value: root.tileSize
+                            Accessible.name: "缩略图大小"
+                            ToolTip.visible: hovered && !pressed
+                            ToolTip.text: "缩略图大小（也可以按住 Ctrl 滚动鼠标滚轮）"
+                            onMoved: root.tileSize = value
+                        }
+                        Icon {
+                            name: "zoomIn"
+                            size: 14
+                            color: Theme.textSecondary
+                        }
+                    }
+
+                    // Segmented switch between large thumbnails and tabular list rows.
+                    Rectangle {
+                        implicitWidth: viewToggle.implicitWidth + 6
+                        implicitHeight: Theme.controlHeight
+                        radius: Theme.radius
+                        color: Theme.fieldDeep
+                        border.width: 1
+                        border.color: Theme.fieldLine
+
+                        Row {
+                            id: viewToggle
+                            anchors.centerIn: parent
+                            spacing: 2
+                            Repeater {
+                                model: [{ icon: "grid", list: false, tip: "网格" }, { icon: "list", list: true, tip: "列表" }]
+                                Rectangle {
+                                    id: segBtn
+                                    required property var modelData
+                                    readonly property bool active: root.listMode === modelData.list
+
+                                    width: 28
+                                    height: Theme.controlHeight - 6
+                                    radius: Theme.radiusSmall
+                                    color: active ? Theme.raised : segMouse.containsMouse ? Theme.hover : "transparent"
+
+                                    Behavior on color {
+                                        ColorAnimation { duration: 110 }
+                                    }
+
+                                    Icon {
+                                        anchors.centerIn: parent
+                                        name: segBtn.modelData.icon
+                                        size: 14
+                                        color: segBtn.active ? Theme.accent : Theme.textSecondary
+                                    }
+                                    MouseArea {
+                                        id: segMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.listMode = segBtn.modelData.list
+                                    }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: segBtn.modelData.tip
+                                    ToolTip.visible: segMouse.containsMouse
+                                    ToolTip.text: segBtn.modelData.tip
+                                }
                             }
                         }
                     }
+                }
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 1
+                    color: Theme.line
                 }
             }
 
@@ -283,43 +338,81 @@ Item {
                 }
             }
 
-            RowLayout {
+            // Grounded studio status footer.
+            Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 34
-                Layout.maximumHeight: 34
-                Layout.leftMargin: 20
-                Layout.rightMargin: 20
-                spacing: 10
+                Layout.preferredHeight: 30
+                Layout.maximumHeight: 30
+                color: Theme.panel
 
                 Rectangle {
-                    implicitWidth: 7
-                    implicitHeight: 7
-                    radius: 4
-                    color: root.trouble !== "" ? Theme.danger : files.busy ? Theme.accent : Theme.good
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    height: 1
+                    color: Theme.line
                 }
-                Text {
-                    Layout.fillWidth: true
-                    text: root.trouble !== "" ? root.trouble : files.busy ? files.busyText : app.statusText
-                    color: root.trouble !== "" ? Theme.danger : Theme.textSecondary
-                    font.pixelSize: 12
-                    elide: Text.ElideRight
-                }
-                HsProgressBar {
-                    visible: files.busy
-                    implicitWidth: 140
-                    value: files.progress
-                }
-                HsButton {
-                    visible: files.busy
-                    implicitHeight: 24
-                    text: "取消"
-                    onClicked: files.cancel()
-                }
-                Text {
-                    visible: !files.busy
-                    text: app.assets.count + " 个素材"
-                    color: Theme.textSecondary
-                    font.pixelSize: 12
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 16
+                    anchors.rightMargin: 16
+                    spacing: 9
+
+                    Item {
+                        implicitWidth: 12
+                        implicitHeight: 12
+                        readonly property color dotColor: root.trouble !== "" ? Theme.danger
+                            : files.busy ? Theme.accent : Theme.good
+
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 12
+                            height: 12
+                            radius: 6
+                            color: parent.dotColor
+                            opacity: 0.22
+                        }
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 6
+                            height: 6
+                            radius: 3
+                            color: parent.dotColor
+                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: root.trouble !== "" ? root.trouble : files.busy ? files.busyText : app.statusText
+                        color: root.trouble !== "" ? Theme.danger : Theme.textSecondary
+                        font.pixelSize: 12
+                        elide: Text.ElideRight
+                    }
+                    HsProgressBar {
+                        visible: files.busy
+                        implicitWidth: 140
+                        value: files.progress
+                    }
+                    HsButton {
+                        visible: files.busy
+                        implicitHeight: 22
+                        text: "取消"
+                        onClicked: files.cancel()
+                    }
+                    Text {
+                        visible: !files.busy && app.assets.selectionCount > 1
+                        text: "已选 " + app.assets.selectionCount + " 项 ·"
+                        color: Theme.accentInk
+                        font.family: Theme.monoFamily
+                        font.pixelSize: 11
+                    }
+                    Text {
+                        visible: !files.busy
+                        text: "共 " + app.assets.count + " 个素材"
+                        color: Theme.textSecondary
+                        font.family: Theme.monoFamily
+                        font.pixelSize: 11
+                    }
                 }
             }
         }

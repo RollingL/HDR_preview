@@ -1,17 +1,21 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
-// A single-line text box, optionally with a leading icon.
+// A recessed single-line text box, optionally with a leading icon,
+// a shortcut keycap hint, and an inline clear button.
 TextField {
     id: root
 
     property string iconName
     // A shortcut shown as a small keycap at the right edge while the box is empty.
     property string shortcutHint
+    // When true, shows a compact clear cross while text is present.
+    property bool clearable: false
+    signal cleared()
 
     implicitHeight: Theme.controlHeight
-    leftPadding: iconName === "" ? 10 : 31
-    rightPadding: shortcutHint !== "" && text === "" ? 58 : 10
+    leftPadding: iconName === "" ? 10 : 30
+    rightPadding: clearable && text !== "" ? 28 : shortcutHint !== "" && text === "" ? 58 : 10
     color: Theme.textPrimary
     placeholderTextColor: Theme.textSecondary
     selectionColor: Theme.accent
@@ -20,9 +24,13 @@ TextField {
 
     background: Rectangle {
         radius: Theme.radius
-        color: Theme.field
-        border.width: root.activeFocus ? 1 : 0
-        border.color: Theme.accent
+        color: Theme.fieldDeep
+        border.width: 1
+        border.color: root.activeFocus ? Theme.accent : root.hovered ? Theme.borderStrong : Theme.fieldLine
+
+        Behavior on border.color {
+            ColorAnimation { duration: 110 }
+        }
 
         Icon {
             x: 9
@@ -30,23 +38,57 @@ TextField {
             visible: root.iconName !== ""
             name: root.iconName
             size: 14
-            color: Theme.textSecondary
+            color: root.activeFocus ? Theme.accent : Theme.textSecondary
         }
+
         Rectangle {
             anchors.right: parent.right
-            anchors.rightMargin: 7
+            anchors.rightMargin: 6
             anchors.verticalCenter: parent.verticalCenter
             visible: root.shortcutHint !== "" && root.text === ""
             width: hint.implicitWidth + 10
             height: 20
             radius: 5
-            color: Theme.pressed
+            color: Theme.raised
+            border.width: 1
+            border.color: Theme.fieldLine
+
             Text {
                 id: hint
                 anchors.centerIn: parent
                 text: root.shortcutHint
                 color: Theme.textSecondary
-                font.pixelSize: 11
+                font.family: Theme.monoFamily
+                font.pixelSize: 10
+            }
+        }
+
+        Rectangle {
+            anchors.right: parent.right
+            anchors.rightMargin: 6
+            anchors.verticalCenter: parent.verticalCenter
+            visible: root.clearable && root.text !== ""
+            width: 18
+            height: 18
+            radius: 9
+            color: clearArea.containsMouse ? Theme.raised : "transparent"
+
+            Icon {
+                anchors.centerIn: parent
+                name: "close"
+                size: 10
+                color: clearArea.containsMouse ? Theme.textPrimary : Theme.textSecondary
+            }
+
+            MouseArea {
+                id: clearArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                    root.text = ""
+                    root.cleared()
+                }
             }
         }
     }

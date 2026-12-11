@@ -7,6 +7,7 @@ Rectangle {
 
     property string text
     property bool removable: false
+    property bool selected: false
     property color swatch: "transparent"
     property bool round: true
     signal clicked()
@@ -14,21 +15,31 @@ Rectangle {
 
     implicitHeight: 24
     implicitWidth: row.implicitWidth + 18
-    radius: round ? height / 2 : 6
-    border.width: 0
-    border.color: Theme.accent
-    color: area.containsMouse ? Theme.pressed : Theme.raised
+    radius: round ? height / 2 : Theme.radiusSmall
+    border.width: 1
+    border.color: selected ? Theme.accentLine : area.containsMouse ? Theme.borderStrong : Theme.fieldLine
+    color: selected ? Theme.accentSoft : area.containsMouse ? Theme.raised : Theme.field
+
+    Behavior on color {
+        ColorAnimation { duration: 110 }
+    }
+    Behavior on border.color {
+        ColorAnimation { duration: 110 }
+    }
 
     MouseArea {
         id: area
         anchors.fill: parent
         hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
         onClicked: root.clicked()
     }
+
     Row {
         id: row
         anchors.centerIn: parent
         spacing: 6
+
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             visible: root.swatch.a > 0
@@ -40,7 +51,7 @@ Rectangle {
         Text {
             anchors.verticalCenter: parent.verticalCenter
             text: root.text
-            color: Theme.textBody
+            color: root.selected ? Theme.accentInk : Theme.textBody
             font.pixelSize: 12
         }
         Icon {
@@ -54,6 +65,7 @@ Rectangle {
                 anchors.fill: parent
                 anchors.margins: -5
                 hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
                 onClicked: root.removed()
             }
         }

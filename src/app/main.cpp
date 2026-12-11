@@ -13,10 +13,16 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QStandardPaths>
+#include <QStyleHints>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QUrl>
 #include <cstring>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <dwmapi.h>
+#endif
 
 namespace {
 
@@ -28,6 +34,26 @@ bool hasSwitch(int argc, char **argv, const char *name)
     }
     return false;
 }
+
+#ifdef Q_OS_WIN
+// Matches the native Windows 11 title bar to Theme.panel (#131417) while
+// keeping native snap layouts, shadows and resizing intact. Harmlessly ignored
+// on older Windows builds that do not recognise these DWM attributes.
+void applyDarkTitleBar(QQuickWindow *window)
+{
+    if (!window || QGuiApplication::platformName() != QLatin1String("windows"))
+        return;
+    HWND hwnd = reinterpret_cast<HWND>(window->winId());
+    if (!hwnd)
+        return;
+    const BOOL dark = TRUE;
+    constexpr DWORD kImmersiveDarkMode = 20;
+    constexpr DWORD kCaptionColor = 35;
+    DwmSetWindowAttribute(hwnd, kImmersiveDarkMode, &dark, sizeof(dark));
+    const COLORREF caption = RGB(0x13, 0x14, 0x17);
+    DwmSetWindowAttribute(hwnd, kCaptionColor, &caption, sizeof(caption));
+}
+#endif
 
 } // namespace
 
@@ -53,6 +79,7 @@ int main(int argc, char **argv)
 
     QGuiApplication app(argc, argv);
     QQuickStyle::setStyle("Basic");
+    app.styleHints()->setColorScheme(Qt::ColorScheme::Dark);
     // The system's interface font at a fixed size, so layouts match everywhere.
     QFont font = app.font();
 #ifdef Q_OS_WIN
@@ -110,6 +137,9 @@ int main(int argc, char **argv)
     engine.loadFromModule("HDRShelf", "Main");
     if (engine.rootObjects().isEmpty())
         return 1;
+#ifdef Q_OS_WIN
+    applyDarkTitleBar(qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst()));
+#endif
 
     // --screenshot <file.png>: save the window once the image is sharp, then quit.
     // Used to review the interface without clicking through it by hand.

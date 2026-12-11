@@ -1,8 +1,8 @@
 import QtQuick
 import QtQuick.Shapes
 
-// Shows where a 360° view is looking: the wedge turns with the view and
-// widens with the field of view. The tick at the top is the image's centre.
+// Optical reticle showing where a 360° view is looking: the wedge turns with
+// the view and widens with the field of view. The top tick marks 0° centre.
 Item {
     id: root
 
@@ -11,24 +11,38 @@ Item {
 
     readonly property real half: Math.max(8, Math.min(85, fieldOfView / 2)) * Math.PI / 180
 
-    implicitWidth: 56
-    implicitHeight: 56
+    implicitWidth: 58
+    implicitHeight: 58
 
     Rectangle {
         anchors.fill: parent
         anchors.margins: 3
         radius: width / 2
-        color: "transparent"
+        color: "#22000000"
         border.width: 1
-        border.color: "#5a5a5a"
+        border.color: "#30ffffff"
     }
-    Rectangle {
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: 1
-        width: 1.5
-        height: 6
-        color: Theme.textBody
+
+    // Eight radial orientation ticks around the bezel, with a brighter 0° index at top.
+    Repeater {
+        model: 8
+        Item {
+            required property int index
+            readonly property bool cardinal: index % 2 === 0
+            anchors.fill: parent
+            rotation: index * 45
+
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: 3
+                width: index === 0 ? 1.5 : 1
+                height: index === 0 ? 5.5 : cardinal ? 4.5 : 2.5
+                radius: 0.5
+                color: index === 0 ? Theme.textPrimary : cardinal ? "#5cffffff" : "#2effffff"
+            }
+        }
     }
+
     Shape {
         anchors.fill: parent
         rotation: root.yaw
@@ -36,32 +50,33 @@ Item {
 
         ShapePath {
             strokeColor: Theme.sun
-            strokeWidth: 1.2
-            fillColor: "#47ffb84d"
+            strokeWidth: 1.25
+            fillColor: Theme.accentGlow
             joinStyle: ShapePath.RoundJoin
-            startX: 28
-            startY: 28
+            startX: 29
+            startY: 29
             PathLine {
-                x: 28 - 21 * Math.sin(root.half)
-                y: 28 - 21 * Math.cos(root.half)
+                x: 29 - 22 * Math.sin(root.half)
+                y: 29 - 22 * Math.cos(root.half)
             }
             PathArc {
-                x: 28 + 21 * Math.sin(root.half)
-                y: 28 - 21 * Math.cos(root.half)
-                radiusX: 21
-                radiusY: 21
+                x: 29 + 22 * Math.sin(root.half)
+                y: 29 - 22 * Math.cos(root.half)
+                radiusX: 22
+                radiusY: 22
             }
             PathLine {
-                x: 28
-                y: 28
+                x: 29
+                y: 29
             }
         }
     }
+
     Rectangle {
         anchors.centerIn: parent
-        width: 4.5
-        height: 4.5
-        radius: 3
+        width: 5
+        height: 5
+        radius: 2.5
         color: Theme.sun
     }
 }

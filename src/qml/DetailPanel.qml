@@ -11,6 +11,12 @@ Rectangle {
     readonly property var asset: app.current
     readonly property bool hasAsset: asset.id !== undefined
     readonly property bool many: app.assets.selectionCount > 1
+    readonly property string kBadge: {
+        if (!hasAsset || asset.resolution === "")
+            return ""
+        const w = parseInt(asset.resolution)
+        return w >= 1536 ? Math.round(w / 1024) + "K" : ""
+    }
     color: Theme.panel
 
     // The note is saved a moment after typing stops, and always before the
@@ -58,73 +64,214 @@ Rectangle {
     }
 
     component Heading: Text {
-        Layout.topMargin: 10
+        Layout.topMargin: 8
         color: Theme.textSecondary
-        font.pixelSize: 12
+        font.pixelSize: 11
+        font.weight: Font.Medium
+        font.letterSpacing: 0.5
     }
-    component Fact: RowLayout {
+
+    component SpecCell: Rectangle {
+        id: specCell
         property string label
         property string value
+        property string subtext
+        property bool monoSubtext: false
         Layout.fillWidth: true
-        spacing: 0
-        Text {
-            Layout.preferredWidth: 64
-            text: label
-            color: Theme.textSecondary
-        }
-        Text {
-            Layout.fillWidth: true
-            text: value
-            color: Theme.textPrimary
-            horizontalAlignment: Text.AlignRight
-            elide: Text.ElideLeft
+        implicitHeight: 56
+        radius: Theme.radiusSmall + 1
+        color: Theme.field
+        border.width: 1
+        border.color: Theme.line
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 7
+            spacing: 1
+
+            Text {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                text: specCell.label
+                color: Theme.textSecondary
+                font.pixelSize: 10.5
+            }
+            Text {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                text: specCell.value
+                color: Theme.textPrimary
+                font.family: Theme.monoFamily
+                font.pixelSize: 12.5
+                font.weight: Font.DemiBold
+            }
+            Text {
+                id: subtextLabel
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                visible: specCell.subtext !== ""
+                text: specCell.subtext
+                color: Theme.textSecondary
+                font.pixelSize: 10
+
+                Binding {
+                    target: subtextLabel
+                    property: "font.family"
+                    when: specCell.monoSubtext
+                    value: Theme.monoFamily
+                }
+            }
         }
     }
 
-    Text {
+    // Empty state when nothing is selected.
+    Column {
         anchors.centerIn: parent
+        spacing: 10
         visible: !root.hasAsset && !root.many
-        color: Theme.textSecondary
-        text: "选中一个素材查看详情"
+
+        Rectangle {
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: 42
+            height: 42
+            radius: 21
+            color: Theme.field
+            border.width: 1
+            border.color: Theme.line
+            Icon {
+                anchors.centerIn: parent
+                name: "image"
+                size: 18
+                color: Theme.textSecondary
+            }
+        }
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            color: Theme.textSecondary
+            font.pixelSize: 12
+            text: "选中一个素材查看详情"
+        }
     }
 
     ScrollView {
+        id: panelScroll
         anchors.fill: parent
-        anchors.margins: 18
+        anchors.margins: 16
         anchors.bottomMargin: 0
         contentWidth: availableWidth
         clip: true
         visible: root.hasAsset || root.many
+        ScrollBar.vertical: HsScrollBar {}
 
         ColumnLayout {
             width: parent.width
-            spacing: 8
+            spacing: 10
 
             // --- Several assets selected ---
-            Text {
+            Rectangle {
                 visible: root.many
                 Layout.fillWidth: true
-                color: Theme.textPrimary
-                font.pixelSize: 15
-                font.weight: Font.DemiBold
-                text: "已选中 " + app.assets.selectionCount + " 个素材"
-            }
-            Text {
-                visible: root.many
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                color: Theme.textSecondary
-                font.pixelSize: 12
-                text: "下面的收藏、标签和合集操作会应用到全部选中的素材。"
+                implicitHeight: multiCol.implicitHeight + 22
+                radius: Theme.radius
+                color: Theme.field
+                border.width: 1
+                border.color: Theme.accentLine
+
+                ColumnLayout {
+                    id: multiCol
+                    anchors.fill: parent
+                    anchors.margins: 12
+                    spacing: 4
+
+                    Text {
+                        Layout.fillWidth: true
+                        color: Theme.textPrimary
+                        font.pixelSize: 14
+                        font.weight: Font.DemiBold
+                        text: "已选中 " + app.assets.selectionCount + " 个素材"
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        color: Theme.textSecondary
+                        font.pixelSize: 12
+                        lineHeight: 1.3
+                        text: "下面的收藏、标签和合集操作会应用到全部选中的素材。"
+                    }
+                }
             }
 
-            // --- One asset ---
-            // Name and folder can be selected with the mouse and copied; the
-            // button copies the complete path in one go.
+            // --- One asset: hero preview on top ---
+            Rectangle {
+                visible: !root.many
+                Layout.fillWidth: true
+                implicitHeight: Math.round(width / 2)
+                color: Theme.imageWell
+
+                Image {
+                    anchors.fill: parent
+                    source: root.hasAsset ? root.asset.thumbnail : ""
+                    asynchronous: true
+                    fillMode: Image.PreserveAspectCrop
+                }
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 28
+                    visible: root.hasAsset && root.asset.thumbnail !== ""
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: "transparent" }
+                        GradientStop { position: 1.0; color: "#80000000" }
+                    }
+                }
+                // Rounds the picture's corners seamlessly into Theme.panel.
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: -Theme.radius
+                    radius: Theme.radius * 2
+                    color: "transparent"
+                    border.width: Theme.radius
+                    border.color: Theme.panel
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Theme.radius
+                    color: "transparent"
+                    border.width: 1
+                    border.color: Theme.fieldLine
+                }
+                Rectangle {
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 7
+                    visible: root.hasAsset && root.asset.format !== ""
+                    width: heroBadge.implicitWidth + 12
+                    height: 19
+                    radius: 5
+                    color: "#c80c0d10"
+                    border.width: 1
+                    border.color: "#22ffffff"
+                    Text {
+                        id: heroBadge
+                        anchors.centerIn: parent
+                        text: root.hasAsset ? (root.kBadge !== "" ? root.asset.format + " · " + root.kBadge : root.asset.format) : ""
+                        color: Theme.textPrimary
+                        font.family: Theme.monoFamily
+                        font.pixelSize: 10
+                        font.weight: Font.DemiBold
+                    }
+                }
+            }
+
+            // Name (mouse-selectable) + framed copy button.
             RowLayout {
                 visible: !root.many
                 Layout.fillWidth: true
-                spacing: 4
+                spacing: 6
+
                 TextEdit {
                     Layout.fillWidth: true
                     readOnly: true
@@ -133,13 +280,12 @@ Rectangle {
                     color: Theme.textPrimary
                     selectionColor: Theme.accentSoft
                     selectedTextColor: Theme.textPrimary
-                    font.pixelSize: 15
+                    font.pixelSize: 14
                     font.weight: Font.DemiBold
                     text: root.hasAsset ? root.asset.name : ""
                 }
                 HsButton {
                     Layout.alignment: Qt.AlignTop
-                    kind: "ghost"
                     iconName: "copy"
                     implicitWidth: 26
                     implicitHeight: 26
@@ -149,104 +295,121 @@ Rectangle {
                     onClicked: files.copyText(root.asset.name)
                 }
             }
-            RowLayout {
-                visible: !root.many
-                Layout.fillWidth: true
-                Layout.topMargin: -4
-                spacing: 4
-                TextEdit {
-                    Layout.fillWidth: true
-                    readOnly: true
-                    selectByMouse: true
-                    wrapMode: TextEdit.WrapAnywhere
-                    color: Theme.textSecondary
-                    selectionColor: Theme.accentSoft
-                    selectedTextColor: Theme.textPrimary
-                    font.pixelSize: 12
-                    text: root.hasAsset ? root.asset.directory : ""
-                }
-                HsButton {
-                    Layout.alignment: Qt.AlignTop
-                    kind: "ghost"
-                    iconName: "copy"
-                    implicitWidth: 26
-                    implicitHeight: 26
-                    Accessible.name: "复制完整路径"
-                    ToolTip.visible: hovered
-                    ToolTip.text: "复制完整路径"
-                    onClicked: files.copyPath(root.asset.id)
-                }
-            }
+
+            // Recessed path well with an unambiguous "复制路径" action.
             Rectangle {
                 visible: !root.many
                 Layout.fillWidth: true
-                Layout.topMargin: 6
-                Layout.bottomMargin: 10
-                implicitHeight: width / 2
-                color: Theme.imageWell
-                Image {
+                implicitHeight: pathRow.implicitHeight + 10
+                radius: Theme.radiusSmall
+                color: Theme.fieldDeep
+                border.width: 1
+                border.color: Theme.line
+
+                RowLayout {
+                    id: pathRow
                     anchors.fill: parent
-                    source: root.hasAsset ? root.asset.thumbnail : ""
-                    asynchronous: true
-                    fillMode: Image.PreserveAspectCrop
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 6
+                    anchors.topMargin: 5
+                    anchors.bottomMargin: 5
+                    spacing: 6
+
+                    TextEdit {
+                        Layout.fillWidth: true
+                        readOnly: true
+                        selectByMouse: true
+                        wrapMode: TextEdit.WrapAnywhere
+                        color: Theme.textSecondary
+                        selectionColor: Theme.accentSoft
+                        selectedTextColor: Theme.textPrimary
+                        font.family: Theme.monoFamily
+                        font.pixelSize: 11
+                        text: root.hasAsset ? root.asset.directory : ""
+                    }
+                    HsButton {
+                        Layout.alignment: Qt.AlignVCenter
+                        kind: "ghost"
+                        implicitHeight: 22
+                        leftPadding: 6
+                        rightPadding: 6
+                        font.pixelSize: 11
+                        text: "复制路径"
+                        ToolTip.visible: hovered
+                        ToolTip.text: "复制完整文件路径"
+                        onClicked: files.copyPath(root.asset.id)
+                    }
                 }
-                // Rounds the picture's corners (see AssetGrid).
-                Rectangle {
-                    anchors.fill: parent
-                    anchors.margins: -Theme.radius
-                    radius: Theme.radius * 2
-                    color: "transparent"
-                    border.width: Theme.radius
-                    border.color: Theme.panel
-                }
-            }
-            Fact {
-                visible: !root.many
-                label: "分辨率"
-                value: {
-                    if (!root.hasAsset || root.asset.resolution === "")
-                        return "还不知道"
-                    const width = parseInt(root.asset.resolution)
-                    return root.asset.resolution.replace("×", " × ") + (width >= 1536 ? "（" + Math.round(width / 1024) + "K）" : "")
-                }
-            }
-            Fact {
-                visible: !root.many
-                label: "格式"
-                value: root.hasAsset ? root.asset.format : ""
-            }
-            Fact {
-                visible: !root.many
-                label: "大小"
-                value: root.hasAsset ? root.asset.size : ""
-            }
-            Text {
-                visible: !root.many && root.hasAsset && (root.asset.missing || root.asset.error !== "")
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                color: Theme.warning
-                font.pixelSize: 12
-                text: !root.hasAsset ? "" : root.asset.missing ? "文件不在原来的位置了。标签和备注还保留着，文件回来后会自动恢复。"
-                    : "无法读取：" + root.asset.error
             }
 
+            // Three-column Bento instrument spec grid.
+            RowLayout {
+                visible: !root.many
+                Layout.fillWidth: true
+                spacing: 6
+
+                SpecCell {
+                    label: "分辨率"
+                    value: !root.hasAsset || root.asset.resolution === "" ? "未知"
+                        : root.kBadge !== "" ? root.kBadge : root.asset.resolution
+                    subtext: !root.hasAsset ? "" : root.kBadge !== "" ? root.asset.resolution : "像素"
+                    monoSubtext: root.kBadge !== ""
+                }
+                SpecCell {
+                    label: "格式"
+                    value: root.hasAsset && root.asset.format !== "" ? root.asset.format : "—"
+                    subtext: "浮点原图"
+                }
+                SpecCell {
+                    label: "大小"
+                    value: root.hasAsset && root.asset.size !== "" ? root.asset.size : "—"
+                    subtext: "只读索引"
+                }
+            }
+
+            // Missing file or decode warning callout.
+            Rectangle {
+                visible: !root.many && root.hasAsset && (root.asset.missing || root.asset.error !== "")
+                Layout.fillWidth: true
+                implicitHeight: warnText.implicitHeight + 16
+                radius: Theme.radiusSmall
+                color: root.hasAsset && root.asset.missing ? Theme.accentSoft : Theme.dangerSoft
+                border.width: 1
+                border.color: root.hasAsset && root.asset.missing ? Theme.accentLine : Theme.dangerLine
+
+                Text {
+                    id: warnText
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    wrapMode: Text.Wrap
+                    color: root.hasAsset && root.asset.missing ? Theme.warning : Theme.danger
+                    font.pixelSize: 12
+                    lineHeight: 1.3
+                    text: !root.hasAsset ? "" : root.asset.missing
+                        ? "文件不在原来的位置了。标签和备注还保留着，文件回来后会自动恢复。"
+                        : "无法读取：" + root.asset.error
+                }
+            }
+
+            // Favourite action.
             RowLayout {
                 Layout.fillWidth: true
-                Layout.topMargin: 6
                 spacing: 8
                 HsButton {
                     readonly property bool on: !root.many && root.hasAsset && root.asset.favorite
                     Layout.fillWidth: true
+                    implicitHeight: 34
                     kind: on ? "tinted" : "plain"
                     iconName: "star"
                     iconFilled: on
-                    iconColor: on ? Theme.accent : contentColor
-                    text: root.many ? "全部收藏" : on ? "已收藏" : "收藏"
+                    iconColor: on ? Theme.sun : contentColor
+                    text: root.many ? "全部收藏" : on ? "已收藏" : "加入收藏"
                     onClicked: app.setSelectionFavorite(root.many ? true : !root.asset.favorite)
                 }
                 HsButton {
                     visible: root.many
                     Layout.fillWidth: true
+                    implicitHeight: 34
                     text: "取消收藏"
                     onClicked: app.setSelectionFavorite(false)
                 }
@@ -254,13 +417,27 @@ Rectangle {
 
             Rectangle {
                 Layout.fillWidth: true
-                Layout.topMargin: 8
+                Layout.topMargin: 2
                 implicitHeight: 1
                 color: Theme.line
             }
-            Heading {
-                Layout.topMargin: 4
-                text: "标签"
+
+            // --- Tags ---
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 2
+                Heading {
+                    Layout.topMargin: 0
+                    Layout.fillWidth: true
+                    text: "标签"
+                }
+                Text {
+                    visible: !root.many && root.hasAsset && root.asset.tags.length > 0
+                    text: root.hasAsset ? root.asset.tags.length : ""
+                    color: Theme.textSecondary
+                    font.family: Theme.monoFamily
+                    font.pixelSize: 11
+                }
             }
             Flow {
                 Layout.fillWidth: true
@@ -286,6 +463,7 @@ Rectangle {
                 }
             }
 
+            // --- Note ---
             Heading {
                 text: "备注"
                 visible: !root.many
@@ -294,7 +472,7 @@ Rectangle {
                 id: noteArea
                 visible: !root.many
                 Layout.fillWidth: true
-                Layout.preferredHeight: 92
+                Layout.preferredHeight: 88
                 wrapMode: TextEdit.Wrap
                 color: Theme.textPrimary
                 placeholderTextColor: Theme.textSecondary
@@ -303,12 +481,17 @@ Rectangle {
                 leftPadding: 10
                 rightPadding: 10
                 topPadding: 8
+                bottomPadding: 8
                 placeholderText: "写点什么，比如拍摄地点、适合的场景…"
                 background: Rectangle {
                     radius: Theme.radius
-                    color: Theme.field
-                    border.width: noteArea.activeFocus ? 1 : 0
-                    border.color: Theme.accent
+                    color: Theme.fieldDeep
+                    border.width: 1
+                    border.color: noteArea.activeFocus ? Theme.accent : Theme.fieldLine
+
+                    Behavior on border.color {
+                        ColorAnimation { duration: 110 }
+                    }
                 }
                 onTextChanged: {
                     if (activeFocus)
@@ -318,6 +501,7 @@ Rectangle {
                     if (!activeFocus)
                         root.flushNote()
                 }
+            }
             // The typed text stays in the box; nothing is lost by trying again.
             RowLayout {
                 visible: root.noteUnsaved && !root.many
@@ -336,8 +520,8 @@ Rectangle {
                     onClicked: root.saveNote()
                 }
             }
-            }
 
+            // --- Collections ---
             Heading {
                 text: "所在合集"
             }

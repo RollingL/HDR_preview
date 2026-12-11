@@ -38,13 +38,13 @@ ApplicationWindow {
     minimumWidth: 1040
     minimumHeight: 540
     visible: true
-    color: Theme.window
+    color: Theme.canvas
     title: pages.currentIndex === 1 ? previewPage.title + " — HDR Shelf" : "HDR Shelf"
 
     // Stock controls (menus, dialogs, tooltips) take their colours from here.
-    palette.window: Theme.panel
+    palette.window: Theme.panelAlt
     palette.windowText: Theme.textPrimary
-    palette.base: Theme.field
+    palette.base: Theme.fieldDeep
     palette.alternateBase: Theme.raised
     palette.text: Theme.textPrimary
     palette.placeholderText: Theme.textSecondary
@@ -54,7 +54,7 @@ ApplicationWindow {
     palette.midlight: Theme.hover
     palette.highlight: Theme.accent
     palette.highlightedText: Theme.inkOnAccent
-    palette.mid: Theme.fieldLine
+    palette.mid: Theme.borderStrong
     palette.dark: Theme.textSecondary
     palette.toolTipBase: Theme.raised
     palette.toolTipText: Theme.textPrimary

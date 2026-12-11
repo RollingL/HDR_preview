@@ -2,8 +2,9 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
-// The grid of thumbnails. Click to select (Ctrl and Shift extend the
-// selection), double-click or Enter to open the preview.
+// The grid of thumbnails (frameless image tiles with caption below) and the
+// tabular list view. Click to select (Ctrl and Shift extend the selection),
+// double-click or Enter to open the preview.
 FocusScope {
     id: root
 
@@ -26,6 +27,12 @@ FocusScope {
 
     function showMenuForReview() {
         contextMenu.popup(root, 420, 160)
+    }
+
+    // Deepest darkroom canvas behind all thumbnails and rows.
+    Rectangle {
+        anchors.fill: parent
+        color: Theme.canvas
     }
 
     HsMenu {
@@ -127,22 +134,93 @@ FocusScope {
         }
     }
 
+    // Sticky column header for list view, aligned with rowComponent's columns.
+    Rectangle {
+        id: listHeader
+        visible: root.listMode && app.assets.count > 0
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: visible ? 30 : 0
+        color: Theme.canvas
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 20
+            anchors.rightMargin: 34
+            spacing: 14
+
+            Text {
+                Layout.preferredWidth: 80
+                text: "缩略图"
+                color: Theme.textSecondary
+                font.pixelSize: 11
+                font.weight: Font.Medium
+            }
+            Text {
+                Layout.fillWidth: true
+                text: "素材名称"
+                color: Theme.textSecondary
+                font.pixelSize: 11
+                font.weight: Font.Medium
+            }
+            Item {
+                Layout.preferredWidth: 14
+            }
+            Text {
+                Layout.preferredWidth: 110
+                horizontalAlignment: Text.AlignRight
+                text: "分辨率"
+                color: Theme.textSecondary
+                font.pixelSize: 11
+                font.weight: Font.Medium
+            }
+            Text {
+                Layout.preferredWidth: 48
+                horizontalAlignment: Text.AlignHCenter
+                text: "格式"
+                color: Theme.textSecondary
+                font.pixelSize: 11
+                font.weight: Font.Medium
+            }
+            Text {
+                Layout.preferredWidth: 72
+                horizontalAlignment: Text.AlignRight
+                text: "文件大小"
+                color: Theme.textSecondary
+                font.pixelSize: 11
+                font.weight: Font.Medium
+            }
+        }
+
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 1
+            color: Theme.line
+        }
+    }
+
     GridView {
         id: grid
 
         readonly property int columns: root.listMode ? 1 : Math.max(1, Math.floor(width / root.tileSize))
 
-        anchors.fill: parent
-        anchors.margins: 12
-        anchors.topMargin: 8
-        anchors.bottomMargin: 0
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: listHeader.bottom
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: 12
+        anchors.topMargin: root.listMode ? 6 : 10
+        anchors.bottomMargin: 4
         // Leaves a lane for the scroll bar, clear of the thumbnails.
         anchors.rightMargin: 20
         clip: true
         focus: true
         model: app.assets
         cellWidth: Math.floor(width / columns)
-        cellHeight: root.listMode ? 52 : Math.round((cellWidth - 16) / 2) + 50
+        cellHeight: root.listMode ? 52 : Math.round((cellWidth - 16) / 2) + 46
         cacheBuffer: 600
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: HsScrollBar {
@@ -156,7 +234,7 @@ FocusScope {
             acceptedModifiers: Qt.ControlModifier
             onWheel: event => root.resizeRequested(event.angleDelta.y > 0 ? 1 : -1)
         }
-        // A mouse wheel moves one row of thumbnails per notch, or three of the
+        // A mouse wheel moves one row of thumbnails per notch, or two of the
         // much lower list rows (the built-in step is far too little here). Touchpads keep
         // their own pixel-exact scrolling.
         WheelHandler {
@@ -215,6 +293,8 @@ FocusScope {
 
             readonly property bool broken: error !== "" && !missing
             readonly property var parts: detail.split(" · ")
+            readonly property string formatCode: parts.length >= 2 ? parts[parts.length - 2] : ""
+            readonly property string fileSize: parts.length >= 1 ? parts[parts.length - 1] : ""
             // "EXR · 16K" for a 16384-wide image; just the format until the size is known.
             readonly property string badge: {
                 if (missing && thumbnail !== "")
@@ -222,8 +302,7 @@ FocusScope {
                 if (broken || thumbnail === "")
                     return ""
                 const width = parseInt(resolution)
-                const format = parts[parts.length - 2]
-                return width >= 1536 ? format + " · " + Math.round(width / 1024) + "K" : format
+                return width >= 1536 ? formatCode + " · " + Math.round(width / 1024) + "K" : formatCode
             }
             readonly property string facts: parts.slice(-2).join(" · ")
 
@@ -235,15 +314,15 @@ FocusScope {
                 sourceComponent: root.listMode ? rowComponent : tileComponent
             }
 
+            // Frameless gallery tile: crisp rounded 2:1 HDRI preview directly on
+            // the darkroom canvas, with filename and file size neatly below.
             Component {
                 id: tileComponent
                 Item {
-                    // The picture with rounded corners. An Image cannot round itself, so a
-                    // frame in the background colour is laid over its corners.
                     Rectangle {
                         id: picture
                         x: 8
-                        y: 8
+                        y: 6
                         width: parent.width - 16
                         height: Math.round(width / 2)
                         color: tile.broken ? Theme.dangerSoft : Theme.imageWell
@@ -256,23 +335,45 @@ FocusScope {
                             sourceSize.width: 512
                             opacity: tile.missing ? 0.35 : 1
                         }
+
+                        // Subtle bottom scrim so corner badges stay readable over bright skies.
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: 30
+                            visible: tile.thumbnail !== "" && !tile.broken
+                            gradient: Gradient {
+                                GradientStop { position: 0.0; color: "transparent" }
+                                GradientStop { position: 1.0; color: "#8c000000" }
+                            }
+                        }
+
                         Column {
                             anchors.centerIn: parent
                             width: parent.width - 24
                             spacing: 6
                             visible: tile.thumbnail === ""
 
-                            Icon {
+                            Rectangle {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 visible: tile.broken
-                                name: "alert"
-                                size: 22
-                                color: Theme.danger
+                                width: 28
+                                height: 28
+                                radius: 14
+                                color: "#2ef0625b"
+                                Icon {
+                                    anchors.centerIn: parent
+                                    name: "alert"
+                                    size: 16
+                                    color: Theme.danger
+                                }
                             }
                             Text {
                                 width: parent.width
                                 horizontalAlignment: Text.AlignHCenter
                                 color: tile.broken ? Theme.textPrimary : Theme.textSecondary
+                                font.pixelSize: 12
                                 font.weight: tile.broken ? Font.DemiBold : Font.Normal
                                 text: tile.missing ? "文件不见了" : tile.broken ? "文件损坏或格式不支持" : "正在生成缩略图…"
                             }
@@ -284,103 +385,154 @@ FocusScope {
                                 elide: Text.ElideRight
                                 visible: tile.broken && picture.height > 110
                                 color: Theme.danger
-                                font.pixelSize: 12
+                                font.pixelSize: 11
                                 text: tile.error
                             }
                         }
+
+                        // Rounds the image corners seamlessly into the darkroom canvas.
                         Rectangle {
                             anchors.fill: parent
                             anchors.margins: -Theme.radius
                             radius: Theme.radius * 2
                             color: "transparent"
                             border.width: Theme.radius
-                            border.color: Theme.window
+                            border.color: Theme.canvas
                         }
-                        // Soft glow, then the ring, when selected.
+
+                        // Subtle outer aura when selected.
                         Rectangle {
                             visible: tile.selected
                             anchors.fill: parent
-                            anchors.margins: -5
-                            radius: Theme.radius + 5
+                            anchors.margins: -3
+                            radius: Theme.radius + 3
                             color: "transparent"
-                            border.width: 3
-                            border.color: "#40f0b449"
+                            border.width: 2
+                            border.color: Theme.accentGlow
                         }
+
+                        // Crisp hairline border: keeps dark night HDRIs legible and highlights focus.
                         Rectangle {
                             anchors.fill: parent
-                            anchors.margins: tile.selected ? -2 : 0
-                            radius: Theme.radius + (tile.selected ? 2 : 0)
+                            anchors.margins: tile.selected ? -1 : 0
+                            radius: Theme.radius + (tile.selected ? 1 : 0)
                             color: "transparent"
-                            border.width: tile.selected ? 2 : tile.broken || tileMouse.containsMouse ? 1 : 0
-                            border.color: tile.selected ? Theme.accent : tile.broken ? "#5a2f2d"
-                                : tileMouse.containsMouse ? "#4a4c54" : Theme.fieldLine
+                            border.width: tile.selected ? 1.5 : 1
+                            border.color: tile.selected ? Theme.accent
+                                : tile.broken ? Theme.dangerLine
+                                : tileMouse.containsMouse ? Theme.borderStrong : Theme.line
+
+                            Behavior on border.color {
+                                ColorAnimation { duration: 110 }
+                            }
                         }
+
+                        // Favourite star badge.
                         Rectangle {
                             anchors.right: parent.right
                             anchors.top: parent.top
-                            anchors.margins: 8
+                            anchors.margins: 7
                             visible: tile.favorite
                             width: 22
                             height: 22
                             radius: 11
-                            color: "#b017181b"
+                            color: "#b80c0d10"
+                            border.width: 1
+                            border.color: "#24ffffff"
                             Icon {
                                 anchors.centerIn: parent
                                 name: "star"
                                 filled: true
-                                color: Theme.accent
-                                size: 13
+                                color: Theme.sun
+                                size: 12
                             }
                         }
+
+                        // Format and resolution badge (e.g. EXR · 16K).
                         Rectangle {
                             anchors.right: parent.right
                             anchors.bottom: parent.bottom
-                            anchors.margins: 8
+                            anchors.margins: 7
                             visible: tile.badge !== ""
-                            width: badgeText.implicitWidth + 14
-                            height: 20
+                            width: badgeText.implicitWidth + 12
+                            height: 19
                             radius: 5
-                            color: "#c817181b"
+                            color: "#c40c0d10"
+                            border.width: 1
+                            border.color: "#22ffffff"
                             Text {
                                 id: badgeText
                                 anchors.centerIn: parent
                                 text: tile.badge
                                 color: tile.missing ? Theme.warning : Theme.textPrimary
-                                font.pixelSize: 11
+                                font.pixelSize: 10
                                 font.weight: Font.DemiBold
+
+                                Binding {
+                                    target: badgeText
+                                    property: "font.family"
+                                    when: !tile.missing
+                                    value: Theme.monoFamily
+                                }
                             }
                         }
                     }
+
+                    // Caption row directly beneath the frameless image.
                     RowLayout {
-                        x: 8
-                        y: picture.y + picture.height + 9
-                        width: parent.width - 16
+                        x: 9
+                        y: picture.y + picture.height + 8
+                        width: parent.width - 18
                         spacing: 8
+
                         Text {
                             Layout.fillWidth: true
                             text: tile.name
                             elide: Text.ElideMiddle
-                            color: Theme.textPrimary
-                            font.weight: Font.Medium
+                            color: tile.selected ? Theme.textPrimary : Theme.textBody
+                            font.pixelSize: 12.5
+                            font.weight: tile.selected ? Font.DemiBold : Font.Medium
                         }
                         Text {
-                            visible: parent.width > 190
-                            text: tile.facts
-                            color: Theme.textSecondary
-                            font.pixelSize: 12
+                            visible: parent.width > 180
+                            // Avoid repeating the format when the image corner badge already shows it.
+                            text: tile.badge !== "" && !tile.missing ? tile.fileSize : tile.facts
+                            color: tile.selected ? Theme.accentInk : Theme.textSecondary
+                            font.family: Theme.monoFamily
+                            font.pixelSize: 11
                         }
                     }
                 }
             }
 
-            // List mode: a small picture, the name, then facts in fixed columns.
+            // List mode: rounded thumbnail, name, and monospace facts aligned under listHeader.
             Component {
                 id: rowComponent
                 Rectangle {
+                    id: rowBg
+                    anchors.fill: parent
+                    anchors.topMargin: 2
+                    anchors.bottomMargin: 2
                     radius: Theme.radius
-                    color: tile.selected ? Theme.accentSoft : tileMouse.containsMouse ? Theme.hover : "transparent"
+                    color: tile.selected ? Theme.listSelected
+                        : tileMouse.containsMouse ? Theme.listHover : Theme.canvas
                     border.width: tile.selected ? 1 : 0
                     border.color: Theme.accentLine
+
+                    Behavior on color {
+                        ColorAnimation { duration: 100 }
+                    }
+
+                    // Slim left accent indicator on selected rows.
+                    Rectangle {
+                        visible: tile.selected
+                        x: 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 2.5
+                        height: parent.height - 16
+                        radius: 2
+                        color: Theme.accent
+                    }
 
                     RowLayout {
                         anchors.fill: parent
@@ -390,8 +542,9 @@ FocusScope {
 
                         Rectangle {
                             Layout.preferredWidth: 80
-                            Layout.preferredHeight: 40
+                            Layout.preferredHeight: 36
                             color: tile.broken ? Theme.dangerSoft : Theme.imageWell
+
                             Image {
                                 anchors.fill: parent
                                 source: tile.thumbnail
@@ -404,20 +557,37 @@ FocusScope {
                                 anchors.centerIn: parent
                                 visible: tile.broken
                                 name: "alert"
-                                size: 16
+                                size: 15
                                 color: Theme.danger
                             }
+                            // Corner mask matches the opaque row fill and stays 2 px clear of rowBg's border.
+                            Rectangle {
+                                anchors.fill: parent
+                                anchors.margins: -4
+                                radius: 8
+                                color: "transparent"
+                                border.width: 4
+                                border.color: rowBg.color
+                            }
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: 4
+                                color: "transparent"
+                                border.width: 1
+                                border.color: tile.broken ? Theme.dangerLine : Theme.fieldLine
+                            }
                         }
+
                         Text {
                             Layout.fillWidth: true
                             text: tile.name
                             elide: Text.ElideMiddle
                             color: Theme.textPrimary
-                            font.weight: Font.Medium
+                            font.weight: tile.selected ? Font.DemiBold : Font.Medium
                         }
                         Text {
                             visible: tile.broken || tile.missing
-                            Layout.maximumWidth: 320
+                            Layout.maximumWidth: 280
                             elide: Text.ElideRight
                             text: tile.missing ? "文件不见了" : tile.error
                             color: tile.missing ? Theme.warning : Theme.danger
@@ -427,27 +597,44 @@ FocusScope {
                             opacity: tile.favorite ? 1 : 0
                             name: "star"
                             filled: true
-                            color: Theme.accent
+                            color: Theme.sun
                             size: 14
                         }
                         Text {
                             Layout.preferredWidth: 110
                             horizontalAlignment: Text.AlignRight
-                            text: tile.resolution
+                            text: tile.resolution !== "" ? tile.resolution : "—"
                             color: Theme.textSecondary
+                            font.family: Theme.monoFamily
                             font.pixelSize: 12
                         }
-                        Text {
-                            Layout.preferredWidth: 44
-                            text: tile.parts[tile.parts.length - 2]
-                            color: Theme.textSecondary
-                            font.pixelSize: 12
+                        Item {
+                            Layout.preferredWidth: 48
+                            Layout.preferredHeight: 20
+                            Rectangle {
+                                anchors.centerIn: parent
+                                visible: tile.formatCode !== ""
+                                width: fmtLabel.implicitWidth + 12
+                                height: 20
+                                radius: 5
+                                color: "#12ffffff"
+                                Text {
+                                    id: fmtLabel
+                                    anchors.centerIn: parent
+                                    text: tile.formatCode
+                                    color: tile.formatCode === "EXR" ? Theme.exrBadge : Theme.hdrBadge
+                                    font.family: Theme.monoFamily
+                                    font.pixelSize: 10.5
+                                    font.weight: Font.DemiBold
+                                }
+                            }
                         }
                         Text {
-                            Layout.preferredWidth: 70
+                            Layout.preferredWidth: 72
                             horizontalAlignment: Text.AlignRight
-                            text: tile.parts[tile.parts.length - 1]
-                            color: Theme.textSecondary
+                            text: tile.fileSize
+                            color: tile.selected ? Theme.accentInk : Theme.textSecondary
+                            font.family: Theme.monoFamily
                             font.pixelSize: 12
                         }
                     }
@@ -509,18 +696,35 @@ FocusScope {
     // Shown when there is nothing to list.
     Column {
         anchors.centerIn: parent
-        spacing: 8
+        spacing: 10
         visible: app.assets.count === 0
 
+        Rectangle {
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: 48
+            height: 48
+            radius: 24
+            color: Theme.field
+            border.width: 1
+            border.color: Theme.line
+            Icon {
+                anchors.centerIn: parent
+                name: app.folders.length === 0 ? "folder" : "image"
+                size: 22
+                color: Theme.textSecondary
+            }
+        }
         Label {
             anchors.horizontalCenter: parent.horizontalCenter
-            color: Theme.textBody
+            color: Theme.textPrimary
             font.pixelSize: 15
+            font.weight: Font.Medium
             text: app.folders.length === 0 ? "图库还是空的" : "这里没有符合条件的素材"
         }
         Label {
             anchors.horizontalCenter: parent.horizontalCenter
             color: Theme.textSecondary
+            font.pixelSize: 12
             visible: app.folders.length === 0
             text: "在左边“文件夹”旁点 +，添加存放 HDR / EXR 的文件夹"
         }
