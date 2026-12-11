@@ -490,7 +490,7 @@ FocusScope {
                             text: tile.name
                             elide: Text.ElideMiddle
                             color: tile.selected ? Theme.textPrimary : Theme.textBody
-                            font.pixelSize: 12.5
+                            font.pixelSize: 13
                             font.weight: tile.selected ? Font.DemiBold : Font.Medium
                         }
                         Text {
@@ -624,7 +624,7 @@ FocusScope {
                                     text: tile.formatCode
                                     color: tile.formatCode === "EXR" ? Theme.exrBadge : Theme.hdrBadge
                                     font.family: Theme.monoFamily
-                                    font.pixelSize: 10.5
+                                    font.pixelSize: 11
                                     font.weight: Font.DemiBold
                                 }
                             }

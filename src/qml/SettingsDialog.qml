@@ -363,7 +363,7 @@ HsDialog {
                                             elide: Text.ElideMiddle
                                             color: Theme.textBody
                                             font.family: Theme.monoFamily
-                                            font.pixelSize: 11.5
+                                            font.pixelSize: 12
                                         }
                                         HsButton {
                                             kind: "ghost"
@@ -479,7 +479,7 @@ HsDialog {
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                             color: Theme.textBody
-                            font.pixelSize: 12.5
+                            font.pixelSize: 13
                             lineHeight: 1.4
                             text: "HDR / EXR 素材的预览与管理工具。全部功能离线可用，不会修改素材文件。"
                         }

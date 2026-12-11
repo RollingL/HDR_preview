@@ -10,6 +10,9 @@ CheckBox {
 
     spacing: 8
     padding: 0
+    // Without a label the box itself still needs its room in a layout.
+    implicitWidth: Math.max(16, implicitContentWidth)
+    implicitHeight: Math.max(16, implicitContentHeight)
 
     indicator: Rectangle {
         x: root.leftPadding

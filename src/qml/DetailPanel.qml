@@ -94,16 +94,19 @@ Rectangle {
                 horizontalAlignment: Text.AlignHCenter
                 text: specCell.label
                 color: Theme.textSecondary
-                font.pixelSize: 10.5
+                font.pixelSize: 11
             }
             Text {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
+                // A long value ("16384 × 8192") shrinks before it is cut off.
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: 9
                 text: specCell.value
                 color: Theme.textPrimary
                 font.family: Theme.monoFamily
-                font.pixelSize: 12.5
+                font.pixelSize: 13
                 font.weight: Font.DemiBold
             }
             Text {
@@ -363,7 +366,7 @@ Rectangle {
                 SpecCell {
                     label: "大小"
                     value: root.hasAsset && root.asset.size !== "" ? root.asset.size : "—"
-                    subtext: "只读索引"
+                    subtext: "磁盘占用"
                 }
             }
 

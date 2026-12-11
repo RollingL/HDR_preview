@@ -176,7 +176,7 @@ FocusScope {
                     Layout.fillWidth: true
                     text: root.title
                     color: Theme.textPrimary
-                    font.pixelSize: 13.5
+                    font.pixelSize: 14
                     font.weight: Font.DemiBold
                     elide: Text.ElideMiddle
                 }
@@ -188,7 +188,7 @@ FocusScope {
                     text: preview.imageDescription
                     color: Theme.textBody
                     font.family: Theme.monoFamily
-                    font.pixelSize: 11.5
+                    font.pixelSize: 12
                 }
                 HudDivider {
                     visible: root.row >= 0
@@ -198,7 +198,7 @@ FocusScope {
                     text: (root.row + 1) + " / " + app.assets.count
                     color: Theme.textSecondary
                     font.family: Theme.monoFamily
-                    font.pixelSize: 11.5
+                    font.pixelSize: 12
                 }
             }
         }
@@ -360,7 +360,7 @@ FocusScope {
                         anchors.centerIn: parent
                         text: "镜面"
                         color: Theme.textBody
-                        font.pixelSize: 10.5
+                        font.pixelSize: 11
                     }
                 }
             }
@@ -387,7 +387,7 @@ FocusScope {
                         anchors.centerIn: parent
                         text: "灰球"
                         color: Theme.textBody
-                        font.pixelSize: 10.5
+                        font.pixelSize: 11
                     }
                 }
             }
@@ -418,7 +418,7 @@ FocusScope {
                 text: "FOV " + Math.round(preview.fieldOfView) + "°"
                 color: Theme.textBody
                 font.family: Theme.monoFamily
-                font.pixelSize: 10.5
+                font.pixelSize: 11
             }
         }
     }
@@ -463,7 +463,7 @@ FocusScope {
                         Layout.fillWidth: true
                         text: modelData.label
                         color: Theme.textSecondary
-                        font.pixelSize: 11.5
+                        font.pixelSize: 12
                     }
                     Text {
                         text: modelData.key
@@ -532,13 +532,13 @@ FocusScope {
                     Text {
                         text: "曝光"
                         color: Theme.textSecondary
-                        font.pixelSize: 11.5
+                        font.pixelSize: 12
                     }
                     Text {
                         text: (preview.exposure >= 0 ? "+" : "−") + Math.abs(preview.exposure).toFixed(2) + " EV"
                         color: Math.abs(preview.exposure) < 0.01 ? Theme.textPrimary : Theme.sun
                         font.family: Theme.monoFamily
-                        font.pixelSize: 14.5
+                        font.pixelSize: 15
                         font.weight: Font.DemiBold
                     }
                     Item {

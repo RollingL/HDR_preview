@@ -65,7 +65,7 @@ HsDialog {
                 Layout.fillWidth: true
                 visible: !files.busy && files.duplicateGroups.length > 0
                 color: Theme.textBody
-                font.pixelSize: 12.5
+                font.pixelSize: 13
                 text: files.duplicateSummary
             }
         }
@@ -173,7 +173,7 @@ HsDialog {
                             Text {
                                 color: Theme.textSecondary
                                 font.family: Theme.monoFamily
-                                font.pixelSize: 11.5
+                                font.pixelSize: 12
                                 text: "每份 " + groupItem.modelData.size
                             }
                         }
@@ -252,7 +252,7 @@ HsDialog {
                                             anchors.centerIn: parent
                                             text: fileRow.modelData.marked ? "移入回收站" : "保留原件"
                                             color: fileRow.modelData.marked ? Theme.danger : Theme.good
-                                            font.pixelSize: 10.5
+                                            font.pixelSize: 11
                                             font.weight: Font.Medium
                                         }
                                     }
