@@ -582,9 +582,12 @@ int runInterfaceSelfTest(QGuiApplication &app)
 
                 // Closing the window now would lose it: the window asks first.
                 QMetaObject::invokeMethod(window, "close");
-                bench.wait(300);
-                check(window->isVisible() && Bench::read(closeQuestion, "opened").toBool(),
-                      "the window does not close over an unsaved note without asking");
+                // Software rendering can leave the dialog mid-transition at 300 ms.
+                const bool asked = bench.waitUntil([&] {
+                    return window->isVisible() && Bench::read(closeQuestion, "opened").toBool();
+                }, 2000);
+                check(asked && Bench::read(detail, "hasNoteDrafts").toBool(),
+                      "the window asks before closing and keeps the unsaved draft");
                 QMetaObject::invokeMethod(closeQuestion, "reject");
                 bench.wait(400);
 
