@@ -66,15 +66,27 @@ FocusScope {
     }
     property var highlightedId: 0
     property real glow: 0
-    NumberAnimation {
+    // The preview is still fading out on top (160 ms) when this starts, so the
+    // frame first holds at full strength until the grid is in plain view.
+    SequentialAnimation {
         id: highlight
-        target: root
-        property: "glow"
-        from: 1
-        to: 0
-        duration: 180
-        easing.type: Easing.InQuad
         onFinished: root.highlightedId = 0
+
+        PropertyAction {
+            target: root
+            property: "glow"
+            value: 1
+        }
+        PauseAnimation {
+            duration: 500
+        }
+        NumberAnimation {
+            target: root
+            property: "glow"
+            to: 0
+            duration: 700
+            easing.type: Easing.InQuad
+        }
     }
 
     function moveSelection(delta) {
