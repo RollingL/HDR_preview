@@ -419,6 +419,8 @@ void PreviewItem::wheelEvent(QWheelEvent *event)
         fitting_ = false;
     }
     emit viewChanged();
+    if (steps != 0 && !imageSize_.isEmpty())
+        emit wheelZoomed();
     update();
     event->accept();
 }
