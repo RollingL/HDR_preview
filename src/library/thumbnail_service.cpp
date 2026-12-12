@@ -47,6 +47,7 @@ bool ThumbnailService::clearCache(QStringList *problems)
     // Nothing may still be writing into the folder while it is emptied.
     queue_.clear();
     queued_.clear();
+    newer_.clear();
     stopWorkers();
     active_ = 0;
     emit pendingChanged();
@@ -108,17 +109,31 @@ bool ThumbnailService::isCached(const Asset &asset) const
 
 void ThumbnailService::request(const Asset &asset, bool urgent)
 {
-    if (queued_.contains(asset.id)) {
+    const Job job{asset.id, asset.path, cachePath(asset)};
+    if (const auto known = queued_.find(asset.id); known != queued_.end()) {
+        if (*known != job.output) {
+            // The file changed since it was queued. A waiting job simply reads
+            // the new version; one that is running is followed by another.
+            *known = job.output;
+            bool waiting = false;
+            for (Job &queuedJob : queue_) {
+                if (queuedJob.assetId == asset.id) {
+                    queuedJob = job;
+                    waiting = true;
+                }
+            }
+            if (!waiting)
+                newer_.insert(asset.id, job);
+        }
         if (urgent)
             prioritize(asset.id);
         return;
     }
-    const Job job{asset.id, asset.path, cachePath(asset)};
     if (urgent)
         queue_.prepend(job);
     else
         queue_.append(job);
-    queued_.insert(asset.id, true);
+    queued_.insert(asset.id, job.output);
     emit pendingChanged();
     dispatch();
 }
@@ -140,6 +155,13 @@ void ThumbnailService::cancel(qint64 assetId)
     if (queue_.size() != before) {
         queued_.remove(assetId);
         emit pendingChanged();
+    }
+    if (newer_.remove(assetId)) {
+        // Only the version being read right now is still on its way.
+        for (const auto &worker : workers_) {
+            if (worker->busy && worker->job.assetId == assetId)
+                queued_[assetId] = worker->job.output;
+        }
     }
 }
 
@@ -166,6 +188,14 @@ ThumbnailService::Worker *ThumbnailService::idleWorker()
         connect(&slot->process, &QProcess::finished, this, [this, slot] {
             workerStopped(slot, "读取进程意外退出，文件可能已损坏");
         });
+        // A program that cannot be started never sends finished(), and there
+        // is nothing to kill when the time is up. Queued, so the job that was
+        // handed over right after start() is reported, one job per attempt;
+        // the timer as receiver drops the call when the worker is gone.
+        connect(&slot->process, &QProcess::errorOccurred, &slot->timeout, [this, slot](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart && slot->process.state() == QProcess::NotRunning)
+                workerStopped(slot, "读取缩略图的内部进程启动不了");
+        }, Qt::QueuedConnection);
         connect(&slot->timeout, &QTimer::timeout, this, [this, slot] {
             slot->process.kill(); // finished() follows and reports the job.
         });
@@ -197,6 +227,12 @@ void ThumbnailService::finishJob(Worker *worker)
     worker->busy = false;
     --active_;
     queued_.remove(worker->job.assetId);
+    // The file was replaced while this ran: now read what it has become.
+    if (const auto next = newer_.constFind(worker->job.assetId); next != newer_.constEnd()) {
+        queue_.append(*next);
+        queued_.insert(next->assetId, next->output);
+        newer_.erase(next);
+    }
     worker->job = {};
     emit pendingChanged();
 }
@@ -213,7 +249,7 @@ void ThumbnailService::readReplies(Worker *worker)
             emit ready(job.assetId, job.output, reply["width"].toInt(), reply["height"].toInt(),
                        reply["format"].toString(), reply["colors"].toString());
         else
-            emit failed(job.assetId, reply["message"].toString());
+            emit failed(job.assetId, job.output, reply["message"].toString());
     }
     dispatch();
 }
@@ -221,9 +257,9 @@ void ThumbnailService::readReplies(Worker *worker)
 void ThumbnailService::workerStopped(Worker *worker, const QString &reason)
 {
     if (worker->busy) {
-        const qint64 assetId = worker->job.assetId;
+        const Job job = worker->job;
         finishJob(worker);
-        emit failed(assetId, reason);
+        emit failed(job.assetId, job.output, reason);
     }
     dispatch();
 }

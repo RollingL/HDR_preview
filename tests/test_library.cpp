@@ -268,6 +268,42 @@ private slots:
         QCOMPARE(spy.first().first().toLongLong(), 7);
     }
 
+    void watcherFollowsFoldersTakenOverByAParent()
+    {
+        // "sub" was a library folder (7) until its parent was added (8), which
+        // absorbed it. Changes inside must now be reported for the parent.
+        QTemporaryDir files;
+        QDir(files.path()).mkpath("sub");
+        const QString parent = normalizedPath(files.path());
+        FolderWatcher watcher;
+        watcher.setDelay(200);
+        watcher.watch(7, {parent + "/sub"});
+        watcher.watch(8, {parent, parent + "/sub"});
+        QSignalSpy spy(&watcher, &FolderWatcher::changed);
+        touch(files.filePath("sub/new.hdr"));
+        QVERIFY(spy.wait(10000));
+        QCOMPARE(spy.size(), 1);
+        QCOMPARE(spy.first().first().toLongLong(), 8);
+    }
+
+    void namesWithNumbersSortTheSameInEveryLocale()
+    {
+        QTemporaryDir data, files;
+        for (const char *name : {"sky10.hdr", "sky2.hdr", "sky1.hdr"})
+            touch(files.filePath(name));
+        Library library;
+        QVERIFY(library.open(data.path()));
+        const qint64 folder = library.addFolder(files.path());
+        library.applyScan(folder, scan(files.path()), true);
+        const QLocale before;
+        for (const QLocale &locale : {QLocale::c(), QLocale(QLocale::Chinese, QLocale::China), QLocale(QLocale::English)}) {
+            QLocale::setDefault(locale);
+            AssetListModel model(&library, nullptr);
+            QCOMPARE(names(model), QStringList({"sky1.hdr", "sky2.hdr", "sky10.hdr"}));
+        }
+        QLocale::setDefault(before);
+    }
+
     void backgroundScanReports()
     {
         QTemporaryDir files;

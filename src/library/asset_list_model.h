@@ -73,6 +73,8 @@ public:
     Q_INVOKABLE void clearSelection();
     Q_INVOKABLE int rowOf(qint64 assetId) const;
     Q_INVOKABLE qint64 idAt(int row) const;
+    // The listed assets in display order, as they are at this moment.
+    Q_INVOKABLE QVariantList ids() const;
     int selectionCount() const { return int(selected_.size()); }
     qint64 currentId() const { return currentId_; }
     QVector<qint64> selectedIds() const;

@@ -13,11 +13,22 @@ namespace {
 constexpr qint64 ChunkBytes = 8LL * 1024 * 1024;
 }
 
+bool isPlainFile(const QString &path)
+{
+    const QFileInfo info(path);
+    return info.isFile() && !info.isSymLink() && !info.isJunction();
+}
+
 bool moveToTrash(const QString &path, QString *error)
 {
     QFile file(path);
     if (!file.exists()) {
         *error = "文件不存在";
+        return false;
+    }
+    // Checked here as well as by the callers: this is the last step before the disk changes.
+    if (!isPlainFile(path)) {
+        *error = "这里现在不是一个普通文件（可能是文件夹或链接），没有移动";
         return false;
     }
     if (!file.moveToTrash()) {

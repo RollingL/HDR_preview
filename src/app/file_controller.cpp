@@ -117,10 +117,26 @@ void FileController::setSharedFolder(const QUrl &folder)
     const QString path = normalizedPath(folder.isLocalFile() ? folder.toLocalFile() : folder.toString());
     if (path.isEmpty() || path.compare(sharedFolder(), Qt::CaseInsensitive) == 0)
         return;
+    // The scan skips excluded folders, so a shared folder that is excluded
+    // would stay empty for ever. Its own exclusion is lifted below; one of a
+    // folder around it hides more than this and stays the user's to undo.
+    QString ownExclusion;
+    for (const QString &excluded : app_->excludedFolders()) {
+        if (excluded.compare(path, Qt::CaseInsensitive) == 0) {
+            ownExclusion = excluded;
+        } else if (isInside(path, excluded)) {
+            emit finished("没有设为公用素材文件夹",
+                          QString("这个文件夹在已排除的“%1”里面，图库不会扫描它。请先在设置里恢复扫描那个文件夹，再试一次。")
+                              .arg(QDir::toNativeSeparators(excluded)));
+            return;
+        }
+    }
     clearSharedFolder();
     Library *library = app_->library();
     if (!library->setSetting(SharedFolderKey, path))
         return;
+    if (!ownExclusion.isEmpty())
+        app_->includeFolder(ownExclusion);
     // The library has to know the folder to show what is in it. When the
     // library did not cover it before, it is there only as the shared folder.
     // A folder the user had added before stays theirs, also when the shared
@@ -311,6 +327,18 @@ void FileController::trashSelection()
         if (!QFileInfo::exists(asset->path)) {
             removed.append(id); // Nothing on disk to delete.
             ++forgotten;
+            continue;
+        }
+        // The image went away and something else took its name (a folder of
+        // the same name, a link). That is not what the user selected: only
+        // the record goes, the disk stays as it is.
+        if (!isPlainFile(asset->path)) {
+            if (asset->missing) {
+                removed.append(id);
+                ++forgotten;
+            } else {
+                problems.append(QDir::toNativeSeparators(asset->path) + "：这里现在不是一个普通文件，没有移动");
+            }
             continue;
         }
         QString error;

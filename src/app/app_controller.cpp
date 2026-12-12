@@ -66,7 +66,13 @@ AppController::AppController(const QString &dataDirectory, QObject *parent)
                 if (assetId == model_->currentId())
                     emit currentChanged();
             });
-    connect(&thumbnails_, &ThumbnailService::failed, this, [this](qint64 assetId, const QString &message) {
+    connect(&thumbnails_, &ThumbnailService::failed, this,
+            [this](qint64 assetId, const QString &file, const QString &message) {
+        // Like above: a failure to read what the file used to be is not an
+        // error of the file that is there now.
+        const Asset *asset = library_.asset(assetId);
+        if (!asset || thumbnails_.cachePath(*asset) != file)
+            return;
         library_.setImageInfo(assetId, 0, 0, {}, message.isEmpty() ? QStringLiteral("无法读取") : message);
     });
     connect(&thumbnails_, &ThumbnailService::pendingChanged, this, &AppController::statusChanged);
@@ -427,8 +433,15 @@ void AppController::recaseSoon(const Folder &folder)
             return;
         QMetaObject::invokeMethod(qApp, [=] {
             // Refuses by itself when the folder is gone or means another path now.
-            if (self && self->library_.recaseFolder(id, spelled))
-                emit self->viewChanged();
+            if (!self || !self->library_.recaseFolder(id, spelled))
+                return;
+            emit self->viewChanged();
+            // A scan started under the old spelling is not accepted any more
+            // (see scanFinished): look again under the name the folder has now.
+            for (const Folder &folder : self->library_.folders()) {
+                if (folder.id == id)
+                    self->startScan(folder);
+            }
         });
     });
 }

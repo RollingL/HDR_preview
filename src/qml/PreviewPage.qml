@@ -15,10 +15,20 @@ FocusScope {
     property int revision: 0
     // Hides all floating HUD chrome for unobstructed inspection (toggled via H).
     property bool hudHidden: false
-    readonly property int row: (revision, assetId !== 0 ? app.assets.rowOf(assetId) : -1)
+    // The list as it was when the preview was opened. Stepping follows this
+    // and not the live list: looking at an image can move it there ("最近预览"
+    // puts it first, un-favouriting drops it from "收藏"), and following that
+    // would bounce between the same two images.
+    property var order: []
+    readonly property int position: assetId !== 0 ? order.indexOf(assetId) : -1
     readonly property bool favorite: (revision, assetId !== 0 && app.current.id === assetId && app.current.favorite)
     signal closeRequested()
 
+    // Opens `id` from the library and remembers the list's order for stepping.
+    function openAsset(id) {
+        order = app.assets.ids()
+        showAsset(id)
+    }
     function showAsset(id) {
         assetId = id
         title = app.assetName(id)
@@ -44,10 +54,19 @@ FocusScope {
     }
     function clear() {
         hudHidden = false
+        order = []
         preview.source = ""
     }
+    // The next asset in the remembered order that still exists, or 0.
+    function neighbour(delta) {
+        for (let index = position + delta; position >= 0 && index >= 0 && index < order.length; index += delta) {
+            if (app.assetName(order[index]) !== "")
+                return order[index]
+        }
+        return 0
+    }
     function step(delta) {
-        const next = app.assets.idAt(row + delta)
+        const next = neighbour(delta)
         if (next)
             showAsset(next)
     }
@@ -250,11 +269,11 @@ FocusScope {
                     font.pixelSize: 12
                 }
                 HudDivider {
-                    visible: root.row >= 0
+                    visible: root.position >= 0
                 }
                 Text {
-                    visible: root.row >= 0
-                    text: (root.row + 1) + " / " + app.assets.count
+                    visible: root.position >= 0
+                    text: (root.position + 1) + " / " + root.order.length
                     color: Theme.textSecondary
                     font.family: Theme.monoFamily
                     font.pixelSize: 12
@@ -301,7 +320,7 @@ FocusScope {
                     implicitHeight: 28
                     implicitWidth: 32
                     iconName: "back"
-                    enabled: root.row > 0
+                    enabled: (root.revision, root.neighbour(-1) !== 0)
                     Accessible.name: "上一张"
                     tip: "上一张（←）"
                     onClicked: root.step(-1)
@@ -313,7 +332,7 @@ FocusScope {
                     implicitHeight: 28
                     implicitWidth: 32
                     iconName: "forward"
-                    enabled: root.row >= 0 && root.row < app.assets.count - 1
+                    enabled: (root.revision, root.neighbour(1) !== 0)
                     Accessible.name: "下一张"
                     tip: "下一张（→）"
                     onClicked: root.step(1)

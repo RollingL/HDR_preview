@@ -87,6 +87,11 @@ Item {
         }
     }
 
+    // Called before the window closes. False when a typed note could not be saved.
+    function saveNotes() {
+        return detailPanel.saveAllNotes()
+    }
+
     Shortcut {
         sequence: "Ctrl+I"
         // Not while the preview fades in over this page, which is still visible then.
@@ -844,6 +849,8 @@ Item {
             }
 
             DetailPanel {
+                id: detailPanel
+                objectName: "detailPanel"
                 width: root.detailOpen ? Math.max(270, root.effectiveDetailWidth) : detailContainer.lastOpenWidth
                 height: parent.height
                 opacity: root.detailOpen ? 1 : 0
