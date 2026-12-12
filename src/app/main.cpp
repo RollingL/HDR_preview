@@ -3,6 +3,7 @@
 #include "file_controller.h"
 #include "preview_item.h"
 #include "self_test.h"
+#include "single_instance.h"
 #include "thumbnail_worker.h"
 #include <QCoreApplication>
 #include <QFileInfo>
@@ -33,6 +34,17 @@ bool hasSwitch(int argc, char **argv, const char *name)
             return true;
     }
     return false;
+}
+
+// Shown when the library is open in a window that does not answer.
+void reportAlreadyRunning()
+{
+    const char16_t text[] = u"HDR Shelf 已经在运行，但它现在没有回应。\n请先关掉它（或在任务管理器里结束 HDRShelf），再重新打开。";
+#ifdef Q_OS_WIN
+    MessageBoxW(nullptr, reinterpret_cast<const wchar_t *>(text), L"HDR Shelf", MB_OK | MB_ICONINFORMATION);
+#else
+    qWarning("%s", qPrintable(QString::fromUtf16(text)));
+#endif
 }
 
 #ifdef Q_OS_WIN
@@ -119,6 +131,25 @@ int main(int argc, char **argv)
         legacyDirectory = app.arguments().at(index + 1);
     else if (!app.arguments().contains("--data-dir") && !app.arguments().contains("--smoke-test"))
         legacyDirectory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    QUrl initialSource;
+    for (const QString &argument : app.arguments().mid(1)) {
+        if (!argument.startsWith("--") && !argument.endsWith(".png") && QFileInfo(argument).isFile())
+            initialSource = QUrl::fromLocalFile(QFileInfo(argument).absoluteFilePath());
+    }
+
+    // One window per data folder: a second one would work on its own copy of
+    // the catalogue and overwrite what the first saves.
+    hdr::SingleInstance instance(dataDirectory);
+    if (instance.acquire() == hdr::SingleInstance::Result::Taken) {
+        if (instance.notifyOwner(initialSource.toLocalFile()))
+            return 0;
+        // No answer: the owner may be closing right now (a restart). Wait for that.
+        if (instance.acquire(5000) == hdr::SingleInstance::Result::Taken) {
+            reportAlreadyRunning();
+            return 2;
+        }
+    }
+
     hdr::AppController controller(dataDirectory);
     if (!legacyDirectory.isEmpty())
         controller.importLegacy(legacyDirectory);
@@ -130,11 +161,6 @@ int main(int argc, char **argv)
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("app", &controller);
     engine.rootContext()->setContextProperty("files", &files);
-    QUrl initialSource;
-    for (const QString &argument : app.arguments().mid(1)) {
-        if (!argument.startsWith("--") && !argument.endsWith(".png") && QFileInfo(argument).isFile())
-            initialSource = QUrl::fromLocalFile(QFileInfo(argument).absoluteFilePath());
-    }
     engine.setInitialProperties({{"initialSource", initialSource}});
     engine.loadFromModule("HDRShelf", "Main");
     if (engine.rootObjects().isEmpty())
@@ -142,6 +168,18 @@ int main(int argc, char **argv)
 #ifdef Q_OS_WIN
     applyDarkTitleBar(qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst()));
 #endif
+    // Started a second time: come to the front, and open the file it was started with.
+    QObject::connect(&instance, &hdr::SingleInstance::activated, &app, [&engine](const QString &file) {
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        if (!window)
+            return;
+        if (window->visibility() == QWindow::Minimized)
+            window->showNormal();
+        window->raise();
+        window->requestActivate();
+        if (!file.isEmpty())
+            QMetaObject::invokeMethod(window, "openFile", Q_ARG(QVariant, QUrl::fromLocalFile(file)));
+    });
 
     // --screenshot <file.png>: save the window once the image is sharp, then quit.
     // Used to review the interface without clicking through it by hand.

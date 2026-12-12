@@ -44,13 +44,14 @@ private:
     QRhi *rhi_ = nullptr;
     int sampleCount_ = 0;
     std::unique_ptr<QRhiBuffer> vertexBuffer_, uniformBuffer_;
-    std::unique_ptr<QRhiSampler> clampSampler_, wrapSampler_;
+    std::unique_ptr<QRhiSampler> clampSampler_, wrapSampler_, tileSampler_;
     std::unique_ptr<QRhiTexture> placeholder_, placeholderTiles_, proxyTexture_, fullTexture_, tileTexture_;
     std::unique_ptr<QRhiShaderResourceBindings> flatBindings_, panoramaBindings_;
     std::unique_ptr<QRhiGraphicsPipeline> pipeline_;
     bool verticesUploaded_ = false;
     bool hasImage_ = false;
     bool limitsReported_ = false;
+    bool pipelineBroken_ = false;
 
     // Image data waiting to reach the GPU.
     std::shared_ptr<GpuImage> proxyData_, fullData_, finishedData_;

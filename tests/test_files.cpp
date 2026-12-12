@@ -156,6 +156,33 @@ private slots:
         QVERIFY(findDuplicates(files, stop).cancelled);
     }
 
+    void trashTakesOnlyPlainFiles()
+    {
+        // A catalogue entry can outlive its image; a folder or a link of the
+        // same name may sit there now. Nothing here reaches the recycle bin.
+        QTemporaryDir dir;
+        const QString folder = dir.filePath("x.hdr");
+        write(folder + "/unrelated.txt", "keep me");
+        QString error;
+        QVERIFY(!isPlainFile(folder));
+        QVERIFY(!moveToTrash(folder, &error));
+        QVERIFY(!error.isEmpty());
+        QCOMPARE(read(folder + "/unrelated.txt"), QByteArray("keep me"));
+
+        write(dir.filePath("real.hdr"), "image");
+        QVERIFY(isPlainFile(dir.filePath("real.hdr")));
+        QVERIFY(!isPlainFile(dir.filePath("nothing.hdr")));
+        std::error_code failed;
+        std::filesystem::create_symlink(dir.filePath("real.hdr").toStdU16String(),
+                                        dir.filePath("link.hdr").toStdU16String(), failed);
+        if (!failed) {
+            QVERIFY(!isPlainFile(dir.filePath("link.hdr")));
+            QVERIFY(!moveToTrash(dir.filePath("link.hdr"), &error));
+            QVERIFY(QFileInfo(dir.filePath("link.hdr")).isSymLink());
+        }
+        QCOMPARE(read(dir.filePath("real.hdr")), QByteArray("image"));
+    }
+
     void trashKeepsTheFileRecoverable()
     {
         // Only on build servers: a developer's own recycle bin is left alone.

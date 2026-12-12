@@ -16,7 +16,7 @@ ApplicationWindow {
         // Coming from the library the controls always show, also when the
         // last preview was left in clean mode a moment ago.
         previewPage.hudHidden = false
-        previewPage.showAsset(assetId)
+        previewPage.openAsset(assetId)
         pages.currentIndex = 1
         previewPage.forceActiveFocus()
     }
@@ -48,7 +48,30 @@ ApplicationWindow {
         }
     }
 
-    onClosing: libraryPage.savePending()
+    // Set once the user chose to quit although a note could not be saved.
+    property bool closeAnyway: false
+    onClosing: close => {
+        libraryPage.savePending()
+        if (!closeAnyway && !libraryPage.saveNotes()) {
+            close.accepted = false
+            unsavedOnClose.open()
+        }
+    }
+
+    HsMessage {
+        id: unsavedOnClose
+        objectName: "unsavedOnClose"
+        title: "备注还没保存上"
+        text: "有备注还没能保存到图库。"
+        informativeText: "可能是图库数据暂时被别的程序占用。可以先回去，过一会儿再关；现在退出的话，这些还没保存的备注会丢失。"
+        acceptText: "仍然退出"
+        rejectText: "回去"
+        danger: true
+        onAccepted: {
+            window.closeAnyway = true
+            window.close()
+        }
+    }
 
     width: 1440
     height: 860

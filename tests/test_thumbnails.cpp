@@ -127,6 +127,78 @@ private slots:
         QVERIFY(!service.isCached(changed));
     }
 
+    void aReplacedFileIsReadAgain()
+    {
+        QTemporaryDir cache;
+        ThumbnailService service(cache.path());
+        service.setWorkerCount(1);
+        const Asset wide = assetFor(1, files.filePath("wide.exr"));
+        const Asset small = assetFor(2, files.filePath("small.hdr"));
+        // The same files after they were saved again: other versions, other cache entries.
+        Asset wideAgain = wide;
+        wideAgain.modified += 1000;
+        Asset smallAgain = small;
+        smallAgain.modified += 1000;
+
+        QSignalSpy ready(&service, &ThumbnailService::ready);
+        QSignalSpy failed(&service, &ThumbnailService::failed);
+        service.request(wide);       // handed to the only worker at once
+        service.request(small);      // waits
+        service.request(wideAgain);  // replaced while being read: read once more afterwards
+        service.request(smallAgain); // replaced while waiting: only the new version is read
+        service.request(wideAgain);  // asking twice changes nothing
+        QTRY_COMPARE_WITH_TIMEOUT(service.pending(), 0, 30000);
+        QCOMPARE(failed.size(), 0);
+        QCOMPARE(ready.size(), 3);
+        QStringList made;
+        for (const auto &arguments : ready)
+            made.append(arguments.at(1).toString());
+        // Every result names the version it is about, so the old one can be told apart.
+        QVERIFY(made.contains(service.cachePath(wide)));
+        QVERIFY(made.contains(service.cachePath(wideAgain)));
+        QVERIFY(made.contains(service.cachePath(smallAgain)));
+        QVERIFY(service.isCached(wideAgain));
+        QVERIFY(service.isCached(smallAgain));
+        QVERIFY(!service.isCached(small));
+    }
+
+    void aFailureNamesTheVersionItIsAbout()
+    {
+        QTemporaryDir cache;
+        ThumbnailService service(cache.path());
+        const Asset broken = assetFor(3, files.filePath("broken.exr"));
+        QSignalSpy failed(&service, &ThumbnailService::failed);
+        service.request(broken);
+        QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 1, 30000);
+        QCOMPARE(failed.first().at(0).toLongLong(), 3);
+        QCOMPARE(failed.first().at(1).toString(), service.cachePath(broken));
+    }
+
+    void aWorkerThatCannotStartFailsItsJobs()
+    {
+        QTemporaryDir cache;
+        ThumbnailService::setWorkerProgram(files.filePath("no-such-program"));
+        {
+            ThumbnailService service(cache.path());
+            service.setWorkerCount(1);
+            service.setJobTimeout(60);
+            QSignalSpy failed(&service, &ThumbnailService::failed);
+            service.request(assetFor(1, files.filePath("wide.exr")));
+            service.request(assetFor(2, files.filePath("small.hdr")));
+            // Nothing stays "being made" for ever, and every job is reported once.
+            QTRY_COMPARE_WITH_TIMEOUT(service.pending(), 0, 10000);
+            QTest::qWait(300);
+            QCOMPARE(failed.size(), 2);
+            QCOMPARE(service.pending(), 0);
+        }
+        ThumbnailService::setWorkerProgram(QCoreApplication::applicationFilePath());
+        // With a working program the same requests succeed again.
+        ThumbnailService service(cache.path());
+        QSignalSpy ready(&service, &ThumbnailService::ready);
+        service.request(assetFor(2, files.filePath("small.hdr")));
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 30000);
+    }
+
 private:
     QTemporaryDir files;
 };

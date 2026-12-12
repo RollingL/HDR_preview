@@ -26,8 +26,12 @@ void FolderWatcher::watch(qint64 folderId, const QStringList &directories)
     for (const QString &directory : directories) {
         if (owner_.size() >= MaximumWatchedDirectories)
             break;
-        if (owner_.contains(directory))
+        // Already watched for a folder that a new parent folder has absorbed
+        // since: from now on changes there are reported for this folder.
+        if (const auto known = owner_.find(directory); known != owner_.end()) {
+            *known = folderId;
             continue;
+        }
         owner_.insert(directory, folderId);
         added.append(directory);
     }

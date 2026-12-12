@@ -238,6 +238,10 @@ void AssetListModel::rebuild()
     QCollator collator;
     collator.setNumericMode(true); // "sky2" before "sky10"
     collator.setCaseSensitivity(Qt::CaseInsensitive);
+    // The "C" locale compares plain character codes and ignores numeric mode
+    // ("sky10" before "sky2"). Any real language orders digits as numbers.
+    if (collator.locale().language() == QLocale::C)
+        collator.setLocale(QLocale(QLocale::English, QLocale::UnitedStates));
     const auto byName = [&](const Asset *a, const Asset *b) {
         const int order = collator.compare(a->name(), b->name());
         return order != 0 ? order < 0 : a->path < b->path;
@@ -335,6 +339,15 @@ int AssetListModel::rowOf(qint64 assetId) const
 qint64 AssetListModel::idAt(int row) const
 {
     return row >= 0 && row < rows_.size() ? rows_[row] : 0;
+}
+
+QVariantList AssetListModel::ids() const
+{
+    QVariantList list;
+    list.reserve(rows_.size());
+    for (qint64 id : rows_)
+        list.append(id);
+    return list;
 }
 
 QVector<qint64> AssetListModel::selectedIds() const

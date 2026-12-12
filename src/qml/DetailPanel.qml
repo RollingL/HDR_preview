@@ -34,13 +34,38 @@ Rectangle {
     property var noteAssetId: 0
     // True while the typed note is not in the database (saving failed).
     property bool noteUnsaved: false
+    // Notes of other assets that could not be saved when the panel moved on
+    // (asset id -> text). They are tried again every few seconds and come
+    // back into the box when their asset is shown again: typed text is never
+    // dropped because the database was busy for a moment.
+    property var noteDrafts: ({})
+    readonly property bool hasNoteDrafts: Object.keys(noteDrafts).length > 0
     function saveNote() {
         noteTimer.stop()
-        noteUnsaved = !app.setNote(noteAssetId, noteArea.text)
+        if (noteAssetId)
+            noteUnsaved = !app.setNote(noteAssetId, noteArea.text)
     }
     function flushNote() {
         if (noteTimer.running || noteUnsaved)
             saveNote()
+    }
+    function retryNoteDrafts() {
+        const left = {}
+        for (const key of Object.keys(noteDrafts)) {
+            const id = Number(key)
+            // An asset that is gone takes its note with it.
+            if (app.assetName(id) !== "" && !app.setNote(id, noteDrafts[key]))
+                left[key] = noteDrafts[key]
+        }
+        noteDrafts = left
+    }
+    // Tries to save everything that is typed. False when something still is
+    // not in the database (the text is kept).
+    function saveAllNotes() {
+        flushNote()
+        if (hasNoteDrafts)
+            retryNoteDrafts()
+        return !noteUnsaved && !hasNoteDrafts
     }
     function syncNote() {
         // Read the asset directly: bindings derived from it may not have updated yet.
@@ -48,9 +73,16 @@ Rectangle {
         const id = shown.id !== undefined ? shown.id : 0
         if (id !== noteAssetId) {
             flushNote()
-            noteUnsaved = false
+            const drafts = Object.assign({}, noteDrafts)
+            if (noteUnsaved && noteAssetId)
+                drafts[noteAssetId] = noteArea.text
+            const draft = drafts[id]
+            delete drafts[id]
+            noteDrafts = drafts
             noteAssetId = id
-            noteArea.text = id ? shown.note : ""
+            // A note that failed to save earlier is shown instead of the saved one.
+            noteUnsaved = draft !== undefined
+            noteArea.text = draft !== undefined ? draft : id ? shown.note : ""
         } else if (!noteArea.activeFocus && id && !noteUnsaved) {
             noteArea.text = shown.note
         }
@@ -63,13 +95,12 @@ Rectangle {
         pathCopied = false
         hoveredSwatch = -1
     }
-    Component.onDestruction: flushNote()
+    Component.onDestruction: saveAllNotes()
 
     Connections {
         target: app
         function onAboutToSwitchDataFolder() {
-            root.flushNote()
-            if (root.noteUnsaved)
+            if (!root.saveAllNotes())
                 app.reportUnsaved("备注")
         }
     }
@@ -78,6 +109,12 @@ Rectangle {
         id: noteTimer
         interval: 600
         onTriggered: root.saveNote()
+    }
+    Timer {
+        interval: 5000
+        repeat: true
+        running: root.hasNoteDrafts
+        onTriggered: root.retryNoteDrafts()
     }
     Timer {
         id: nameCopyReset
@@ -673,6 +710,7 @@ Rectangle {
             }
             TextArea {
                 id: noteArea
+                objectName: "noteArea"
                 visible: !root.many
                 Layout.fillWidth: true
                 Layout.preferredHeight: 88

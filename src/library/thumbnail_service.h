@@ -29,7 +29,9 @@ public:
     QString cacheDirectory() const { return cacheDirectory_; }
     bool isCached(const Asset &asset) const;
 
-    // Queues the asset unless it is already queued. `urgent` jobs go first.
+    // Queues the asset unless this version of its file is already queued. A
+    // file that was replaced while its old version waits or is being read is
+    // read again as it is now. `urgent` jobs go first.
     void request(const Asset &asset, bool urgent = false);
     // Moves an already queued asset to the front (it scrolled into view).
     void prioritize(qint64 assetId);
@@ -47,7 +49,9 @@ signals:
     // `colors` is the picture's colour signature in its text form (see color_signature.h).
     void ready(qint64 assetId, const QString &file, int width, int height, const QString &format,
                const QString &colors);
-    void failed(qint64 assetId, const QString &message);
+    // `file` is the cache path the picture would have had: like in ready(), it
+    // tells which version of the asset's file the result is about.
+    void failed(qint64 assetId, const QString &file, const QString &message);
     void pendingChanged();
 
 private:
@@ -74,7 +78,11 @@ private:
     int workerCount_;
     int jobTimeout_ = 120000;
     QVector<Job> queue_;
-    QHash<qint64, bool> queued_; // asset id -> present in queue_ or being worked on
+    // Asset id -> cache path of the newest version asked for, while the asset
+    // is in queue_ or being worked on.
+    QHash<qint64, QString> queued_;
+    // Versions asked for while an older one was being read: queued when that ends.
+    QHash<qint64, Job> newer_;
     std::vector<std::unique_ptr<Worker>> workers_;
     int active_ = 0;
 };

@@ -410,6 +410,94 @@ int runInterfaceSelfTest(QGuiApplication &app)
               "closing the dialog afterwards clears results and ticks");
     }
 
+    // --- A note that cannot be saved survives looking at other assets ---
+    {
+        controller.setSearch({});
+        controller.clearMatchColor();
+        controller.setFavoritesOnly(false);
+        controller.showScope("all");
+        bench.wait(400);
+        QQuickItem *detail = bench.item("detailPanel");
+        QQuickItem *noteArea = bench.item("noteArea");
+        QObject *closeQuestion = window->findChild<QObject *>("unsavedOnClose");
+        check(detail && noteArea && closeQuestion && controller.assets()->count() == 5, "the detail panel and its note box are there");
+        if (detail && noteArea && closeQuestion) {
+            const auto show = [&](qint64 id) {
+                controller.assets()->select(controller.assets()->rowOf(id));
+                bench.wait(100);
+            };
+            const auto noteText = [&] { return Bench::read(noteArea, "text").toString(); };
+            const auto unsaved = [&] { return Bench::read(detail, "noteUnsaved").toBool(); };
+            const auto savedNote = [&](qint64 id) {
+                const Asset *asset = controller.library()->asset(id);
+                return asset ? asset->note : QString("<gone>");
+            };
+            show(orange);
+            {
+                QSqlDatabase other = QSqlDatabase::addDatabase("QSQLITE", "interface-test-note-lock");
+                other.setDatabaseName(data.path() + "/library.sqlite");
+                check(other.open() && QSqlQuery(other).exec("BEGIN IMMEDIATE"), "a second connection takes the write lock again");
+                noteArea->setProperty("text", "UNSAVED");
+                QMetaObject::invokeMethod(detail, "saveNote");
+                check(unsaved() && savedNote(orange).isEmpty(), "a note typed while the database is held is reported as not saved");
+                show(green);
+                check(noteText().isEmpty() && !unsaved() && Bench::read(detail, "hasNoteDrafts").toBool(),
+                      "moving on shows the other asset's note and keeps the unsaved one aside");
+                show(orange);
+                check(noteText() == "UNSAVED" && unsaved(), "coming back brings the unsaved text and the retry button back");
+                show(green);
+
+                // Closing the window now would lose it: the window asks first.
+                QMetaObject::invokeMethod(window, "close");
+                bench.wait(300);
+                check(window->isVisible() && Bench::read(closeQuestion, "opened").toBool(),
+                      "the window does not close over an unsaved note without asking");
+                QMetaObject::invokeMethod(closeQuestion, "reject");
+                bench.wait(400);
+
+                QSqlQuery(other).exec("ROLLBACK");
+                other.close();
+            }
+            QSqlDatabase::removeDatabase("interface-test-note-lock");
+            QMetaObject::invokeMethod(detail, "retryNoteDrafts");
+            check(savedNote(orange) == "UNSAVED" && savedNote(green).isEmpty() && !Bench::read(detail, "hasNoteDrafts").toBool(),
+                  "once the database is free the note is saved, to the asset it was typed for");
+            show(orange);
+            check(noteText() == "UNSAVED" && !unsaved(), "and it shows as saved");
+        }
+    }
+
+    // --- Stepping through "最近预览" visits every image once ---
+    {
+        const qint64 blue = controller.assets()->idAt(2);
+        controller.clearRecent(); // Earlier parts of this test opened previews too.
+        for (qint64 id : {orange, green, blue}) {
+            controller.recordPreview(id);
+            bench.wait(30); // Each gets a later time of its own.
+        }
+        controller.showScope("recent");
+        check(bench.waitUntil([&] { return controller.assets()->count() == 3 && controller.assets()->idAt(0) == blue; }, 3000),
+              "the recent list starts with what was previewed last");
+        const auto shownId = [&] { return Bench::read(preview, "assetId").toLongLong(); };
+        QMetaObject::invokeMethod(window, "openAsset", Q_ARG(QVariant, blue));
+        bench.wait(600); // Longer than the list takes to move the opened image to the top.
+        bench.key(Qt::Key_Right);
+        bench.wait(600);
+        check(shownId() == green, "the right arrow goes to the second image");
+        bench.key(Qt::Key_Right);
+        bench.wait(600);
+        check(shownId() == orange, "and then on to the third, not back to the first");
+        bench.key(Qt::Key_Right);
+        bench.wait(300);
+        check(shownId() == orange, "the last image is the end");
+        bench.key(Qt::Key_Left);
+        bench.wait(600);
+        check(shownId() == green, "the left arrow walks the same order back");
+        bench.key(Qt::Key_Escape);
+        bench.wait(500);
+        controller.showScope("all");
+    }
+
     QTextStream(bench.failures ? stderr : stdout)
         << (bench.failures ? "interface test FAILED\n" : "interface test passed\n");
     Q_UNUSED(app)

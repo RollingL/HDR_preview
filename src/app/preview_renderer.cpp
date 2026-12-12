@@ -47,6 +47,7 @@ void PreviewRenderer::initialize(QRhiCommandBuffer *)
         placeholderTiles_.reset();
         clampSampler_.reset();
         wrapSampler_.reset();
+        tileSampler_.reset();
         vertexBuffer_.reset();
         uniformBuffer_.reset();
         proxyData_.reset();
@@ -81,6 +82,11 @@ void PreviewRenderer::createDeviceResources()
         wrapSampler_.reset(rhi_->newSampler(QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::Linear,
                                             QRhiSampler::Repeat, QRhiSampler::ClampToEdge));
         wrapSampler_->create();
+        // The pieces have no smaller levels. A sampler that asks for them makes
+        // the texture incomplete on OpenGL, which then draws black.
+        tileSampler_.reset(rhi_->newSampler(QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::None,
+                                            QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
+        tileSampler_->create();
         placeholder_.reset(rhi_->newTexture(QRhiTexture::RGBA8, QSize(1, 1)));
         placeholder_->create();
         placeholderTiles_.reset(rhi_->newTextureArray(QRhiTexture::RGBA8, 1, QSize(1, 1)));
@@ -88,6 +94,7 @@ void PreviewRenderer::createDeviceResources()
         showTexture(placeholder_.get());
     }
 
+    pipelineBroken_ = false;
     pipeline_.reset(rhi_->newGraphicsPipeline());
     pipeline_->setShaderStages({
         {QRhiShaderStage::Vertex, loadShader(":/shaders/preview.vert.qsb")},
@@ -100,7 +107,11 @@ void PreviewRenderer::createDeviceResources()
     pipeline_->setSampleCount(sampleCount_);
     pipeline_->setShaderResourceBindings(flatBindings_.get());
     pipeline_->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-    pipeline_->create();
+    if (!pipeline_->create()) {
+        // Drawing with a broken pipeline is undefined; render() leaves the item empty instead.
+        qWarning("HDR Shelf: the preview's graphics pipeline could not be created");
+        pipelineBroken_ = true;
+    }
 }
 
 void PreviewRenderer::showTexture(QRhiTexture *texture, QRhiTexture *tiles)
@@ -114,7 +125,7 @@ void PreviewRenderer::showTexture(QRhiTexture *texture, QRhiTexture *tiles)
             QRhiShaderResourceBinding::uniformBuffer(0, stages, uniformBuffer_.get()),
             QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage, texture, sampler),
             QRhiShaderResourceBinding::sampledTexture(2, QRhiShaderResourceBinding::FragmentStage, tileTexture,
-                                                      clampSampler_.get()),
+                                                      tileSampler_.get()),
         });
         bindings->create();
     };
@@ -360,6 +371,10 @@ void PreviewRenderer::render(QRhiCommandBuffer *commands)
     updates->updateDynamicBuffer(uniformBuffer_.get(), 0, sizeof(Uniforms), &uniforms);
 
     commands->beginPass(renderTarget(), QColor(19, 19, 19), {1.0f, 0}, updates);
+    if (pipelineBroken_) {
+        commands->endPass();
+        return;
+    }
     commands->setGraphicsPipeline(pipeline_.get());
     commands->setViewport(QRhiViewport(0, 0, float(viewport.width()), float(viewport.height())));
     commands->setShaderResources(panorama_ ? panoramaBindings_.get() : flatBindings_.get());

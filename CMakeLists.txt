@@ -4,7 +4,7 @@ project(HDRShelf VERSION 0.9.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui GuiPrivate Sql Qml Quick QuickControls2 ShaderTools Test)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui GuiPrivate Network Sql Qml Quick QuickControls2 ShaderTools Test)
 find_package(OpenImageIO CONFIG REQUIRED)
 qt_standard_project_setup(REQUIRES 6.8)
 
@@ -72,6 +72,8 @@ qt_add_executable(HDRShelf WIN32
   src/app/interface_test.cpp
   src/app/self_test.cpp
   src/app/self_test.h
+  src/app/single_instance.cpp
+  src/app/single_instance.h
 )
 set(qml_files AssetGrid Chip ColorMatchButton Compass DetailPanel DuplicatesDialog ExposureRuler HsButton HsCheckBox HsComboBox HsDialog HsMenu HsMenuItem HsMenuSeparator HsMessage HsProgressBar HsScrollBar HsSlider HsTextField HsToast HsToolTip Icon LibraryPage LightBall Main NameDialog PreviewPage SettingsDialog Sidebar SidebarItem Theme)
 list(TRANSFORM qml_files PREPEND src/qml/)
@@ -94,7 +96,7 @@ qt_add_shaders(HDRShelf "preview_shaders"
   FILES src/shaders/preview.vert src/shaders/preview.frag src/shaders/sphere.frag
 )
 target_include_directories(HDRShelf PRIVATE src/app)
-target_link_libraries(HDRShelf PRIVATE hdr_library hdr_files Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(HDRShelf PRIVATE hdr_library hdr_files Qt6::GuiPrivate Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 target_compile_definitions(HDRShelf PRIVATE HDRSHELF_VERSION="${PROJECT_VERSION}")
 if(WIN32)
   target_link_libraries(HDRShelf PRIVATE dwmapi)

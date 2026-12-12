@@ -1,6 +1,7 @@
 #include "app_controller.h"
 #include "file_controller.h"
 #include "self_test.h"
+#include "single_instance.h"
 #include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
@@ -10,7 +11,9 @@
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <QTimer>
+#include <atomic>
 #include <functional>
+#include <thread>
 
 namespace hdr {
 
@@ -218,6 +221,83 @@ int runControllerSelfTest(QGuiApplication &)
     app.excludeFolder(root + "/a/b");
     app.includeFolder(root + "/a/b"); // the scan started by the line above still runs
     check(waitUntil([&] { return !app.busy() && app.totalCount() == 4; }, 10000), "a sub-folder included during a scan comes back by itself");
+
+    // --- An excluded folder that becomes the shared folder ---
+    app.excludeFolder(root + "/a/b");
+    waitUntil([&] { return !app.busy(); });
+    files.setSharedFolder(QUrl::fromLocalFile(root + "/a/b"));
+    check(app.excludedFolders().isEmpty() && waitUntil([&] { return !app.busy() && app.totalCount() == 4; }, 10000),
+          "a folder that was excluded is scanned again once it is the shared folder");
+    files.clearSharedFolder();
+    app.excludeFolder(root + "/a");
+    waitUntil([&] { return !app.busy(); });
+    files.setSharedFolder(QUrl::fromLocalFile(root + "/a/b"));
+    check(files.sharedFolder().isEmpty() && app.excludedFolders().size() == 1,
+          "a folder inside an excluded one is not taken as the shared folder");
+    app.includeFolder(root + "/a");
+    check(waitUntil([&] { return !app.busy() && app.totalCount() == 4; }, 10000), "including the outer folder brings everything back");
+
+    // --- A missing image whose name a folder took over ---
+    {
+        const QString gone = root + "/c/z.hdr";
+        const qint64 id = app.assetIdForPath(gone);
+        app.setFavorite(id, true); // Keeps the record when the file disappears.
+        QFile::remove(gone);
+        writeFile(gone + "/unrelated.txt", "keep me");
+        app.rescanAll();
+        const auto missing = [&] {
+            const Asset *asset = app.library()->asset(id);
+            return asset && asset->missing;
+        };
+        check(waitUntil([&] { return !app.busy() && missing(); }, 10000), "an image replaced by a folder of its name counts as missing");
+        app.showScope("all");
+        app.assets()->select(app.assets()->rowOf(id));
+        files.trashSelection();
+        check(QFile::exists(gone + "/unrelated.txt"), "deleting that record leaves the folder and what is in it alone");
+        check(app.library()->asset(id) == nullptr, "and the record is gone");
+        QDir(gone).removeRecursively();
+        writeFile(gone, "z");
+        app.rescanAll();
+        check(waitUntil([&] { return !app.busy() && app.totalCount() == 4; }, 10000), "the image is found again once it is back");
+    }
+
+    // --- A folder added in another spelling than the disk's ---
+    {
+        QTemporaryDir caseData, caseFiles;
+        writeFile(caseFiles.filePath("MixedCase/Sky.HDR"), "sky");
+        const QString real = normalizedPath(caseFiles.filePath("MixedCase"));
+        if (QFileInfo::exists(real.toLower())) {
+            AppController spelled(caseData.path());
+            spelled.addFolder(QUrl::fromLocalFile(real.toLower()));
+            // The spelling is put right while the first scan runs; its result must not be lost.
+            check(waitUntil([&] {
+                      return !spelled.busy() && spelled.totalCount() == 1 && !spelled.library()->folders().isEmpty()
+                          && spelled.library()->folders().first().path.endsWith("/MixedCase");
+                  }, 10000),
+                  "a folder whose spelling is corrected still gets its files");
+        }
+    }
+
+    // --- One window per data folder ---
+    {
+        QTemporaryDir place;
+        SingleInstance first(place.path());
+        check(first.acquire() == SingleInstance::Result::Acquired, "the first start owns the data folder");
+        {
+            SingleInstance second(place.path());
+            check(second.acquire() == SingleInstance::Result::Taken, "a second start is turned away");
+            QString asked = "<nothing>";
+            QObject::connect(&first, &SingleInstance::activated, &first, [&](const QString &file) { asked = file; });
+            std::atomic_bool answered{false};
+            // Like the real second start, the caller blocks until it is answered.
+            std::thread caller([&] { answered = second.notifyOwner("D:/HDRI/sky.hdr"); });
+            const bool arrived = waitUntil([&] { return asked == "D:/HDRI/sky.hdr"; }, 5000);
+            caller.join();
+            check(arrived && answered, "and hands the file it was started with to the first");
+        }
+        SingleInstance elsewhereInstance(elsewhere.path());
+        check(elsewhereInstance.acquire() == SingleInstance::Result::Acquired, "another data folder is free to use");
+    }
 
     // --- Dragging ---
     check(!files.dragging(), "no drag is under way");

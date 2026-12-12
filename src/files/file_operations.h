@@ -6,7 +6,13 @@
 // nothing here overwrites a file or deletes one permanently.
 namespace hdr {
 
+// Whether the path is an ordinary file right now. A folder, a link or a
+// junction is never an image of ours, whatever the catalogue remembers about
+// the path: moving one to the recycle bin would take everything inside along.
+bool isPlainFile(const QString &path);
+
 // Moves the file to the system's recycle bin. Never falls back to deleting.
+// Refuses anything that is not an ordinary file (see isPlainFile).
 bool moveToTrash(const QString &path, QString *error);
 
 // Opens the system file manager with the file selected.
