@@ -15,6 +15,7 @@ FocusScope {
     property int revision: 0
     // Hides all floating HUD chrome for unobstructed inspection (toggled via H).
     property bool hudHidden: false
+    onHudHiddenChanged: adjustment.hide()
     // The list as it was when the preview was opened. Stepping follows this
     // and not the live list: looking at an image can move it there ("最近预览"
     // puts it first, un-favouriting drops it from "收藏"), and following that
@@ -71,6 +72,22 @@ FocusScope {
             showAsset(next)
     }
 
+    readonly property string exposureText: (preview.exposure >= 0 ? "+" : "−")
+        + Math.abs(preview.exposure).toFixed(2) + " EV"
+    readonly property string zoomText: Math.round(preview.zoom * 100) + "%"
+    readonly property string fovText: "FOV " + Math.round(preview.fieldOfView) + "°"
+
+    // Only intentional adjustments interrupt clean mode, never loading,
+    // moving the image or fitting it after a resize.
+    function showAdjustment(exposure) {
+        if (!hudHidden || preview.imageSize.width <= 0)
+            return
+        if (exposure)
+            adjustment.show((autoExposure.checked ? "自动 " : "") + exposureText, "eye", Theme.accent)
+        else
+            adjustment.show(preview.panorama ? fovText : zoomText, preview.panorama ? "globe" : "zoomIn", Theme.accent)
+    }
+
     Connections {
         target: app
         function onCurrentChanged() { root.revision++ }
@@ -90,18 +107,23 @@ FocusScope {
             root.step(-1)
         else if (event.key === Qt.Key_Right)
             root.step(1)
-        else if (event.key === Qt.Key_Space && preview.panoramaAvailable)
+        else if (event.key === Qt.Key_Space && preview.panoramaAvailable) {
+            adjustment.hide()
             preview.panorama = !preview.panorama
-        else if (event.key === Qt.Key_F)
+        } else if (event.key === Qt.Key_F) {
             preview.resetView()
-        else if (event.key === Qt.Key_1 && !preview.panorama)
+            root.showAdjustment(false)
+        } else if (event.key === Qt.Key_1 && !preview.panorama) {
             preview.actualSize()
-        else if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
+            root.showAdjustment(false)
+        } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
             autoExposure.checked = false
             preview.exposure = Math.max(-10, Math.min(10, preview.exposure + (event.key === Qt.Key_Up ? 0.25 : -0.25)))
-        } else if (event.key === Qt.Key_A)
+            root.showAdjustment(true)
+        } else if (event.key === Qt.Key_A) {
             autoExposure.checked = !autoExposure.checked
-        else if (event.key === Qt.Key_H)
+            root.showAdjustment(true)
+        } else if (event.key === Qt.Key_H)
             root.hudHidden = !root.hudHidden
         else
             return
@@ -135,6 +157,8 @@ FocusScope {
 
     PreviewItem {
         id: preview
+        onWheelZoomed: root.showAdjustment(false)
+        onSourceChanged: adjustment.hide()
 
         anchors.fill: parent
 
@@ -164,6 +188,15 @@ FocusScope {
                 value: preview.progress
             }
         }
+    }
+
+    HsToast {
+        id: adjustment
+        objectName: "previewAdjustment"
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 24
+        duration: 800
     }
 
     // Subtle restore pill shown in the top-right corner while HUD chrome is hidden.
@@ -591,7 +624,7 @@ FocusScope {
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: "FOV " + Math.round(preview.fieldOfView) + "°"
+                text: root.fovText
                 color: Theme.textBody
                 font.family: Theme.monoFamily
                 font.pixelSize: 11
@@ -766,7 +799,7 @@ FocusScope {
                         font.pixelSize: 12
                     }
                     Text {
-                        text: (preview.exposure >= 0 ? "+" : "−") + Math.abs(preview.exposure).toFixed(2) + " EV"
+                        text: root.exposureText
                         color: Math.abs(preview.exposure) < 0.01 ? Theme.textPrimary : Theme.sun
                         font.family: Theme.monoFamily
                         font.pixelSize: 15
@@ -881,7 +914,7 @@ FocusScope {
                 visible: !preview.panorama
                 font.family: Theme.monoFamily
                 font.pixelSize: 12
-                text: preview.status === PreviewItem.Ready ? Math.round(preview.zoom * 100) + "%" : "100%"
+                text: preview.status === PreviewItem.Ready ? root.zoomText : "100%"
                 tip: "点一下按原始大小显示（1）"
                 onClicked: preview.actualSize()
             }

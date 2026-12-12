@@ -103,6 +103,8 @@ signals:
     void imageInfoChanged();
     void lightProbeChanged();
     void viewChanged();
+    // Unlike viewChanged, this excludes fitting on load/resize and panning.
+    void wheelZoomed();
 
 protected:
     QQuickRhiItemRenderer *createRenderer() override;

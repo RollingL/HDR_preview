@@ -9,6 +9,7 @@ FocusScope {
     id: root
 
     property int tileSize: 200
+    property bool paneSliding: false
     // One asset per line with its facts in columns, instead of large thumbnails.
     property bool listMode: false
     // Filters that hide assets. Ordering by colour is not one of them.
@@ -21,6 +22,60 @@ FocusScope {
     signal feedback(string message)
     // Ctrl + wheel: positive steps mean larger thumbnails.
     signal resizeRequested(int steps)
+
+    // Keep the same columns until both panels have settled. Anchor to a visible
+    // selection, or to the top row if the user scrolled away from it.
+    property int heldColumns: 0
+    property var paneAnchor: 0
+    onPaneSlidingChanged: {
+        if (paneSliding && !listMode) {
+            heldColumns = grid.columns
+            const current = app.assets.currentId
+            const item = current ? grid.itemAtIndex(app.assets.rowOf(current)) : null
+            paneAnchor = item && item.y + item.height > grid.contentY && item.y < grid.contentY + grid.height
+                ? current : app.assets.idAt(grid.indexAt(1, grid.contentY + 1))
+        } else if (heldColumns) {
+            heldColumns = 0
+            Qt.callLater(restorePaneAnchor)
+        }
+    }
+    function restorePaneAnchor() {
+        if (!paneSliding && !listMode && paneAnchor && enabled)
+            reveal(paneAnchor)
+    }
+
+    // The list may have been reordered, or the asset removed, during preview.
+    // Never jump to the row that used to hold it.
+    function reveal(assetId) {
+        const index = app.assets.rowOf(assetId)
+        if (index < 0)
+            return false
+        wheelScroll.stop()
+        grid.cancelFlick()
+        grid.forceLayout()
+        const before = grid.contentY
+        grid.positionViewAtIndex(index, GridView.Contain)
+        return Math.abs(grid.contentY - before) > 0.5
+    }
+    function returnToAsset(assetId) {
+        grid.forceActiveFocus()
+        if (assetId === app.assets.currentId && reveal(assetId) && !listMode) {
+            highlightedId = assetId
+            highlight.restart()
+        }
+    }
+    property var highlightedId: 0
+    property real glow: 0
+    NumberAnimation {
+        id: highlight
+        target: root
+        property: "glow"
+        from: 1
+        to: 0
+        duration: 180
+        easing.type: Easing.InQuad
+        onFinished: root.highlightedId = 0
+    }
 
     function moveSelection(delta) {
         const current = app.assets.rowOf(app.assets.currentId)
@@ -211,8 +266,12 @@ FocusScope {
 
     GridView {
         id: grid
+        objectName: "assetGridView"
 
-        readonly property int columns: root.listMode ? 1 : Math.max(1, Math.floor(width / root.tileSize))
+        // Let two columns run up to 20% below the requested size. At the
+        // minimum window width a single Ctrl+wheel step up still gives one.
+        readonly property int columns: root.listMode ? 1 : root.heldColumns
+            || Math.max(width >= 1.6 * root.tileSize ? 2 : 1, Math.floor(width / root.tileSize))
 
         anchors.left: parent.left
         anchors.right: parent.right
@@ -450,7 +509,9 @@ FocusScope {
                             radius: Theme.radius + 3
                             color: "transparent"
                             border.width: 2
-                            border.color: Theme.accentGlow
+                            border.color: root.highlightedId === tile.assetId
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.accentGlow.a + 0.7 * root.glow)
+                                : Theme.accentGlow
                         }
 
                         // Crisp hairline border: keeps dark night HDRIs legible and highlights focus.

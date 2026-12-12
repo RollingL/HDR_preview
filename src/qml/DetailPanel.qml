@@ -137,59 +137,29 @@ Rectangle {
 
     component SpecCell: Rectangle {
         id: specCell
-        property string label
-        property string value
-        property string subtext
-        property bool monoSubtext: false
+        required property string label
+        required property string value
         Layout.fillWidth: true
-        implicitHeight: 56
+        implicitHeight: 34
         radius: Theme.radiusSmall + 1
         color: Theme.field
         border.width: 1
         border.color: Theme.line
 
-        ColumnLayout {
+        Text {
             anchors.fill: parent
-            anchors.margins: 7
-            spacing: 1
-
-            Text {
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                text: specCell.label
-                color: Theme.textSecondary
-                font.pixelSize: 11
-            }
-            Text {
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                elide: Text.ElideRight
-                // A long value ("16384 × 8192") shrinks before it is cut off.
-                fontSizeMode: Text.HorizontalFit
-                minimumPixelSize: 9
-                text: specCell.value
-                color: Theme.textPrimary
-                font.family: Theme.monoFamily
-                font.pixelSize: 13
-                font.weight: Font.DemiBold
-            }
-            Text {
-                id: subtextLabel
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                elide: Text.ElideRight
-                visible: specCell.subtext !== ""
-                text: specCell.subtext
-                color: Theme.textSecondary
-                font.pixelSize: 10
-
-                Binding {
-                    target: subtextLabel
-                    property: "font.family"
-                    when: specCell.monoSubtext
-                    value: Theme.monoFamily
-                }
-            }
+            anchors.margins: 5
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: 9
+            elide: Text.ElideRight
+            text: specCell.value
+            Accessible.name: specCell.label + " " + text
+            color: Theme.textPrimary
+            font.family: Theme.monoFamily
+            font.pixelSize: 13
+            font.weight: Font.DemiBold
         }
     }
 
@@ -443,19 +413,37 @@ Rectangle {
                     anchors.bottomMargin: 5
                     spacing: 6
 
-                    TextEdit {
+                    // Only the idle display is shortened. Selecting or copying text
+                    // works on the full directory, including the part off screen.
+                    TextInput {
+                        id: directoryField
+                        objectName: "directoryField"
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 0
+                        clip: true
                         readOnly: true
                         selectByMouse: true
-                        wrapMode: TextEdit.WrapAnywhere
+                        autoScroll: activeFocus
                         color: Theme.textSecondary
                         selectionColor: Theme.accentSoft
                         selectedTextColor: Theme.textPrimary
                         font.family: Theme.monoFamily
                         font.pixelSize: 11
-                        text: root.hasAsset ? root.asset.directory : ""
+                        readonly property string directory: root.hasAsset ? root.asset.directory : ""
+                        text: {
+                            if (activeFocus || metrics.advanceWidth(directory) <= width)
+                                return directory
+                            // Reserve space for three literal dots instead of a single ellipsis.
+                            const room = width - metrics.advanceWidth("...") + metrics.advanceWidth("…")
+                            return metrics.elidedText(directory, Qt.ElideRight, Math.max(0, room)).replace(/…$/, "...")
+                        }
+                        FontMetrics {
+                            id: metrics
+                            font: directoryField.font
+                        }
                     }
                     HsButton {
+                        objectName: "copyPathButton"
                         Layout.alignment: Qt.AlignVCenter
                         kind: "ghost"
                         implicitHeight: 22
@@ -476,28 +464,29 @@ Rectangle {
                 }
             }
 
-            // Three-column Bento instrument spec grid.
+            // Give the exact pixel dimensions more space than the format code.
             RowLayout {
                 visible: !root.many
                 Layout.fillWidth: true
                 spacing: 6
 
                 SpecCell {
+                    objectName: "resolutionCell"
+                    Layout.preferredWidth: 102
                     label: "分辨率"
-                    value: !root.hasAsset || root.asset.resolution === "" ? "未知"
-                        : root.kBadge !== "" ? root.kBadge : root.asset.resolution
-                    subtext: !root.hasAsset ? "" : root.kBadge !== "" ? root.asset.resolution : "像素"
-                    monoSubtext: root.kBadge !== ""
+                    value: root.hasAsset && root.asset.resolution !== "" ? root.asset.resolution : "—"
                 }
                 SpecCell {
+                    objectName: "formatCell"
+                    Layout.preferredWidth: 53
                     label: "格式"
                     value: root.hasAsset && root.asset.format !== "" ? root.asset.format : "—"
-                    subtext: "浮点原图"
                 }
                 SpecCell {
+                    objectName: "sizeCell"
+                    Layout.preferredWidth: 78
                     label: "大小"
                     value: root.hasAsset && root.asset.size !== "" ? root.asset.size : "—"
-                    subtext: "磁盘占用"
                 }
             }
 

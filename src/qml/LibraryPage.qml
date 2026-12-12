@@ -157,13 +157,15 @@ Item {
     }
     property bool resumeDuplicates: false
     // Called when the preview closes and this page shows again.
-    function resumed() {
+    function resumed(assetId) {
         if (resumeDuplicates) {
             resumeDuplicates = false
             // Back before the dialog had faded out, its onClosed never ran:
             // the results were kept for this return only.
             duplicatesDialog.keepResults = false
             duplicatesDialog.open()
+        } else if (assetId) {
+            grid.returnToAsset(assetId)
         }
     }
 
@@ -276,7 +278,7 @@ Item {
 
             Behavior on Layout.preferredWidth {
                 enabled: root.layoutReady && !root.paneDragging
-                NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                NumberAnimation { id: sidebarSlide; duration: 180; easing.type: Easing.OutCubic }
             }
         }
 
@@ -651,6 +653,7 @@ Item {
                     id: grid
                     anchors.fill: parent
                     listMode: root.listMode
+                    paneSliding: sidebarSlide.running || detailSlide.running
                     hasActiveFilters: root.hidingFilters
                     focus: true
                     tileSize: root.tileSize
@@ -845,7 +848,7 @@ Item {
 
             Behavior on Layout.preferredWidth {
                 enabled: root.layoutReady && !root.paneDragging
-                NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                NumberAnimation { id: detailSlide; duration: 180; easing.type: Easing.OutCubic }
             }
 
             DetailPanel {

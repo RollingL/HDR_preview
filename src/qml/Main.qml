@@ -36,7 +36,7 @@ ApplicationWindow {
         // Let the fade-out show the current image before releasing its GPU memory.
         clearPreviewTimer.restart()
         libraryPage.forceActiveFocus()
-        libraryPage.resumed()
+        libraryPage.resumed(previewPage.assetId)
     }
 
     Timer {

@@ -1,6 +1,8 @@
 #include "app_controller.h"
 #include "file_controller.h"
+#include "preview_item.h"
 #include "self_test.h"
+#include <QClipboard>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -16,6 +18,7 @@
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <QTimer>
+#include <QWheelEvent>
 #include <functional>
 #include <qpa/qwindowsysteminterface.h>
 
@@ -105,6 +108,13 @@ struct Bench {
         press(at, modifiers);
         release(at, modifiers);
     }
+    void wheel(QPointF at, int delta, Qt::KeyboardModifiers modifiers = {}) const
+    {
+        QWheelEvent event(at, window->mapToGlobal(at), {}, QPoint(0, delta), Qt::NoButton,
+                          modifiers, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(window, &event);
+        QCoreApplication::processEvents();
+    }
     // Shortcuts first, as the window system does, then the focused item.
     void key(int code, Qt::KeyboardModifiers modifiers = {}, const QString &text = {}) const
     {
@@ -157,12 +167,132 @@ bool toolbarFits(const QQuickItem *toolbarRow)
     return true;
 }
 
+void checkNarrowLibrary(Bench &bench, AppController &controller)
+{
+    QQuickWindow *window = bench.window;
+    auto *view = bench.item("assetGridView");
+    auto *path = bench.item("directoryField");
+    auto *copy = bench.item("copyPathButton");
+    if (!view || !path || !copy) {
+        bench.check(false, "the grid and directory controls are available");
+        return;
+    }
+    const auto columns = [&] { return Bench::read(view, "columns").toInt(); };
+    const auto scroll = [&] { return Bench::read(view, "contentY").toReal(); };
+    const auto first = controller.assets()->idAt(0);
+    const auto last = controller.assets()->idAt(4);
+    window->resize(1040, 540);
+    controller.assets()->select(0);
+    bench.wait(350);
+    bench.check(columns() == 2, "two default thumbnails fit side by side in the narrowest window");
+
+    const QString directory = controller.current().value("directory").toString();
+    const QString displayed = Bench::read(path, "text").toString();
+    bench.check(displayed.endsWith("...") && directory.startsWith(displayed.chopped(3))
+                    && Bench::read(path, "contentWidth").toReal() <= path->width() + 1,
+                "a long directory fits on one line and ends in three dots");
+    bench.click(Bench::centre(path));
+    bench.check(Bench::read(path, "text").toString() == directory, "the entire directory is available for selection");
+    if (QGuiApplication::platformName() == "offscreen") {
+        bench.click(Bench::centre(copy));
+        bench.check(QGuiApplication::clipboard()->text() == QDir::toNativeSeparators(controller.library()->asset(first)->path),
+                    "copy path includes the full directory and the file name");
+    }
+    const auto singleValue = [&](const char *cellName, const char *key) {
+        auto *cell = bench.item(cellName);
+        const QString value = controller.current().value(key).toString();
+        bench.check(cell && cell->childItems().size() == 1 && !value.isEmpty()
+                        && Bench::read(cell->childItems().first(), "text") == value,
+                    QString("only the asset's %1 is shown in its cell").arg(key));
+    };
+    singleValue("resolutionCell", "resolution");
+    singleValue("formatCell", "format");
+    singleValue("sizeCell", "size");
+
+    bench.wheel(Bench::centre(view), 120, Qt::ControlModifier);
+    bench.wait(100);
+    bench.check(columns() == 1, "enlarging thumbnails still allows a single column");
+    QMetaObject::invokeMethod(window, "openAsset", Q_ARG(QVariant, first));
+    for (int i = 0; i < 4; ++i)
+        bench.key(Qt::Key_Right);
+    bench.key(Qt::Key_Escape);
+    const auto lastIsVisible = [&] {
+        for (auto *star : bench.items("favoriteStar")) {
+            auto *tile = star->parentItem();
+            if (Bench::read(tile, "assetId").toLongLong() == last) {
+                const qreal y = tile->mapToItem(view, QPointF()).y();
+                return y >= -1 && y + tile->height() <= view->height() + 1;
+            }
+        }
+        return false;
+    };
+    bench.wait(350);
+    bench.check(controller.assets()->currentId() == last && lastIsVisible(), "Esc reveals the last image previewed");
+    const qreal before = scroll();
+    bench.key(Qt::Key_Return);
+    bench.check(bench.item("previewPage")->isEnabled(), "Enter can reopen the preview after returning");
+    bench.key(Qt::Key_Escape);
+    bench.wait(350);
+    bench.check(scroll() == before, "returning to a visible thumbnail does not move it");
+
+    bench.key(Qt::Key_I, Qt::ControlModifier);
+    bench.wait(60);
+    bench.check(columns() == 1, "columns stay fixed while the detail panel is sliding out");
+    bench.wait(350);
+    bench.check(columns() == 2 && lastIsVisible(), "the new layout keeps the selected thumbnail in view");
+    bench.key(Qt::Key_I, Qt::ControlModifier);
+    bench.wait(350);
+    bench.check(columns() == 1 && lastIsVisible(), "bringing the panel back keeps the same image visible");
+    bench.wheel(Bench::centre(view), -120, Qt::ControlModifier);
+    window->resize(1440, 860);
+    bench.wait(400);
+}
+
+void checkCleanMode(Bench &bench)
+{
+    auto *hint = bench.item("previewAdjustment");
+    auto *image = bench.window->findChild<PreviewItem *>();
+    if (!hint || !image || !bench.waitUntil([&] { return image->panoramaAvailable(); })) {
+        bench.check(false, "the test panorama and clean mode readout are available");
+        return;
+    }
+    const auto active = [&] { return Bench::read(hint, "active").toBool(); };
+    const auto message = [&] { return Bench::read(hint, "message").toString(); };
+    bench.check(!active(), "hiding the controls does not bring up a readout");
+    bench.key(Qt::Key_Up);
+    bench.check(active() && message() == "+0.25 EV", "clean mode gives exposure feedback");
+    bench.key(Qt::Key_1);
+    bench.check(active() && message().endsWith('%'), "actual size replaces the exposure readout");
+    const QString original = message();
+    bench.wheel(Bench::centre(image), 120);
+    bench.check(active() && message().endsWith('%') && message() != original, "wheel zoom refreshes the percentage");
+    bench.key(Qt::Key_Space);
+    bench.wheel(Bench::centre(image), 120);
+    bench.check(active() && message() == "FOV 70°", "panorama zoom shows the new field of view");
+    // The toast is initially transparent even after show() starts its timer.
+    bench.check(bench.waitUntil([&] { return active() && hint->isVisible(); }, 1000), "the readout appears");
+    bench.check(bench.waitUntil([&] { return !active() && !hint->isVisible(); }, 2000),
+                "the readout fades away after the last input");
+    const QPointF at = Bench::centre(image);
+    bench.press(at);
+    bench.move(at + QPointF(20, 10));
+    bench.release(at + QPointF(20, 10));
+    bench.check(!active(), "panning does not bring back the readout");
+    bench.key(Qt::Key_Space);
+    bench.key(Qt::Key_F);
+    bench.check(active(), "fit gives zoom feedback");
+    bench.key(Qt::Key_Right);
+    bench.check(!active(), "stepping to a new image clears the old readout");
+}
+
 } // namespace
 
 int runInterfaceSelfTest(QGuiApplication &app)
 {
     QTemporaryDir data, material;
-    const QString folder = QDir(material.path()).canonicalPath();
+    const QString folder = QDir(material.path()).canonicalPath() + "/HDRI 环境/long directory name for testing path elision";
+    if (!QDir().mkpath(folder))
+        return 1;
     writePicture(folder + "/a_orange.hdr", char(255), char(128), char(26));
     writePicture(folder + "/b_green.hdr", char(40), char(200), char(40));
     writePicture(folder + "/c_blue.hdr", char(26), char(77), char(255));
@@ -247,6 +377,8 @@ int runInterfaceSelfTest(QGuiApplication &app)
         window->resize(1440, 860);
         bench.wait(400);
     }
+
+    checkNarrowLibrary(bench, controller);
 
     // --- The star on a thumbnail takes plain clicks and nothing else ---
     {
@@ -372,6 +504,7 @@ int runInterfaceSelfTest(QGuiApplication &app)
         check(libraryValue("detailOpen").toBool(), "Ctrl+I belongs to the library, not to the preview fading in");
         bench.key(Qt::Key_H);
         check(Bench::read(preview, "hudHidden").toBool(), "H hides the preview's controls");
+        checkCleanMode(bench);
         bench.key(Qt::Key_Escape);
         check(!previewShowing(), "Esc leaves the preview");
         QMetaObject::invokeMethod(window, "openAsset", Q_ARG(QVariant, green)); // Before the fade-out ends.
