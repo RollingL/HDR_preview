@@ -4,7 +4,7 @@
 
 ## 下载使用
 
-> 1.0 正在完全重写中（界面换成 Qt Quick，加载大图更快，新增标签、备注、合集）。进度见 [项目状态](docs/STATUS.md)。下面是仍可使用的旧版。
+> 2.0 正在完全重写中（界面换成 Qt Quick，加载大图更快，新增标签、备注、合集）。进度见 [项目状态](docs/STATUS.md)。下面是仍可使用的旧版。
 
 当前版本 **0.5.14**。[下载 Windows x64 便携包](https://github.com/RollingL/HDR_preview/releases/download/v0.5.14/HDRShelf-0.5.14-windows-x64.zip) · [所有版本](https://github.com/RollingL/HDR_preview/releases)
 

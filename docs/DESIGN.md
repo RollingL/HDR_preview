@@ -1,6 +1,6 @@
 # 界面规范
 
-HDR Shelf 1.0 采用「暗房曜石 × 测光琥珀（Obsidian Amber）」深色工作台视觉体系。全部颜色、圆角与等宽字体定义集中于 [Theme.qml](../src/qml/Theme.qml)，本文只记录设计原则与各页面约定。
+HDR Shelf 2.0 采用「暗房曜石 × 测光琥珀（Obsidian Amber）」深色工作台视觉体系。全部颜色、圆角与等宽字体定义集中于 [Theme.qml](../src/qml/Theme.qml)，本文只记录设计原则与各页面约定。
 
 ## 原则
 

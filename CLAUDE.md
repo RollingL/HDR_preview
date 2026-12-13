@@ -1,6 +1,6 @@
 # HDR Shelf 开发约定
 
-Windows 11 x64 上的 HDR/EXR 素材预览与管理工具。正在从 0.5.x 完全重写为 1.0：C++20、Qt 6 Quick、OpenImageIO、SQLite。在 Apple Silicon Mac 上开发，Windows 包由 GitHub Actions 构建。
+Windows 11 x64 上的 HDR/EXR 素材预览与管理工具。正在从 0.5.x 完全重写为 2.0：C++20、Qt 6 Quick、OpenImageIO、SQLite。在 Apple Silicon Mac 上开发，Windows 包由 GitHub Actions 构建。
 
 ## 和用户协作
 
@@ -24,7 +24,7 @@ Windows 构建只在 CI 里跑，PR 会自动触发。详见 [开发指南](docs
 
 - [架构说明](docs/ARCHITECTURE.md)：分层、加载管线、不可破坏的规则、还没从旧版搬过来的行为。
 - [项目状态](docs/STATUS.md)：重写进行到哪个阶段。
-- [界面规范](docs/DESIGN.md)：旧版的界面约定，1.0 界面定稿后重写。
+- [界面规范](docs/DESIGN.md)：旧版的界面约定，2.0 界面定稿后重写。
 - `legacy/`：旧版源码和测试，只作移植参考，不构建、不修改，功能搬完后删除。
 
 ## 代码约定
