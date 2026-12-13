@@ -1,6 +1,6 @@
 # 更新日志
 
-## 1.0.0 — 未发布
+## 2.0.0 — 未发布
 
 完全重写（C++20、Qt Quick、OpenImageIO、SQLite）。
 
