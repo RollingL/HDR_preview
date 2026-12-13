@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls.Basic
-import QtQuick.Dialogs
 import QtQuick.Layouts
 
 // Toolbar control for ordering the library by colour: pick a colour and the
@@ -12,9 +11,12 @@ Item {
     // Without its label, for narrow windows.
     property bool compact: false
 
-    // The picker opens itself; for --show color.
-    function open() {
+    signal previewStarted()
+    signal previewCanceled()
+
+    function open(custom = false) {
         picker.open()
+        picker.custom = custom
     }
 
     // Colours HDRIs are usually looked for by, by row: skies, nature, warm light, neutrals.
@@ -45,6 +47,11 @@ Item {
 
     implicitWidth: button.implicitWidth
     implicitHeight: Theme.controlHeight
+
+    component SpectrumIcon: Image {
+        source: "qrc:/icons/colorWheel.svg"
+        sourceSize: Qt.size(48, 48)
+    }
 
     Button {
         id: button
@@ -82,21 +89,19 @@ Item {
                 anchors.centerIn: parent
                 spacing: 7
 
-                // The chosen colour, or a hint of a spectrum when none is chosen.
-                Rectangle {
+                Item {
                     implicitWidth: 14
                     implicitHeight: 14
-                    radius: 7
-                    border.width: 1
-                    border.color: Theme.borderStrong
-                    color: app.matchingColor ? app.matchColor : "transparent"
-                    gradient: app.matchingColor ? null : spectrum
-                    Gradient {
-                        id: spectrum
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: "#5b9bea" }
-                        GradientStop { position: 0.5; color: "#e8c75a" }
-                        GradientStop { position: 1.0; color: "#d2483e" }
+                    SpectrumIcon {
+                        anchors.fill: parent
+                        visible: !app.matchingColor
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 7
+                        border.color: Theme.borderStrong
+                        color: app.matchingColor ? app.matchColor : "transparent"
+                        visible: app.matchingColor
                     }
                 }
                 Text {
@@ -139,12 +144,30 @@ Item {
         id: picker
         objectName: "colorPicker"
         y: root.height + 6
-        padding: 12
+        width: 322
+        padding: 17
+        margins: 8
+        property bool custom: false
+        property bool previewing: false
+
+        function discard() {
+            if (previewing) {
+                app.assets.cancelColorPreview()
+                previewing = false
+                root.previewCanceled()
+            }
+            custom = false
+        }
+
         // The popup takes the keyboard while it is open: Tab walks through the
         // colours, Enter or Space picks one, Esc closes.
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-        onOpened: presetRepeater.itemAt(0).forceActiveFocus(Qt.TabFocusReason)
+        onOpened: {
+            if (!custom)
+                presetRepeater.itemAt(0).forceActiveFocus(Qt.TabFocusReason)
+        }
+        onAboutToHide: discard()
         onClosed: button.forceActiveFocus(Qt.TabFocusReason)
 
         enter: Transition {
@@ -175,9 +198,37 @@ Item {
             border.color: Theme.borderStrong
         }
         contentItem: ColumnLayout {
-            spacing: 10
+            spacing: 14
+
+            Loader {
+                id: editor
+                active: picker.custom
+                visible: active
+                focus: active
+                Layout.fillWidth: true
+                sourceComponent: CustomColorPicker {
+                    onPreview: value => {
+                        if (!picker.previewing) {
+                            picker.previewing = true
+                            root.previewStarted()
+                        }
+                        app.assets.previewMatchColor(value)
+                    }
+                    onAccepted: value => {
+                        app.matchColor = value
+                        picker.previewing = false
+                        picker.close()
+                    }
+                    onBack: {
+                        picker.discard()
+                        customButton.forceActiveFocus(Qt.TabFocusReason)
+                    }
+                    onCanceled: picker.close()
+                }
+            }
 
             RowLayout {
+                visible: !picker.custom
                 Layout.fillWidth: true
                 spacing: 8
 
@@ -221,9 +272,11 @@ Item {
                 }
             }
             GridLayout {
+                visible: !picker.custom
+                Layout.alignment: Qt.AlignHCenter
                 columns: 6
-                rowSpacing: 8
-                columnSpacing: 8
+                rowSpacing: 10
+                columnSpacing: 14
                 Repeater {
                     id: presetRepeater
                     model: root.presets
@@ -289,18 +342,30 @@ Item {
                 }
             }
             RowLayout {
+                visible: !picker.custom
                 Layout.fillWidth: true
                 spacing: 8
                 HsButton {
-                    text: "自定义颜色…"
-                    onClicked: {
-                        picker.close()
-                        customDialog.selectedColor = app.matchingColor ? app.matchColor : "#5b9bea"
-                        customDialog.open()
-                    }
-                }
-                Item {
+                    id: customButton
+                    objectName: "customColorButton"
                     Layout.fillWidth: true
+                    text: "自定义颜色…"
+                    onClicked: picker.custom = true
+                    contentItem: Item {
+                        Row {
+                            anchors.centerIn: parent
+                            spacing: 7
+                            SpectrumIcon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 16
+                                height: 16
+                            }
+                            Text {
+                                text: customButton.text
+                                color: customButton.contentColor
+                            }
+                        }
+                    }
                 }
                 HsButton {
                     visible: app.matchingColor
@@ -313,11 +378,5 @@ Item {
                 }
             }
         }
-    }
-
-    ColorDialog {
-        id: customDialog
-        title: "选择要匹配的颜色"
-        onAccepted: app.matchColor = selectedColor
     }
 }

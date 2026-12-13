@@ -57,6 +57,9 @@ public:
     // A valid colour orders the list by how close each picture is to it,
     // closest first, in place of the chosen sort. Nothing is hidden.
     void setMatchColor(const QColor &color);
+    // Temporary ordering only. The toolbar and filters keep the committed value.
+    Q_INVOKABLE void previewMatchColor(const QColor &color);
+    Q_INVOKABLE void cancelColorPreview();
     QColor matchColor() const { return matchColor_; }
     QString search() const { return search_; }
     QString formatFilter() const { return formatFilter_; }
@@ -85,6 +88,9 @@ signals:
 
 private:
     void rebuild();
+    QVector<qint64> colorOrder(const QVector<qint64> &shown, const QColor &target);
+    void replaceSlots(const QVector<qint64> &rows);
+    void clearPreview();
     bool matches(const Asset &asset) const;
     void assetsUpdated(const QVector<qint64> &ids);
     QString thumbnailUrl(const Asset &asset) const;
@@ -104,6 +110,10 @@ private:
     Sort sort_ = Sort::Name;
     bool descending_ = false;
     QColor matchColor_; // invalid = not ordering by colour
+
+    QColor previewColor_;
+    QVector<qint64> beforePreview_;
+    QVector<qint64> colorByName_; // shared across edits until a rebuild
 
     QSet<qint64> selected_;
     qint64 currentId_ = 0;

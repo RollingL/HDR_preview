@@ -38,6 +38,18 @@ ColorSignature decodeSignature(const QString &text);
 // times closeness, 0 not at all .. 1 when the whole picture has that colour.
 // Larger is closer. An empty signature gives -1
 // so that unknown pictures come last.
-double colorMatch(const ColorSignature &signature, const QColor &target);
+class ColorMatcher {
+public:
+    explicit ColorMatcher(const QColor &target);
+    double score(const ColorSignature &signature) const;
+
+private:
+    float l_, a_, b_;
+};
+
+inline double colorMatch(const ColorSignature &signature, const QColor &target)
+{
+    return ColorMatcher(target).score(signature);
+}
 
 } // namespace hdr

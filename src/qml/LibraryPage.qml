@@ -242,8 +242,8 @@ Item {
             if (what === "duplicatesRun")
                 files.findDuplicates()
         }
-        else if (what === "color")
-            colorButton.open()
+        else if (what === "color" || what === "wheel")
+            colorButton.open(what === "wheel")
         else if (what === "colorBlue")
             app.matchColor = "#5b9bea"
         else if (what === "list")
@@ -396,6 +396,8 @@ Item {
 
                     ColorMatchButton {
                         id: colorButton
+                        onPreviewStarted: grid.beginColorPreview()
+                        onPreviewCanceled: grid.restoreColorScroll()
                         compact: centre.compact
                     }
 
