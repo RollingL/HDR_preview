@@ -73,40 +73,55 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
-        spacing: 4
+        spacing: 6
         HsButton {
             objectName: "colorBack"
             iconName: "back"
             kind: "ghost"
-            implicitWidth: 28
+            implicitWidth: 26
+            implicitHeight: 26
             Accessible.name: "返回预设颜色"
+            tip: "返回预设颜色"
             onClicked: root.back()
         }
         Text {
             Layout.fillWidth: true
             text: "自定义颜色"
-            font.pixelSize: 15
+            font.pixelSize: 13
             font.weight: Font.DemiBold
             color: Theme.textPrimary
         }
-        Text {
-            text: root.releaseOnly ? "松手更新排序" : "实时预览"
-            color: Theme.textSecondary
-            font.pixelSize: 11
-        }
-        HsButton {
-            iconName: "close"
-            kind: "ghost"
-            implicitWidth: 28
-            Accessible.name: "关闭"
-            onClicked: root.canceled()
+        Rectangle {
+            implicitWidth: modeRow.implicitWidth + 12
+            implicitHeight: 20
+            radius: 5
+            color: Theme.field
+            border.width: 1
+            border.color: Theme.line
+
+            RowLayout {
+                id: modeRow
+                anchors.centerIn: parent
+                spacing: 5
+                Rectangle {
+                    implicitWidth: 6
+                    implicitHeight: 6
+                    radius: 3
+                    color: root.releaseOnly ? Theme.warning : Theme.good
+                }
+                Text {
+                    text: root.releaseOnly ? "松手更新排序" : "实时预览"
+                    color: Theme.textSecondary
+                    font.pixelSize: 10
+                }
+            }
         }
     }
 
     ColorWheel {
         id: wheel
         Layout.alignment: Qt.AlignHCenter
-        Layout.preferredWidth: Math.min(276, Math.max(190, Window.height - 330))
+        Layout.preferredWidth: Math.min(272, Math.max(196, Window.height - 310))
         Layout.preferredHeight: width
         hue: root.hue
         saturation: root.saturation
@@ -123,17 +138,18 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
-        spacing: 12
+        spacing: 10
 
         Icon {
             name: "sun"
-            size: 19
+            size: 15
+            color: Theme.textSecondary
         }
         Slider {
             id: level
             objectName: "colorBrightness"
             Layout.fillWidth: true
-            implicitHeight: 26
+            implicitHeight: 24
             Accessible.name: "亮度"
             value: root.brightness
             stepSize: 0.01
@@ -149,8 +165,9 @@ ColumnLayout {
                 x: level.leftPadding
                 y: (level.height - height) / 2
                 width: level.availableWidth
-                height: 11
+                height: 10
                 radius: height / 2
+                border.width: 1
                 border.color: level.visualFocus ? Theme.accent : Theme.fieldLine
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
@@ -161,14 +178,14 @@ ColumnLayout {
             handle: Rectangle {
                 x: level.leftPadding + level.visualPosition * (level.availableWidth - width)
                 y: (level.height - height) / 2
-                implicitWidth: 18
-                implicitHeight: 18
-                radius: 9
+                implicitWidth: 16
+                implicitHeight: 16
+                radius: 8
                 color: Theme.imageWell
                 Rectangle {
                     anchors.fill: parent
                     anchors.margins: 1
-                    radius: 8
+                    radius: 7
                     color: root.trial
                     border.width: 2
                     border.color: "white"
@@ -177,25 +194,26 @@ ColumnLayout {
         }
         Text {
             text: Math.round(root.brightness * 100) + "%"
-            Layout.preferredWidth: 38
+            Layout.preferredWidth: 36
             horizontalAlignment: Text.AlignRight
             color: Theme.textBody
             font.family: Theme.monoFamily
+            font.pixelSize: 12
         }
     }
 
     RowLayout {
         Layout.fillWidth: true
-        spacing: 10
+        spacing: 8
 
         HsTextField {
             id: hex
             objectName: "colorHex"
             Layout.fillWidth: true
-            implicitHeight: 36
-            leftPadding: 51
+            implicitHeight: 32
+            leftPadding: 44
             font.family: Theme.monoFamily
-            font.pixelSize: 15
+            font.pixelSize: 13
             color: root.valid ? Theme.textPrimary : Theme.danger
             Accessible.name: "十六进制颜色值"
             onTextEdited: {
@@ -210,23 +228,30 @@ ColumnLayout {
             onActiveFocusChanged: if (!activeFocus && root.valid) text = root.trial.toString().toUpperCase()
             Text {
                 anchors.left: parent.left
-                anchors.leftMargin: 11
+                anchors.leftMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
                 text: "HEX"
                 font.family: Theme.monoFamily
-                font.pixelSize: 12
+                font.pixelSize: 11
                 color: Theme.textSecondary
             }
         }
 
-        Row {
-            // The left half keeps the committed colour even while the grid moves.
+        // Unified rounded swatch: left half restores the committed colour when active,
+        // right half previews the trial colour, separated by a single 1 px divider.
+        Item {
+            implicitWidth: app.matchingColor ? 76 : 52
+            implicitHeight: 32
+
             Button {
                 id: restore
                 objectName: "colorRestore"
                 visible: app.matchingColor
-                width: 39
-                height: 36
+                x: 0
+                y: 0
+                width: 38
+                height: 32
+                padding: 0
                 Accessible.name: "恢复原色"
                 onClicked: {
                     root.selectColor(app.matchColor)
@@ -236,22 +261,70 @@ ColumnLayout {
                 background: Rectangle {
                     topLeftRadius: Theme.radius
                     bottomLeftRadius: Theme.radius
+                    topRightRadius: 0
+                    bottomRightRadius: 0
                     color: app.matchingColor ? app.matchColor : "transparent"
-                    border.color: restore.hovered || restore.visualFocus ? Theme.textPrimary : Theme.fieldLine
+                }
+                contentItem: Item {
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: 20
+                        height: 20
+                        radius: 10
+                        color: "#b00c0d10"
+                        opacity: restore.hovered ? 0.92 : 0
+
+                        Behavior on opacity {
+                            NumberAnimation { duration: 110 }
+                        }
+
+                        Icon {
+                            anchors.centerIn: parent
+                            name: "refresh"
+                            size: 11
+                            color: Theme.textPrimary
+                        }
+                    }
+                }
+                HoverHandler {
+                    cursorShape: Qt.PointingHandCursor
                 }
                 HsToolTip {
+                    parent: restore
                     visible: restore.hovered
-                    text: "恢复原色 " + app.matchColor.toString().toUpperCase()
+                    text: "点一下恢复原色 " + app.matchColor.toString().toUpperCase()
                 }
             }
             Rectangle {
-                width: app.matchingColor ? 39 : 56
-                height: 36
+                x: app.matchingColor ? 38 : 0
+                y: 0
+                width: app.matchingColor ? 38 : 52
+                height: 32
                 radius: Theme.radius
                 topLeftRadius: app.matchingColor ? 0 : radius
                 bottomLeftRadius: app.matchingColor ? 0 : radius
                 color: root.trial
-                border.color: Theme.fieldLine
+            }
+            Rectangle {
+                visible: app.matchingColor
+                x: 38
+                y: 1
+                width: 1
+                height: 30
+                color: "#55000000"
+                z: 1
+            }
+            Rectangle {
+                anchors.fill: parent
+                radius: Theme.radius
+                color: "transparent"
+                border.width: 1
+                border.color: restore.hovered || restore.visualFocus ? Theme.borderStrong : Theme.fieldLine
+                z: 2
+
+                Behavior on border.color {
+                    ColorAnimation { duration: 110 }
+                }
             }
         }
     }
@@ -268,22 +341,22 @@ ColumnLayout {
         implicitHeight: 1
     }
     RowLayout {
-        spacing: 10
+        spacing: 8
         Layout.fillWidth: true
 
         HsButton {
             objectName: "colorCancel"
             Layout.fillWidth: true
-            Layout.preferredWidth: 118
-            implicitHeight: 35
+            Layout.preferredWidth: 114
+            implicitHeight: 32
             text: "取消"
             onClicked: root.canceled()
         }
         HsButton {
             objectName: "colorApply"
             Layout.fillWidth: true
-            Layout.preferredWidth: 156
-            implicitHeight: 35
+            Layout.preferredWidth: 158
+            implicitHeight: 32
             kind: "primary"
             text: "应用排序"
             iconName: "check"

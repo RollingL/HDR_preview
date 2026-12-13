@@ -461,20 +461,12 @@ HsDialog {
                             Layout.fillWidth: true
                             spacing: 14
 
-                            Rectangle {
-                                implicitWidth: 46
-                                implicitHeight: 46
-                                radius: 12
-                                color: Theme.accentSoft
-                                border.width: 1
-                                border.color: Theme.accentLine
-
-                                Icon {
-                                    anchors.centerIn: parent
-                                    name: "cube"
-                                    color: Theme.accent
-                                    size: 24
-                                }
+                            Image {
+                                Layout.preferredWidth: 48
+                                Layout.preferredHeight: 48
+                                source: "qrc:/icons/app.svg"
+                                sourceSize: Qt.size(96, 96)
+                                smooth: true
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true

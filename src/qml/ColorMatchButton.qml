@@ -144,8 +144,8 @@ Item {
         id: picker
         objectName: "colorPicker"
         y: root.height + 6
-        width: 322
-        padding: 17
+        width: 320
+        padding: 16
         margins: 8
         property bool custom: false
         property bool previewing: false
@@ -198,7 +198,7 @@ Item {
             border.color: Theme.borderStrong
         }
         contentItem: ColumnLayout {
-            spacing: 14
+            spacing: 12
 
             Loader {
                 id: editor

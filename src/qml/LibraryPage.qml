@@ -320,13 +320,15 @@ Item {
             // then the buttons' labels, then the size filter. All widths here are
             // the full ones, so nothing depends on what is showing now.
             readonly property real toolbarRoom: width - 32
-            readonly property real favoritesLabel: favoritesMetrics.advanceWidth + 6
+            // Exact width added when the favourites button expands from icon-only to icon + label
+            // (14 px icon + 6 px spacing + 24 px padding - 34 px compact width = 10 px, plus 4 px margin).
+            readonly property real favoritesExtra: favoritesMetrics.advanceWidth + 14
             readonly property real needBare: 90 + 5 + 88 + sortDirection.implicitWidth
                 + colorButton.compactWidth + (Theme.controlHeight + 4)
                 + viewSwitch.implicitWidth + detailToggle.implicitWidth + 8 * 8
-            readonly property real needWithSize: needBare + 112 + 8
-            readonly property real needWithLabels: needWithSize + 10 + 30 + colorButton.labelExtra + favoritesLabel + 20
-            readonly property real needWithSlider: needWithLabels + 148 + 8
+            readonly property real needWithSize: needBare + 108 + 8
+            readonly property real needWithLabels: needWithSize + 6 + 24 + colorButton.labelExtra + favoritesExtra
+            readonly property real needWithSlider: needWithLabels + 132 + 8
             readonly property bool showSizeFilter: toolbarRoom >= needWithSize
             readonly property bool compact: toolbarRoom < needWithLabels
             readonly property bool showSizeSlider: !root.listMode && toolbarRoom >= needWithSlider
@@ -350,7 +352,7 @@ Item {
                     spacing: 8
 
                     HsComboBox {
-                        Layout.preferredWidth: centre.compact ? 90 : 100
+                        Layout.preferredWidth: centre.compact ? 90 : 96
                         active: app.formatFilter !== ""
                         model: [{ text: "全部格式", value: "" }, { text: "HDR", value: "hdr" }, { text: "EXR", value: "exr" }]
                         textRole: "text"
@@ -359,7 +361,7 @@ Item {
                         onActivated: app.formatFilter = currentValue
                     }
                     HsComboBox {
-                        Layout.preferredWidth: 112
+                        Layout.preferredWidth: 108
                         visible: centre.showSizeFilter
                         active: app.minimumWidth > 0
                         model: [{ text: "全部尺寸", value: 0 }, { text: "4K 及以上", value: 4096 },
@@ -377,7 +379,7 @@ Item {
 
                     HsComboBox {
                         id: sortBox
-                        Layout.preferredWidth: centre.compact ? 88 : 118
+                        Layout.preferredWidth: centre.compact ? 88 : 112
                         // Ordering by colour takes the place of the usual order.
                         enabled: app.scopeKind !== "recent" && !app.matchingColor
                         model: ["按名称", "按分辨率", "按文件大小", "按修改时间", "按添加时间"]
@@ -432,7 +434,8 @@ Item {
                         }
                         HsSlider {
                             id: sizeSlider
-                            implicitWidth: 108
+                            objectName: "sizeSlider"
+                            implicitWidth: 92
                             from: 140
                             to: 420
                             value: root.tileSize
