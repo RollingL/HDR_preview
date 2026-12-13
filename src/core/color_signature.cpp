@@ -213,11 +213,20 @@ ColorSignature decodeSignature(const QString &text)
     return signature;
 }
 
-double colorMatch(const ColorSignature &signature, const QColor &target)
+// One conversion for the entire gallery, including when dragging the picker.
+ColorMatcher::ColorMatcher(const QColor &target)
+{
+    const Lab lab = toLab(target);
+    l_ = lab.l;
+    a_ = lab.a;
+    b_ = lab.b;
+}
+
+double ColorMatcher::score(const ColorSignature &signature) const
 {
     if (signature.isEmpty())
         return -1;
-    const Lab wanted = toLab(target);
+    const Lab wanted{l_, a_, b_};
     // Share times closeness, summed over the swatches, and nothing else: a
     // large area of a similar colour beats a speck of the exact one.
     double match = 0;

@@ -9,6 +9,8 @@
 #include <QFileInfo>
 #include <QFont>
 #include <QGuiApplication>
+#include <QIcon>
+#include <QImage>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
@@ -90,6 +92,7 @@ int main(int argc, char **argv)
     }
 
     QGuiApplication app(argc, argv);
+    app.setWindowIcon(QIcon(QStringLiteral(":/icons/HDRShelf.ico")));
     QQuickStyle::setStyle("Basic");
     app.styleHints()->setColorScheme(Qt::ColorScheme::Dark);
     // The system's interface font at a fixed size, so layouts match everywhere.
@@ -231,7 +234,14 @@ int main(int argc, char **argv)
         poll->start(100);
     }
 
-    if (app.arguments().contains("--smoke-test"))
+    if (app.arguments().contains("--smoke-test")) {
+        // The portable package must include both image format plugins.
+        if (app.windowIcon().pixmap(16).isNull() || app.windowIcon().pixmap(256).isNull()
+            || QImage(QStringLiteral(":/icons/colorWheel.svg")).isNull()) {
+            qWarning("Could not load application or colour icons");
+            return 1;
+        }
         QTimer::singleShot(500, &app, &QCoreApplication::quit);
+    }
     return app.exec();
 }

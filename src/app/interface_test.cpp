@@ -248,6 +248,87 @@ void checkNarrowLibrary(Bench &bench, AppController &controller)
     bench.wait(400);
 }
 
+void checkCustomColor(Bench &bench, AppController &controller, QObject *picker)
+{
+    auto *model = controller.assets();
+    const auto original = model->ids();
+    const auto current = model->currentId();
+    const auto open = [&] {
+        bench.click(Bench::centre(bench.item("colorButton")));
+        if (!bench.waitUntil([&] { return Bench::read(picker, "opened").toBool(); }, 2000))
+            return false;
+        auto *button = bench.item("customColorButton");
+        if (!button)
+            return false;
+        bench.click(Bench::centre(button));
+        bench.wait(100);
+        return bench.item("colorWheel") && bench.item("colorApply") && bench.item("colorHex")
+            && bench.item("customColorPicker") && bench.item("colorBrightness");
+    };
+    if (!open()) {
+        bench.check(false, "the custom colour editor opens inside the picker");
+        return;
+    }
+    auto *wheel = bench.item("colorWheel");
+    const auto centre = Bench::centre(wheel);
+    const qreal radius = wheel->width() / 2 - 14;
+    const auto green = centre + QPointF(-0.5, 0.866) * radius;
+    const auto blue = centre + QPointF(-0.5, -0.866) * radius;
+    const auto hex = [&] { return Bench::read(bench.item("colorHex"), "text").toString(); };
+    bench.check(hex() == "#5B9BEA", "the default colour is sky blue");
+    bench.press(centre);
+    bench.move(green);
+    bench.check(bench.waitUntil([&] { return model->idAt(0) == original.at(1).toLongLong(); }, 1000),
+                "a drag previews green before release");
+    bench.move(blue);
+    bench.release(blue);
+    bench.check(model->idAt(0) == original.at(2).toLongLong() && !controller.matchingColor(),
+                "release flushes the last sample without committing");
+    bench.check(current == model->currentId(), "preview keeps the selection");
+    bench.key(Qt::Key_Escape);
+    bench.wait(120);
+    bench.check(model->ids() == original && !controller.matchingColor(), "Esc rolls back the order");
+
+    if (!open()) {
+        bench.check(false, "the custom editor reopens");
+        return;
+    }
+    // Exercise slow-machine behaviour without requiring a slow machine.
+    auto *editor = bench.item("customColorPicker");
+    editor->setProperty("slowPreview", true);
+    bench.press(blue);
+    bench.wait(150);
+    bench.check(model->ids() == original && hex() != "#5B9BEA", "release-only mode still moves the marker");
+    bench.release(blue);
+    bench.check(model->idAt(0) == original.at(2).toLongLong(), "release-only mode sorts on release");
+    bench.click(Bench::centre(bench.item("colorBrightness")));
+    bench.check(hex() != "#0000EA", "the brightness slider updates the colour");
+    bench.click(Bench::centre(bench.item("colorHex")));
+    bench.key(Qt::Key_A, Qt::ControlModifier);
+    bench.key(Qt::Key_B, {}, "b");
+    bench.check(!bench.item("colorApply")->isEnabled(), "a partial HEX value cannot be applied");
+    bench.key(Qt::Key_A, Qt::ControlModifier);
+    for (const QChar c : QStringLiteral("5b9bea"))
+        bench.key(c.toUpper().unicode(), {}, QString(c));
+    bench.key(Qt::Key_Return);
+    bench.wait(120);
+    bench.check(controller.matchColor() == QColor("#5b9bea") && !Bench::read(picker, "opened").toBool(),
+                "typing HEX and pressing Enter commits the exact value");
+    const auto committed = model->ids();
+    if (open()) {
+        bench.click(green);
+        bench.check(model->idAt(0) == original.at(1).toLongLong(), "a second edit is previewed");
+        bench.click(Bench::centre(bench.item("colorBack")));
+        bench.wait(100);
+        bench.check(model->ids() == committed && controller.matchColor() == QColor("#5b9bea"),
+                    "back restores the previous colour order");
+        bench.key(Qt::Key_Escape);
+    } else {
+        bench.check(false, "a committed custom colour can be edited again");
+    }
+    controller.clearMatchColor();
+}
+
 void checkCleanMode(Bench &bench)
 {
     auto *hint = bench.item("previewAdjustment");
@@ -468,6 +549,8 @@ int runInterfaceSelfTest(QGuiApplication &app)
         check(bench.focusIsIn(colorButton), "and the keyboard is back on the colour button");
         controller.clearMatchColor();
     }
+
+    checkCustomColor(bench, controller, picker);
 
     // --- Panel widths are saved the moment the drag ends ---
     {

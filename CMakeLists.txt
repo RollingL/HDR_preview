@@ -75,9 +75,10 @@ qt_add_executable(HDRShelf WIN32
   src/app/single_instance.cpp
   src/app/single_instance.h
 )
-set(qml_files AssetGrid Chip ColorMatchButton Compass DetailPanel DuplicatesDialog ExposureRuler HsButton HsCheckBox HsComboBox HsDialog HsMenu HsMenuItem HsMenuSeparator HsMessage HsProgressBar HsScrollBar HsSlider HsTextField HsToast HsToolTip Icon LibraryPage LightBall Main NameDialog PreviewPage SettingsDialog Sidebar SidebarItem Theme)
+set(qml_files AssetGrid Chip ColorMatchButton ColorWheel CustomColorPicker Compass DetailPanel DuplicatesDialog ExposureRuler HsButton HsCheckBox HsComboBox HsDialog HsMenu HsMenuItem HsMenuSeparator HsMessage HsProgressBar HsScrollBar HsSlider HsTextField HsToast HsToolTip Icon LibraryPage LightBall Main NameDialog PreviewPage SettingsDialog Sidebar SidebarItem Theme)
 list(TRANSFORM qml_files PREPEND src/qml/)
 list(TRANSFORM qml_files APPEND .qml)
+list(APPEND qml_files src/qml/IconPaths.js)
 foreach(file IN LISTS qml_files)
   get_filename_component(name ${file} NAME)
   set_source_files_properties(${file} PROPERTIES QT_RESOURCE_ALIAS ${name})
@@ -90,6 +91,11 @@ qt_add_qml_module(HDRShelf
   QML_FILES ${qml_files}
   SOURCES src/app/preview_item.cpp src/app/preview_item.h
 )
+qt_add_resources(HDRShelf "arc_icons"
+  PREFIX "/icons"
+  BASE "assets/arc"
+  FILES assets/arc/HDRShelf.ico assets/arc/colorWheel.svg
+)
 qt_add_shaders(HDRShelf "preview_shaders"
   PREFIX "/shaders"
   BASE "src/shaders"
@@ -99,6 +105,8 @@ target_include_directories(HDRShelf PRIVATE src/app)
 target_link_libraries(HDRShelf PRIVATE hdr_library hdr_files Qt6::GuiPrivate Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 target_compile_definitions(HDRShelf PRIVATE HDRSHELF_VERSION="${PROJECT_VERSION}")
 if(WIN32)
+  target_sources(HDRShelf PRIVATE assets/arc/app.rc)
+  target_include_directories(HDRShelf PRIVATE assets/arc)
   target_link_libraries(HDRShelf PRIVATE dwmapi)
 endif()
 if(MSVC)

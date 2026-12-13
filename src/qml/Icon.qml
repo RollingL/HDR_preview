@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
+import "IconPaths.js" as Glyphs
 
-// A small line icon, drawn from an SVG path on a 16 x 16 grid.
 Item {
     id: root
 
@@ -10,68 +10,33 @@ Item {
     property bool filled: false
     property real size: 16
 
-    readonly property var paths: ({
-        "grid": "M2.5 1.5h3a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1z M10.5 1.5h3a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1z M2.5 9.5h3a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1z M10.5 9.5h3a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1z",
-        "star": "M8 1.8l1.9 3.9 4.3 .6 -3.1 3 .7 4.3L8 11.6l-3.8 2 .7 -4.3 -3.1 -3 4.3 -.6z",
-        "clock": "M8 1.7a6.3 6.3 0 1 0 0 12.6a6.3 6.3 0 1 0 0 -12.6z M8 4.5V8l2.4 1.6",
-        "people": "M5.5 3.7a2.3 2.3 0 1 0 0 4.6a2.3 2.3 0 1 0 0 -4.6z M11.3 4.8a1.8 1.8 0 1 0 0 3.6a1.8 1.8 0 1 0 0 -3.6z M1.5 13c.4 -2.3 2 -3.5 4 -3.5s3.6 1.2 4 3.5 M10.6 10c1.9 -.2 3.4 .8 3.9 3",
-        "folder": "M1.5 4.2c0 -.7 .5 -1.2 1.2 -1.2h3l1.4 1.6h6.2c.7 0 1.2 .5 1.2 1.2v6c0 .7 -.5 1.2 -1.2 1.2H2.7c-.7 0 -1.2 -.5 -1.2 -1.2z",
-        "copies": "M3.4 2h5.2a1.4 1.4 0 0 1 1.4 1.4v5.2a1.4 1.4 0 0 1 -1.4 1.4h-5.2a1.4 1.4 0 0 1 -1.4 -1.4v-5.2a1.4 1.4 0 0 1 1.4 -1.4z M7.4 6h5.2a1.4 1.4 0 0 1 1.4 1.4v5.2a1.4 1.4 0 0 1 -1.4 1.4h-5.2a1.4 1.4 0 0 1 -1.4 -1.4v-5.2a1.4 1.4 0 0 1 1.4 -1.4z",
-        "search": "M7 2.2a4.8 4.8 0 1 0 0 9.6a4.8 4.8 0 1 0 0 -9.6z M10.6 10.6L14 14",
-        "back": "M9.8 3L4.8 8l5 5",
-        "forward": "M6.2 3l5 5 -5 5",
-        "more": "M3 7a1 1 0 1 0 0 2a1 1 0 1 0 0 -2z M8 7a1 1 0 1 0 0 2a1 1 0 1 0 0 -2z M13 7a1 1 0 1 0 0 2a1 1 0 1 0 0 -2z",
-        "plus": "M8 3v10 M3 8h10",
-        "close": "M4 4l8 8 M12 4l-8 8",
-        "check": "M3 8.3l3.2 3.2L13 4.7",
-        "settings": "M2 4.5h7 M12 4.5h2 M2 11.5h2 M7 11.5h7 M10.5 3a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0 -3z M5.5 10a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0 -3z",
-        "list": "M2 4h12 M2 8h12 M2 12h12",
-        "small": "M3 5.5h10v5H3z",
-        "large": "M1.5 3.5h13v9h-13z",
-        "zoomOut": "M7 2.2a4.8 4.8 0 1 0 0 9.6a4.8 4.8 0 1 0 0 -9.6z M10.6 10.6L14 14 M5 7h4",
-        "zoomIn": "M7 2.2a4.8 4.8 0 1 0 0 9.6a4.8 4.8 0 1 0 0 -9.6z M10.6 10.6L14 14 M5 7h4 M7 5v4",
-        "sort": "M5 13V3 M2.5 5.5L5 3l2.5 2.5 M11 3v10 M8.5 10.5L11 13l2.5 -2.5",
-        "sortDesc": "M4.5 3v10 M2.2 10.5L4.5 13l2.3 -2.5 M9.2 4h4.8 M9.2 8h3.4 M9.2 12h2",
-        "sortAsc": "M4.5 13V3 M2.2 5.5L4.5 3l2.3 2.5 M9.2 12h4.8 M9.2 8h3.4 M9.2 4h2",
-        "alert": "M8 1.7a6.3 6.3 0 1 0 0 12.6a6.3 6.3 0 1 0 0 -12.6z M8 4.6v4.2 M8 11v.4",
-        "cube": "M8 1.5l5.6 3.2v6.6L8 14.5 2.4 11.3V4.7z M2.4 4.7L8 8l5.6 -3.3 M8 8v6.5",
-        "shared": "M4 6.2a1.8 1.8 0 1 0 0 3.6a1.8 1.8 0 1 0 0 -3.6z M12 1.7a1.8 1.8 0 1 0 0 3.6a1.8 1.8 0 1 0 0 -3.6z M12 10.7a1.8 1.8 0 1 0 0 3.6a1.8 1.8 0 1 0 0 -3.6z M5.6 7.1l4.8 -2.7 M5.6 8.9l4.8 2.7",
-        "copy": "M5.6 5h6.8a1.1 1.1 0 0 1 1.1 1.1v6.8a1.1 1.1 0 0 1 -1.1 1.1h-6.8a1.1 1.1 0 0 1 -1.1 -1.1v-6.8a1.1 1.1 0 0 1 1.1 -1.1z M2.5 10.5V3.1c0 -.6 .5 -1.1 1.1 -1.1h7.4",
-        "eye": "M1.5 8c1.6 -3 3.9 -4.5 6.5 -4.5s4.9 1.5 6.5 4.5c-1.6 3 -3.9 4.5 -6.5 4.5S3.1 11 1.5 8z M8 6a2 2 0 1 0 0 4a2 2 0 1 0 0 -4z",
-        "eyeOff": "M1.5 8c1.6 -3 3.9 -4.5 6.5 -4.5s4.9 1.5 6.5 4.5c-1.6 3 -3.9 4.5 -6.5 4.5S3.1 11 1.5 8z M8 6a2 2 0 1 0 0 4a2 2 0 1 0 0 -4z M2.5 2.5l11 11",
-        "trash": "M2.5 4.5h11 M6 4.5V3c0 -.4 .3 -.7 .7 -.7h2.6c.4 0 .7 .3 .7 .7v1.5 M4 4.5l.6 8.3c0 .6 .5 1.1 1.1 1.1h4.6c.6 0 1.1 -.5 1.1 -1.1l.6 -8.3 M6.6 7v4.2 M9.4 7v4.2",
-        "refresh": "M13.5 8a5.5 5.5 0 1 1 -1.6 -3.9 M13.6 2.2v2.7h-2.7",
-        "edit": "M2.5 13.5l.6 -2.9 7.6 -7.6a1.2 1.2 0 0 1 1.7 0l.6 .6a1.2 1.2 0 0 1 0 1.7l-7.6 7.6z M9.6 4.1l2.3 2.3",
-        "layers": "M8 2l6 3 -6 3 -6 -3z M2 8l6 3 6 -3 M2 11l6 3 6 -3",
-        "folderOpen": "M1.5 12.2V4.2c0 -.7 .5 -1.2 1.2 -1.2h3l1.4 1.6h5.2c.7 0 1.2 .5 1.2 1.2v1 M1.5 12.2l1.7 -4.6c.2 -.5 .6 -.8 1.1 -.8h9.4c.6 0 1 .6 .8 1.1l-1.4 4.3c-.2 .5 -.6 .8 -1.1 .8H2.7c-.7 0 -1.2 -.5 -1.2 -1.2",
-        "saveTo": "M8 2v7.5 M5 6.5l3 3 3 -3 M2.5 10.5v2c0 .6 .5 1 1 1h9c.6 0 1 -.4 1 -1v-2",
-        "minus": "M3 8h10",
-        "info": "M8 1.7a6.3 6.3 0 1 0 0 12.6a6.3 6.3 0 1 0 0 -12.6z M8 7.2v4 M8 4.8v.4",
-        "help": "M6 6.1a2.1 2.1 0 0 1 4.1 .6c0 1.3 -1.6 1.7 -2.1 2.4v.6 M8 12.1v.4",
-        "image": "M2.5 3.2h11a1.3 1.3 0 0 1 1.3 1.3v7a1.3 1.3 0 0 1 -1.3 1.3h-11a1.3 1.3 0 0 1 -1.3 -1.3v-7a1.3 1.3 0 0 1 1.3 -1.3z M5.5 6.3a1 1 0 1 0 0 2a1 1 0 1 0 0 -2z M2 11.4l3.5 -3.1 2.6 2.2 2.4 -2.3 3.5 3.2",
-        "database": "M2.5 4c0 -1.2 2.5 -2 5.5 -2s5.5 .8 5.5 2s-2.5 2 -5.5 2s-5.5 -.8 -5.5 -2z M2.5 4v8c0 1.2 2.5 2 5.5 2s5.5 -.8 5.5 -2V4 M2.5 8c0 1.2 2.5 2 5.5 2s5.5 -.8 5.5 -2",
-        "globe": "M8 1.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0 -13z M1.5 8h13 M8 1.5c-2.6 2 -2.6 11 0 13 M8 1.5c2.6 2 2.6 11 0 13",
-        "panelRight": "M2.5 3h11a1.2 1.2 0 0 1 1.2 1.2v7.6a1.2 1.2 0 0 1 -1.2 1.2h-11a1.2 1.2 0 0 1 -1.2 -1.2v-7.6a1.2 1.2 0 0 1 1.2 -1.2z M10.2 3v10"
-    })
-
+    readonly property var glyph: Glyphs.shapes[name] || {}
     implicitWidth: size
     implicitHeight: size
 
     Shape {
         anchors.centerIn: parent
-        width: 16
-        height: 16
-        scale: root.size / 16
+        width: 24
+        height: 24
+        scale: root.size / 24
         preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
             strokeColor: root.color
-            strokeWidth: 1.4
+            strokeWidth: root.filled && root.name === "star" ? 1.55 : root.glyph.width || 1.95
             fillColor: root.filled ? root.color : "transparent"
             capStyle: ShapePath.RoundCap
             joinStyle: ShapePath.RoundJoin
             PathSvg {
-                path: root.paths[root.name] || ""
+                path: root.glyph.line || ""
+            }
+        }
+        ShapePath {
+            strokeWidth: -1
+            fillColor: root.color
+            fillRule: ShapePath.WindingFill
+            PathSvg {
+                path: root.glyph.solid || ""
             }
         }
     }

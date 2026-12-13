@@ -164,12 +164,100 @@ void AssetListModel::setFavoritesOnly(bool only)
     rebuild();
 }
 
+static auto nameLess()
+{
+    QCollator collator;
+    collator.setNumericMode(true); // "sky2" before "sky10"
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    // The "C" locale compares plain character codes and ignores numeric mode
+    // ("sky10" before "sky2"). Any real language orders digits as numbers.
+    if (collator.locale().language() == QLocale::C)
+        collator.setLocale(QLocale(QLocale::English, QLocale::UnitedStates));
+    return [collator](const Asset *a, const Asset *b) {
+        const int order = collator.compare(a->name(), b->name());
+        return order != 0 ? order < 0 : a->path < b->path;
+    };
+}
+
+// Start in natural name order so even identical or missing signatures have a
+// stable tie-breaker. No per-comparison hash lookup or string collation.
+QVector<qint64> AssetListModel::colorOrder(const QVector<qint64> &shown, const QColor &target)
+{
+    if (colorByName_.isEmpty()) {
+        colorByName_ = shown;
+        const auto byName = nameLess();
+        std::sort(colorByName_.begin(), colorByName_.end(), [&](qint64 a, qint64 b) {
+            return byName(library_->asset(a), library_->asset(b));
+        });
+    }
+
+    struct Match {
+        qint64 id;
+        double score;
+    };
+    const ColorMatcher matcher(target);
+    QVector<Match> matches;
+    matches.reserve(shown.size());
+    for (qint64 id : std::as_const(colorByName_))
+        matches.append({id, matcher.score(library_->asset(id)->colors)});
+    std::stable_sort(matches.begin(), matches.end(), [](const Match &a, const Match &b) {
+        return a.score > b.score;
+    });
+    QVector<qint64> result;
+    result.reserve(matches.size());
+    for (const Match &match : std::as_const(matches))
+        result.append(match.id);
+    return result;
+}
+
+// Only the contents of existing slots change during a drag. Keep the visible
+// delegates and their image buffers alive, and selection anchored by asset ID.
+void AssetListModel::replaceSlots(const QVector<qint64> &rows)
+{
+    if (rows == rows_)
+        return;
+    Q_ASSERT(rows.size() == rows_.size());
+    const qint64 anchor = idAt(anchorRow_);
+    rows_ = rows;
+    for (int i = 0; i < rows.size(); ++i)
+        rowById_[rows[i]] = i;
+    anchorRow_ = rowOf(anchor);
+    emit dataChanged(index(0), index(count() - 1));
+}
+
+void AssetListModel::previewMatchColor(const QColor &color)
+{
+    if (!color.isValid() || color == previewColor_)
+        return;
+    if (!previewColor_.isValid())
+        beforePreview_ = rows_;
+    previewColor_ = color;
+    replaceSlots(colorOrder(beforePreview_, color));
+}
+
+void AssetListModel::clearPreview()
+{
+    previewColor_ = QColor(); // {} would select the Qt::GlobalColor assignment overload.
+    beforePreview_ = {};
+}
+
+void AssetListModel::cancelColorPreview()
+{
+    if (!previewColor_.isValid())
+        return;
+    replaceSlots(beforePreview_);
+    clearPreview();
+}
+
 void AssetListModel::setMatchColor(const QColor &color)
 {
-    if (color == matchColor_)
+    if (color == matchColor_ && !previewColor_.isValid())
         return;
+    const bool alreadySorted = previewColor_.isValid() && color == previewColor_;
+    clearPreview();
     matchColor_ = color;
-    rebuild();
+    if (!alreadySorted)
+        rebuild();
 }
 
 void AssetListModel::setSort(Sort sort, bool descending)
@@ -235,28 +323,10 @@ void AssetListModel::rebuild()
             shown.append(&asset);
     }
 
-    QCollator collator;
-    collator.setNumericMode(true); // "sky2" before "sky10"
-    collator.setCaseSensitivity(Qt::CaseInsensitive);
-    // The "C" locale compares plain character codes and ignores numeric mode
-    // ("sky10" before "sky2"). Any real language orders digits as numbers.
-    if (collator.locale().language() == QLocale::C)
-        collator.setLocale(QLocale(QLocale::English, QLocale::UnitedStates));
-    const auto byName = [&](const Asset *a, const Asset *b) {
-        const int order = collator.compare(a->name(), b->name());
-        return order != 0 ? order < 0 : a->path < b->path;
-    };
-    QHash<const Asset *, double> closeness;
-    if (matchColor_.isValid()) {
-        closeness.reserve(shown.size());
-        for (const Asset *asset : std::as_const(shown))
-            closeness.insert(asset, colorMatch(asset->colors, matchColor_));
-    }
+    const auto byName = nameLess();
     std::sort(shown.begin(), shown.end(), [&](const Asset *a, const Asset *b) {
-        if (matchColor_.isValid()) {
-            const double left = closeness.value(a), right = closeness.value(b);
-            return left != right ? left > right : byName(a, b);
-        }
+        if (matchColor_.isValid())
+            return byName(a, b);
         if (scope_ == Scope::Recent)
             return a->previewed > b->previewed; // newest first, always
         qint64 left = 0, right = 0;
@@ -289,6 +359,17 @@ void AssetListModel::rebuild()
     rows.reserve(shown.size());
     for (const Asset *asset : std::as_const(shown))
         rows.append(asset->id);
+    // Share the usual name order with the colour sorter at no copy cost.
+    // Any other sort builds this cache lazily on the first preview.
+    const bool named = matchColor_.isValid() || (scope_ != Scope::Recent && sort_ == Sort::Name && !descending_);
+    colorByName_ = named ? rows : QVector<qint64>();
+    if (matchColor_.isValid())
+        rows = colorOrder(rows, matchColor_);
+    if (previewColor_.isValid()) {
+        // Keep rollback in sync with scans and changes to the visible set.
+        beforePreview_ = rows;
+        rows = colorOrder(rows, previewColor_);
+    }
     if (rows == rows_)
         return; // Nothing moved: keep the view's scroll position.
 
@@ -323,7 +404,7 @@ void AssetListModel::assetsUpdated(const QVector<qint64> &ids)
     // Sizes arrive one by one while thumbnails are made; sorted by resolution
     // the list has to follow them (rebuild() keeps still when nothing moves).
     // The same goes for colours while ordering by colour.
-    if (membershipMayChange || sort_ == Sort::Resolution || matchColor_.isValid())
+    if (membershipMayChange || sort_ == Sort::Resolution || matchColor_.isValid() || previewColor_.isValid())
         rebuildSoon_.start();
     if (ids.contains(currentId_))
         emit selectionChanged();

@@ -44,6 +44,19 @@ FocusScope {
             reveal(paneAnchor)
     }
 
+    // Show the closest matches while trying colours, then return to the
+    // exact scroll offset on Cancel. Sorting never changes the selection.
+    property real colorScroll: 0
+    function beginColorPreview() {
+        wheelScroll.stop()
+        grid.cancelFlick()
+        colorScroll = grid.contentY - grid.originY
+        grid.positionViewAtBeginning()
+    }
+    function restoreColorScroll() {
+        grid.contentY = grid.originY + Math.min(colorScroll, Math.max(0, grid.contentHeight - grid.height))
+    }
+
     // The list may have been reordered, or the asset removed, during preview.
     // Never jump to the row that used to hold it.
     function reveal(assetId) {
@@ -439,10 +452,11 @@ FocusScope {
                         Image {
                             anchors.fill: parent
                             source: tile.thumbnail
+                            retainWhileLoading: true
                             asynchronous: true
                             fillMode: Image.PreserveAspectCrop
                             sourceSize.width: 512
-                            opacity: tile.missing ? 0.35 : status === Image.Ready ? 1 : 0
+                            opacity: tile.missing ? 0.35 : status === Image.Ready || status === Image.Loading ? 1 : 0
 
                             Behavior on opacity {
                                 NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
@@ -642,10 +656,11 @@ FocusScope {
                             Image {
                                 anchors.fill: parent
                                 source: tile.thumbnail
+                                retainWhileLoading: true
                                 asynchronous: true
                                 fillMode: Image.PreserveAspectCrop
                                 sourceSize.width: 256
-                                opacity: tile.missing ? 0.35 : status === Image.Ready ? 1 : 0
+                                opacity: tile.missing ? 0.35 : status === Image.Ready || status === Image.Loading ? 1 : 0
 
                                 Behavior on opacity {
                                     NumberAnimation { duration: 140; easing.type: Easing.OutCubic }

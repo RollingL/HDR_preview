@@ -715,6 +715,59 @@ private slots:
         QCOMPARE(library.asset(dusk)->colors.size(), 2);
     }
 
+    void colourPreviewKeepsSelectionAndRestoresOnlyCurrentMembers()
+    {
+        QTemporaryDir data;
+        Library library;
+        QVERIFY(library.open(data.path()));
+        const auto folder = library.addFolder("/hdri");
+        library.applyScan(folder, {{"/hdri/sky10.hdr", 5, 1}, {"/hdri/sky2.hdr", 3, 1},
+                                   {"/hdri/dusk.hdr", 4, 1}, {"/hdri/empty.hdr", 6, 1}}, true);
+        const auto sky2 = idOf(library, "sky2.hdr");
+        const auto sky10 = idOf(library, "sky10.hdr");
+        const auto dusk = idOf(library, "dusk.hdr");
+        const QString blue = "0.6000,-0.0300,-0.1200,1.0000";
+        QVERIFY(library.setColors({{sky2, blue}, {sky10, blue}, {dusk, "0.7000,0.0800,0.1200,1.0000"}}));
+        AssetListModel model(&library, nullptr);
+        model.setSort(AssetListModel::Sort::Size, true);
+        model.select(model.rowOf(sky10));
+        model.select(model.rowOf(dusk), true);
+        const auto original = model.ids();
+        QSignalSpy resets(&model, &QAbstractItemModel::modelReset);
+        QSignalSpy changed(&model, &QAbstractItemModel::dataChanged);
+        const QColor sky("#5b9bea"), sunset("#ee8a3a");
+        model.previewMatchColor(sky);
+        QCOMPARE(names(model), QStringList({"sky2.hdr", "sky10.hdr", "dusk.hdr", "empty.hdr"}));
+        QCOMPARE(model.currentId(), dusk);
+        QCOMPARE(model.rowOf(sky10), 1);
+        QCOMPARE(model.selectionCount(), 2);
+        QVERIFY(!model.matchColor().isValid());
+        model.previewMatchColor(sky);
+        QCOMPARE(changed.size(), 1);
+        model.cancelColorPreview();
+        QCOMPARE(model.ids(), original);
+        QCOMPARE(model.rowOf(dusk), 2);
+        model.previewMatchColor(sunset);
+        QCOMPARE(model.idAt(0), dusk);
+        model.setMatchColor(sunset);
+        model.cancelColorPreview();
+        QCOMPARE(model.matchColor(), sunset);
+        QCOMPARE(model.idAt(0), dusk);
+        QCOMPARE(resets.size(), 0);
+
+        model.previewMatchColor(sky);
+        model.setSearch("sky");
+        model.cancelColorPreview();
+        QCOMPARE(model.matchColor(), sunset);
+        QCOMPARE(names(model), QStringList({"sky2.hdr", "sky10.hdr"}));
+        model.setMatchColor({});
+        QCOMPARE(names(model), QStringList({"sky10.hdr", "sky2.hdr"}));
+        model.setSearch("absent");
+        model.previewMatchColor(sky);
+        model.cancelColorPreview();
+        QCOMPARE(model.count(), 0);
+    }
+
     void aLibraryFromBeforeColoursIsUpgraded()
     {
         // The tables exactly as version 2 of the app made them.
