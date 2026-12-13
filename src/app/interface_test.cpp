@@ -272,8 +272,9 @@ void checkCustomColor(Bench &bench, AppController &controller, QObject *picker)
     auto *wheel = bench.item("colorWheel");
     const auto centre = Bench::centre(wheel);
     const qreal radius = wheel->width() / 2 - 14;
-    const auto green = centre + QPointF(-0.5, 0.866) * radius;
-    const auto blue = centre + QPointF(-0.5, -0.866) * radius;
+    // Counter-clockwise HSV hue from 3 o'clock: 120° green is top-left, 240° blue is bottom-left.
+    const auto green = centre + QPointF(-0.5, -0.866) * radius;
+    const auto blue = centre + QPointF(-0.5, 0.866) * radius;
     const auto hex = [&] { return Bench::read(bench.item("colorHex"), "text").toString(); };
     bench.check(hex() == "#5B9BEA", "the default colour is sky blue");
     bench.press(centre);
@@ -457,6 +458,15 @@ int runInterfaceSelfTest(QGuiApplication &app)
         setLibrary("paneDragging", false);
         window->resize(1440, 860);
         bench.wait(400);
+        if (QQuickItem *slider = bench.item("sizeSlider")) {
+            const bool beforeColor = slider->isVisible();
+            controller.setMatchColor(QColor("#5b9bea"));
+            bench.wait(30);
+            const bool withColor = slider->isVisible();
+            controller.clearMatchColor();
+            bench.wait(30);
+            check(beforeColor && withColor, "the thumbnail size slider stays visible when colour sorting turns on at 1440 px");
+        }
     }
 
     checkNarrowLibrary(bench, controller);

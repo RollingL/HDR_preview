@@ -94,7 +94,7 @@ qt_add_qml_module(HDRShelf
 qt_add_resources(HDRShelf "arc_icons"
   PREFIX "/icons"
   BASE "assets/arc"
-  FILES assets/arc/HDRShelf.ico assets/arc/colorWheel.svg
+  FILES assets/arc/HDRShelf.ico assets/arc/app.svg assets/arc/colorWheel.svg
 )
 qt_add_shaders(HDRShelf "preview_shaders"
   PREFIX "/shaders"
