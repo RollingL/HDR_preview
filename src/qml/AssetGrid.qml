@@ -293,24 +293,27 @@ FocusScope {
         id: grid
         objectName: "assetGridView"
 
+        // The room for thumbnails: 12 to the left, and to the right a lane
+        // for the scroll bar, clear of the thumbnails.
+        readonly property int room: root.width - 32
         // Let two columns run up to 20% below the requested size. At the
         // minimum window width a single Ctrl+wheel step up still gives one.
         readonly property int columns: root.listMode ? 1 : root.heldColumns
-            || Math.max(width >= 1.6 * root.tileSize ? 2 : 1, Math.floor(width / root.tileSize))
+            || Math.max(room >= 1.6 * root.tileSize ? 2 : 1, Math.floor(room / root.tileSize))
 
-        anchors.left: parent.left
-        anchors.right: parent.right
+        // Thumbnails are exactly as wide as asked for, so the size follows the
+        // slider smoothly instead of jumping whenever a column fits or drops
+        // out. What is left of the row is shared between both sides.
+        x: 12 + Math.floor((room - width) / 2)
+        width: root.listMode ? room : columns * cellWidth
         anchors.top: listHeader.bottom
         anchors.bottom: parent.bottom
-        anchors.leftMargin: 12
         anchors.topMargin: root.listMode ? 6 : 10
         anchors.bottomMargin: 4
-        // Leaves a lane for the scroll bar, clear of the thumbnails.
-        anchors.rightMargin: 20
         clip: true
         focus: true
         model: app.assets
-        cellWidth: Math.floor(width / columns)
+        cellWidth: root.listMode ? room : Math.min(root.tileSize, Math.floor(room / columns))
         cellHeight: root.listMode ? 52 : Math.round((cellWidth - 16) / 2) + 46
         cacheBuffer: 600
         boundsBehavior: Flickable.StopAtBounds

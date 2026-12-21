@@ -14,6 +14,9 @@ Button {
     id: root
 
     property string kind: "plain"
+    // On the preview page: keep the dark colours in the light mode too.
+    property bool night: false
+    readonly property ColorSet tone: night ? Theme.night : Theme
     property string iconName
     property bool iconFilled: false
     property real iconRotation: 0
@@ -21,12 +24,12 @@ Button {
     property string tip: ""
     property int tipDelay: 500
     property bool tipEnabled: true
-    readonly property color contentColor: !enabled ? Theme.textSecondary
-        : kind === "primary" || kind === "danger" ? Theme.inkOnAccent
-        : kind === "tinted" ? Theme.accentInk
-        : kind === "dangerSoft" ? Theme.danger
-        : kind === "overlay" ? Theme.textPrimary
-        : Theme.textBody
+    readonly property color contentColor: !enabled ? root.tone.textSecondary
+        : kind === "primary" || kind === "danger" ? root.tone.inkOnAccent
+        : kind === "tinted" ? root.tone.accentInk
+        : kind === "dangerSoft" ? root.tone.danger
+        : kind === "overlay" ? root.tone.textPrimary
+        : root.tone.textBody
 
     implicitHeight: Theme.controlHeight
     leftPadding: text === "" ? 0 : 12
@@ -37,6 +40,7 @@ Button {
 
     HsToolTip {
         parent: root
+        night: root.night
         visible: root.tip !== "" && root.tipEnabled && root.hovered
         delay: root.tipDelay
         text: root.tip
@@ -72,29 +76,29 @@ Button {
     background: Rectangle {
         radius: Theme.radius
         color: root.kind === "primary"
-                ? (root.down ? Qt.darker(Theme.accent, 1.12) : root.hovered ? Qt.lighter(Theme.accent, 1.07) : Theme.accent)
+                ? (root.down ? Qt.darker(root.tone.accent, 1.12) : root.hovered ? Qt.lighter(root.tone.accent, 1.07) : root.tone.accent)
             : root.kind === "danger"
-                ? (root.down ? Qt.darker(Theme.danger, 1.14) : root.hovered ? Qt.lighter(Theme.danger, 1.07) : Theme.danger)
+                ? (root.down ? Qt.darker(root.tone.danger, 1.14) : root.hovered ? Qt.lighter(root.tone.danger, 1.07) : root.tone.danger)
             : root.kind === "dangerSoft"
-                ? (root.down ? Qt.alpha(Theme.danger, 0.24) : root.hovered ? Qt.alpha(Theme.danger, 0.19) : Theme.dangerSoft)
+                ? (root.down ? Qt.alpha(root.tone.danger, 0.24) : root.hovered ? Qt.alpha(root.tone.danger, 0.19) : root.tone.dangerSoft)
             : root.kind === "tinted"
-                ? (root.down ? Qt.alpha(Theme.accent, 0.24) : root.hovered ? Qt.alpha(Theme.accent, 0.2) : Theme.accentSoft)
+                ? (root.down ? Qt.alpha(root.tone.accent, 0.24) : root.hovered ? Qt.alpha(root.tone.accent, 0.2) : root.tone.accentSoft)
             : root.kind === "overlay"
-                ? (root.down ? Theme.pressed : root.hovered ? Theme.overlayHover : Theme.overlay)
+                ? (root.down ? root.tone.pressed : root.hovered ? root.tone.overlayHover : root.tone.overlay)
             : root.kind === "overlayCtrl"
-                ? (root.down ? Theme.veil(0.19) : root.hovered ? Theme.overlayControlHover : Theme.overlayControl)
+                ? (root.down ? root.tone.veil(0.19) : root.hovered ? root.tone.overlayControlHover : root.tone.overlayControl)
             : root.kind === "ghost"
-                ? (root.down ? Theme.pressed : root.hovered ? Theme.hover : "transparent")
-            : root.down ? Theme.pressed : root.hovered ? Theme.raised : Theme.field
+                ? (root.down ? root.tone.pressed : root.hovered ? root.tone.hover : "transparent")
+            : root.down ? root.tone.pressed : root.hovered ? root.tone.raised : root.tone.field
 
         border.width: root.kind === "ghost" && !root.visualFocus ? 0 : 1
-        border.color: root.visualFocus ? Theme.accent
+        border.color: root.visualFocus ? root.tone.accent
             : root.kind === "primary" ? "transparent"
             : root.kind === "danger" ? "transparent"
-            : root.kind === "dangerSoft" ? Theme.dangerLine
-            : root.kind === "tinted" ? Theme.accentLine
-            : root.kind === "overlay" || root.kind === "overlayCtrl" ? Theme.overlayBorder
-            : root.hovered ? Theme.borderStrong : Theme.fieldLine
+            : root.kind === "dangerSoft" ? root.tone.dangerLine
+            : root.kind === "tinted" ? root.tone.accentLine
+            : root.kind === "overlay" || root.kind === "overlayCtrl" ? root.tone.overlayBorder
+            : root.hovered ? root.tone.borderStrong : root.tone.fieldLine
 
         Behavior on color {
             ColorAnimation { duration: 110 }

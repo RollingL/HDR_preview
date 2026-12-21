@@ -18,9 +18,9 @@ Item {
         anchors.fill: parent
         anchors.margins: 3
         radius: width / 2
-        color: Theme.dark ? "#22000000" : "#0d000000"
+        color: "#22000000"
         border.width: 1
-        border.color: Theme.veil(0.19)
+        border.color: Theme.night.veil(0.19)
     }
 
     // Eight radial orientation ticks around the bezel, with a brighter 0° index at top.
@@ -38,7 +38,7 @@ Item {
                 width: index === 0 ? 1.5 : 1
                 height: index === 0 ? 5.5 : cardinal ? 4.5 : 2.5
                 radius: 0.5
-                color: index === 0 ? Theme.textPrimary : Theme.veil(cardinal ? 0.36 : 0.18)
+                color: index === 0 ? Theme.night.textPrimary : Theme.night.veil(cardinal ? 0.36 : 0.18)
             }
         }
     }
@@ -49,9 +49,9 @@ Item {
         preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
-            strokeColor: Theme.sun
+            strokeColor: Theme.night.sun
             strokeWidth: 1.25
-            fillColor: Theme.accentGlow
+            fillColor: Theme.night.accentGlow
             joinStyle: ShapePath.RoundJoin
             startX: 29
             startY: 29
@@ -77,6 +77,6 @@ Item {
         width: 5
         height: 5
         radius: 2.5
-        color: Theme.sun
+        color: Theme.night.sun
     }
 }

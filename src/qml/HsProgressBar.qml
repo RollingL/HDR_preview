@@ -5,12 +5,16 @@ import QtQuick.Controls.Basic
 ProgressBar {
     id: root
 
+    // On the preview page: keep the dark colours in the light mode too.
+    property bool night: false
+    readonly property ColorSet tone: night ? Theme.night : Theme
+
     implicitWidth: 160
     implicitHeight: 4
 
     background: Rectangle {
         radius: height / 2
-        color: Theme.raised
+        color: root.tone.raised
     }
 
     contentItem: Item {
@@ -21,7 +25,7 @@ ProgressBar {
             width: parent.width * root.visualPosition
             height: parent.height
             radius: height / 2
-            color: Theme.accent
+            color: root.tone.accent
         }
         Rectangle {
             id: runner
@@ -29,7 +33,7 @@ ProgressBar {
             width: parent.width * 0.3
             height: parent.height
             radius: height / 2
-            color: Theme.accent
+            color: root.tone.accent
 
             XAnimator on x {
                 running: root.indeterminate && root.visible

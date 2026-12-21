@@ -160,15 +160,52 @@ HsDialog {
         }
     }
 
+    component MiniWindow: Rectangle {
+        property bool looksDark: true
+        radius: 5
+        color: looksDark ? "#0c0d0f" : "#ffffff"
+        border.width: 1
+        border.color: Theme.fieldLine
+
+        Rectangle {
+            x: 1
+            y: 1
+            width: Math.round(parent.width * 0.26)
+            height: parent.height - 2
+            radius: 4
+            color: parent.looksDark ? "#17191d" : "#eceef1"
+        }
+        Row {
+            x: Math.round(parent.width * 0.26) + 9
+            y: 10
+            spacing: 6
+            Repeater {
+                model: ["#5b9bea", "#e8c75a", "#b987c9"]
+                Rectangle {
+                    required property string modelData
+                    width: 26
+                    height: 15
+                    radius: 3
+                    color: modelData
+                    opacity: 0.85
+                }
+            }
+        }
+        Rectangle {
+            x: Math.round(parent.width * 0.26) + 9
+            y: 34
+            width: 58
+            height: 4
+            radius: 2
+            color: parent.looksDark ? "#2a2d35" : "#d5d8df"
+        }
+    }
+
     // One of the three colour modes: a miniature of the window and its name.
     component ThemeChoice: AbstractButton {
         id: choice
         property string mode
         readonly property bool chosen: Theme.mode === mode
-        // The miniature shows what the mode looks like, whatever is active now.
-        readonly property bool looksDark: mode === "dark"
-            || (mode === "system" && Qt.styleHints.colorScheme !== Qt.ColorScheme.Light)
-
         objectName: "themeChoice-" + mode
         implicitHeight: 112
         focusPolicy: Qt.TabFocus
@@ -189,48 +226,31 @@ HsDialog {
         }
         contentItem: ColumnLayout {
             spacing: 8
-            Rectangle {
+            // A miniature of the window. "system" shows the dark one on the
+            // left half and the light one on the right.
+            Item {
+                id: sample
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.margins: 4
                 Layout.bottomMargin: 0
-                radius: 5
-                clip: true
-                color: choice.looksDark ? "#0c0d0f" : "#ffffff"
-                border.width: 1
-                border.color: Theme.fieldLine
 
-                Rectangle {
-                    x: 1
-                    y: 1
-                    width: Math.round(parent.width * 0.26)
-                    height: parent.height - 2
-                    radius: 4
-                    color: choice.looksDark ? "#17191d" : "#eceef1"
+                MiniWindow {
+                    anchors.fill: parent
+                    looksDark: choice.mode !== "light"
                 }
-                Row {
-                    x: Math.round(parent.width * 0.26) + 9
-                    y: 10
-                    spacing: 6
-                    Repeater {
-                        model: ["#5b9bea", "#e8c75a", "#b987c9"]
-                        Rectangle {
-                            required property string modelData
-                            width: 26
-                            height: 15
-                            radius: 3
-                            color: modelData
-                            opacity: 0.85
-                        }
+                Item {
+                    visible: choice.mode === "system"
+                    x: Math.round(parent.width / 2)
+                    width: parent.width - x
+                    height: parent.height
+                    clip: true
+                    MiniWindow {
+                        x: -parent.x
+                        width: sample.width
+                        height: sample.height
+                        looksDark: false
                     }
-                }
-                Rectangle {
-                    x: Math.round(parent.width * 0.26) + 9
-                    y: 34
-                    width: 58
-                    height: 4
-                    radius: 2
-                    color: choice.looksDark ? "#2a2d35" : "#d5d8df"
                 }
             }
             RowLayout {
@@ -367,7 +387,7 @@ HsDialog {
                     SettingCard {
                         Setting {
                             title: "界面颜色"
-                            hint: "“跟随系统”会随 Windows 的深色、浅色设置自动切换。预览图片时背景始终是深色，方便看清画面。"
+                            hint: "“跟随系统”会随 Windows 的深色、浅色设置自动切换。预览图片的页面始终是深色，方便看清画面。"
                         }
                         RowLayout {
                             Layout.fillWidth: true
@@ -377,7 +397,9 @@ HsDialog {
                                         { mode: "system", text: "跟随系统" }]
                                 ThemeChoice {
                                     required property var modelData
+                                    // The same starting width, so the three share the row equally.
                                     Layout.fillWidth: true
+                                    Layout.preferredWidth: 100
                                     mode: modelData.mode
                                     text: modelData.text
                                 }

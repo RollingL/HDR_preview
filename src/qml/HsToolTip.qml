@@ -6,6 +6,10 @@ import QtQuick.Controls.Basic
 ToolTip {
     id: root
 
+    // On the preview page: keep the dark colours in the light mode too.
+    property bool night: false
+    readonly property ColorSet tone: night ? Theme.night : Theme
+
     delay: 500
     timeout: 6000
     margins: 8
@@ -36,13 +40,13 @@ ToolTip {
     contentItem: Text {
         text: root.text
         font.pixelSize: 12
-        color: Theme.textPrimary
+        color: root.tone.textPrimary
     }
 
     background: Rectangle {
         radius: Theme.radiusSmall
-        color: Theme.raised
+        color: root.tone.raised
         border.width: 1
-        border.color: Theme.borderStrong
+        border.color: root.tone.borderStrong
     }
 }

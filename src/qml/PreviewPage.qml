@@ -83,9 +83,9 @@ FocusScope {
         if (!hudHidden || preview.imageSize.width <= 0)
             return
         if (exposure)
-            adjustment.show((autoExposure.checked ? "自动 " : "") + exposureText, "eye", Theme.accent)
+            adjustment.show((autoExposure.checked ? "自动 " : "") + exposureText, "eye", Theme.night.accent)
         else
-            adjustment.show(preview.panorama ? fovText : zoomText, preview.panorama ? "globe" : "zoomIn", Theme.accent)
+            adjustment.show(preview.panorama ? fovText : zoomText, preview.panorama ? "globe" : "zoomIn", Theme.night.accent)
     }
 
     Connections {
@@ -133,9 +133,9 @@ FocusScope {
     // Floating obsidian glass backdrop shared across preview HUD surfaces.
     component Plate: Rectangle {
         radius: 10
-        color: Theme.overlay
+        color: Theme.night.overlay
         border.width: 1
-        border.color: Theme.overlayBorder
+        border.color: Theme.night.overlayBorder
         // Clicks on a panel must not reach the image underneath.
         MouseArea {
             anchors.fill: parent
@@ -147,12 +147,12 @@ FocusScope {
     component HudDivider: Rectangle {
         implicitWidth: 1
         implicitHeight: 16
-        color: Theme.overlayBorder
+        color: Theme.night.overlayBorder
     }
 
     Rectangle {
         anchors.fill: parent
-        color: Theme.imageWell
+        color: Theme.night.imageWell
     }
 
     PreviewItem {
@@ -175,13 +175,14 @@ FocusScope {
 
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                color: preview.status === PreviewItem.Error ? Theme.danger : Theme.textSecondary
+                color: preview.status === PreviewItem.Error ? Theme.night.danger : Theme.night.textSecondary
                 font.pixelSize: 15
                 text: preview.status === PreviewItem.Error ? preview.errorString
                     : preview.status === PreviewItem.Loading ? "正在读取…"
                     : ""
             }
             HsProgressBar {
+                night: true
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 260
                 visible: preview.status === PreviewItem.Loading
@@ -224,12 +225,12 @@ FocusScope {
                 anchors.verticalCenter: parent.verticalCenter
                 name: "eye"
                 size: 13
-                color: restoreMouse.containsMouse ? Theme.accent : Theme.textBody
+                color: restoreMouse.containsMouse ? Theme.night.accent : Theme.night.textBody
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: "显示界面 (H)"
-                color: Theme.textPrimary
+                color: Theme.night.textPrimary
                 font.pixelSize: 12
             }
         }
@@ -263,6 +264,7 @@ FocusScope {
         }
 
         HsButton {
+            night: true
             focusPolicy: Qt.TabFocus
             kind: "overlay"
             implicitHeight: 36
@@ -286,7 +288,7 @@ FocusScope {
                 Text {
                     Layout.fillWidth: true
                     text: root.title
-                    color: Theme.textPrimary
+                    color: Theme.night.textPrimary
                     font.pixelSize: 14
                     font.weight: Font.DemiBold
                     elide: Text.ElideMiddle
@@ -297,7 +299,7 @@ FocusScope {
                 Text {
                     visible: preview.imageDescription !== ""
                     text: preview.imageDescription
-                    color: Theme.textBody
+                    color: Theme.night.textBody
                     font.family: Theme.monoFamily
                     font.pixelSize: 12
                 }
@@ -307,7 +309,7 @@ FocusScope {
                 Text {
                     visible: root.position >= 0
                     text: (root.position + 1) + " / " + root.order.length
-                    color: Theme.textSecondary
+                    color: Theme.night.textSecondary
                     font.family: Theme.monoFamily
                     font.pixelSize: 12
                 }
@@ -329,6 +331,7 @@ FocusScope {
                 spacing: 2
 
                 HsButton {
+                    night: true
                     visible: root.assetId !== 0
                     focusPolicy: Qt.TabFocus
                     kind: "ghost"
@@ -336,7 +339,7 @@ FocusScope {
                     implicitWidth: 34
                     iconName: "star"
                     iconFilled: root.favorite
-                    iconColor: root.favorite ? Theme.sun : Theme.textBody
+                    iconColor: root.favorite ? Theme.night.sun : Theme.night.textBody
                     Accessible.name: root.favorite ? "取消收藏" : "收藏"
                     tip: root.favorite ? "取消收藏" : "收藏"
                     onClicked: app.setFavorite(root.assetId, !root.favorite)
@@ -347,6 +350,7 @@ FocusScope {
                     Layout.rightMargin: 2
                 }
                 HsButton {
+                    night: true
                     visible: root.assetId !== 0
                     focusPolicy: Qt.TabFocus
                     kind: "ghost"
@@ -359,6 +363,7 @@ FocusScope {
                     onClicked: root.step(-1)
                 }
                 HsButton {
+                    night: true
                     visible: root.assetId !== 0
                     focusPolicy: Qt.TabFocus
                     kind: "ghost"
@@ -376,12 +381,13 @@ FocusScope {
                     Layout.rightMargin: 2
                 }
                 HsButton {
+                    night: true
                     focusPolicy: Qt.TabFocus
                     kind: "ghost"
                     implicitHeight: 28
                     implicitWidth: 32
                     iconName: "eyeOff"
-                    iconColor: Theme.textBody
+                    iconColor: Theme.night.textBody
                     Accessible.name: "隐藏界面浮层"
                     tip: "纯净模式：隐藏界面浮层（H）"
                     onClicked: root.hudHidden = true
@@ -417,7 +423,7 @@ FocusScope {
             Item {
                 implicitWidth: 12
                 implicitHeight: 12
-                readonly property color dotColor: preview.degraded ? Theme.warning : !preview.sharp ? Theme.accent : Theme.good
+                readonly property color dotColor: preview.degraded ? Theme.night.warning : !preview.sharp ? Theme.night.accent : Theme.night.good
                 readonly property bool pulsing: preview.status === PreviewItem.Ready && !preview.sharp && !preview.degraded
 
                 Rectangle {
@@ -486,7 +492,7 @@ FocusScope {
             }
             Text {
                 id: stateText
-                color: preview.degraded ? Theme.warning : Theme.textBody
+                color: preview.degraded ? Theme.night.warning : Theme.night.textBody
                 font.family: Theme.monoFamily
                 font.pixelSize: 11
                 text: preview.status !== PreviewItem.Ready ? ""
@@ -555,14 +561,14 @@ FocusScope {
                     width: mirrorLabel.implicitWidth + 10
                     height: 18
                     radius: 5
-                    color: Theme.scrim
+                    color: Theme.night.scrim
                     opacity: probeHover.hovered ? 0.9 : 0
                     Behavior on opacity { NumberAnimation { duration: 150 } }
                     Text {
                         id: mirrorLabel
                         anchors.centerIn: parent
                         text: "镜面"
-                        color: Theme.onImageBody
+                        color: Theme.night.onImageBody
                         font.pixelSize: 11
                     }
                 }
@@ -582,14 +588,14 @@ FocusScope {
                     width: matteLabel.implicitWidth + 10
                     height: 18
                     radius: 5
-                    color: Theme.scrim
+                    color: Theme.night.scrim
                     opacity: probeHover.hovered ? 0.9 : 0
                     Behavior on opacity { NumberAnimation { duration: 150 } }
                     Text {
                         id: matteLabel
                         anchors.centerIn: parent
                         text: "灰球"
-                        color: Theme.onImageBody
+                        color: Theme.night.onImageBody
                         font.pixelSize: 11
                     }
                 }
@@ -625,7 +631,7 @@ FocusScope {
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.fovText
-                color: Theme.textBody
+                color: Theme.night.textBody
                 font.family: Theme.monoFamily
                 font.pixelSize: 11
             }
@@ -657,7 +663,7 @@ FocusScope {
 
             Text {
                 text: "键盘快捷键"
-                color: Theme.textPrimary
+                color: Theme.night.textPrimary
                 font.pixelSize: 12
                 font.weight: Font.DemiBold
                 Layout.bottomMargin: 2
@@ -677,12 +683,12 @@ FocusScope {
                     Text {
                         Layout.fillWidth: true
                         text: modelData.label
-                        color: Theme.textSecondary
+                        color: Theme.night.textSecondary
                         font.pixelSize: 12
                     }
                     Text {
                         text: modelData.key
-                        color: Theme.textPrimary
+                        color: Theme.night.textPrimary
                         font.family: Theme.monoFamily
                         font.pixelSize: 11
                     }
@@ -721,9 +727,9 @@ FocusScope {
                 implicitWidth: 128
                 implicitHeight: 38
                 radius: 9
-                color: Theme.dark ? "#70000000" : "#14000000"
+                color: "#70000000"
                 border.width: 1
-                border.color: Theme.line
+                border.color: Theme.night.line
 
                 Rectangle {
                     x: preview.panorama ? 65 : 3
@@ -731,7 +737,7 @@ FocusScope {
                     width: 60
                     height: 32
                     radius: Theme.radiusSmall
-                    color: Theme.accent
+                    color: Theme.night.accent
 
                     Behavior on x {
                         NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
@@ -757,9 +763,9 @@ FocusScope {
 
                             background: Rectangle {
                                 radius: Theme.radiusSmall
-                                color: !modeBtn.on && modeBtn.hovered ? Theme.overlayControl : "transparent"
+                                color: !modeBtn.on && modeBtn.hovered ? Theme.night.overlayControl : "transparent"
                                 border.width: modeBtn.visualFocus ? 1 : 0
-                                border.color: Theme.accent
+                                border.color: Theme.night.accent
 
                                 Behavior on color {
                                     ColorAnimation { duration: 110 }
@@ -769,8 +775,8 @@ FocusScope {
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
                                 text: modeBtn.modelData.text
-                                color: modeBtn.on ? Theme.inkOnAccent
-                                    : modeBtn.hovered ? Theme.textPrimary : Theme.textBody
+                                color: modeBtn.on ? Theme.night.inkOnAccent
+                                    : modeBtn.hovered ? Theme.night.textPrimary : Theme.night.textBody
                                 font.weight: modeBtn.on ? Font.DemiBold : Font.Normal
 
                                 Behavior on color {
@@ -795,12 +801,12 @@ FocusScope {
                     spacing: 8
                     Text {
                         text: "曝光"
-                        color: Theme.textSecondary
+                        color: Theme.night.textSecondary
                         font.pixelSize: 12
                     }
                     Text {
                         text: root.exposureText
-                        color: Math.abs(preview.exposure) < 0.01 ? Theme.textPrimary : Theme.sun
+                        color: Math.abs(preview.exposure) < 0.01 ? Theme.night.textPrimary : Theme.night.sun
                         font.family: Theme.monoFamily
                         font.pixelSize: 15
                         font.weight: Font.DemiBold
@@ -811,7 +817,7 @@ FocusScope {
                     Text {
                         visible: preview.status === PreviewItem.Ready && !autoExposure.checked
                         text: "自动建议 " + (preview.autoExposureValue >= 0 ? "+" : "−") + Math.abs(preview.autoExposureValue).toFixed(1) + " EV"
-                        color: Theme.textSecondary
+                        color: Theme.night.textSecondary
                         font.family: Theme.monoFamily
                         font.pixelSize: 11
                     }
@@ -842,6 +848,7 @@ FocusScope {
                 Accessible.name: "自动曝光"
 
                 HsToolTip {
+                    night: true
                     parent: autoExposure
                     visible: autoExposure.hovered
                     text: "自动曝光（A）"
@@ -859,23 +866,23 @@ FocusScope {
                             width: 7
                             height: 7
                             radius: 4
-                            color: autoExposure.checked ? Theme.accent : Theme.textSecondary
+                            color: autoExposure.checked ? Theme.night.accent : Theme.night.textSecondary
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: "自动"
-                            color: autoExposure.checked ? Theme.accentInk : Theme.textBody
+                            color: autoExposure.checked ? Theme.night.accentInk : Theme.night.textBody
                             font.weight: autoExposure.checked ? Font.DemiBold : Font.Normal
                         }
                     }
                 }
                 background: Rectangle {
                     radius: Theme.radius
-                    color: autoExposure.checked ? Theme.accentSoft
-                        : autoExposure.hovered ? Theme.overlayControlHover : Theme.overlayControl
+                    color: autoExposure.checked ? Theme.night.accentSoft
+                        : autoExposure.hovered ? Theme.night.overlayControlHover : Theme.night.overlayControl
                     border.width: 1
-                    border.color: autoExposure.visualFocus ? Theme.accent
-                        : autoExposure.checked ? Theme.accentLine : Theme.overlayBorder
+                    border.color: autoExposure.visualFocus ? Theme.night.accent
+                        : autoExposure.checked ? Theme.night.accentLine : Theme.night.overlayBorder
 
                     Behavior on color {
                         ColorAnimation { duration: 110 }
@@ -888,6 +895,7 @@ FocusScope {
             }
 
             HsComboBox {
+                night: true
                 focusPolicy: Qt.TabFocus
                 overlay: true
                 Layout.preferredWidth: 116
@@ -901,6 +909,7 @@ FocusScope {
                 Component.onCompleted: preview.toneMapping = Number(app.preference("toneMapping", "0"))
             }
             HsButton {
+                night: true
                 focusPolicy: Qt.TabFocus
                 kind: "overlayCtrl"
                 implicitHeight: 36
@@ -908,6 +917,7 @@ FocusScope {
                 onClicked: preview.resetView()
             }
             HsButton {
+                night: true
                 focusPolicy: Qt.TabFocus
                 kind: "overlayCtrl"
                 implicitHeight: 36
@@ -924,9 +934,9 @@ FocusScope {
                 implicitWidth: 32
                 implicitHeight: 32
                 radius: 16
-                color: helpHover.hovered ? Theme.overlayControlHover : Theme.overlayControl
+                color: helpHover.hovered ? Theme.night.overlayControlHover : Theme.night.overlayControl
                 border.width: 1
-                border.color: helpHover.hovered ? Theme.borderStrong : Theme.overlayBorder
+                border.color: helpHover.hovered ? Theme.night.borderStrong : Theme.night.overlayBorder
 
                 Behavior on color {
                     ColorAnimation { duration: 110 }
@@ -936,7 +946,7 @@ FocusScope {
                     anchors.centerIn: parent
                     name: "help"
                     size: 15
-                    color: helpHover.hovered ? Theme.textPrimary : Theme.textSecondary
+                    color: helpHover.hovered ? Theme.night.textPrimary : Theme.night.textSecondary
                 }
                 HoverHandler {
                     id: helpHover

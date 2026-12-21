@@ -765,6 +765,22 @@ int runInterfaceSelfTest(QGuiApplication &app)
         bench.wait(300);
     }
 
+    // --- Thumbnails are as wide as the size slider says, not a share of the row ---
+    {
+        QQuickItem *view = bench.item("assetGridView");
+        const QVariant before = Bench::read(library, "tileSize");
+        const auto cellAt = [&](int size) {
+            QQmlProperty::write(library, "tileSize", size);
+            bench.wait(50);
+            return Bench::read(view, "cellWidth").toInt();
+        };
+        check(view && cellAt(250) == 250 && cellAt(257) == 257 && cellAt(263) == 263,
+              "a small change of the size slider changes the thumbnails by as much");
+        check(view && view->x() >= 12 && view->x() + view->width() <= library->width(),
+              "and the rows stay inside the page");
+        QQmlProperty::write(library, "tileSize", before);
+    }
+
     QTextStream(bench.failures ? stderr : stdout)
         << (bench.failures ? "interface test FAILED\n" : "interface test passed\n");
     Q_UNUSED(app)
