@@ -271,7 +271,7 @@ ColumnLayout {
                         width: 20
                         height: 20
                         radius: 10
-                        color: "#b00c0d10"
+                        color: Theme.scrim
                         opacity: restore.hovered ? 0.92 : 0
 
                         Behavior on opacity {
@@ -282,7 +282,7 @@ ColumnLayout {
                             anchors.centerIn: parent
                             name: "refresh"
                             size: 11
-                            color: Theme.textPrimary
+                            color: Theme.onImage
                         }
                     }
                 }

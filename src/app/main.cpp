@@ -5,7 +5,9 @@
 #include "self_test.h"
 #include "single_instance.h"
 #include "thumbnail_worker.h"
+#include <QColor>
 #include <QCoreApplication>
+#include <QEvent>
 #include <QFileInfo>
 #include <QFont>
 #include <QGuiApplication>
@@ -49,22 +51,53 @@ void reportAlreadyRunning()
 #endif
 }
 
+// Tells the window when the application as a whole is asked to quit, which
+// reaches it as the same close request as a click on its close button.
+class QuitWatcher : public QObject
+{
+public:
+    explicit QuitWatcher(QQuickWindow *window)
+        : QObject(window)
+        , window_(window)
+    {
+    }
+
+    void mark() const
+    {
+        window_->setProperty("quitting", true);
+    }
+
+protected:
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        if (event->type() == QEvent::Quit)
+            mark();
+        return false;
+    }
+
+private:
+    QQuickWindow *window_;
+};
+
 #ifdef Q_OS_WIN
-// Matches the native Windows 11 title bar to Theme.panel (#131417) while
-// keeping native snap layouts, shadows and resizing intact. Harmlessly ignored
-// on older Windows builds that do not recognise these DWM attributes.
-void applyDarkTitleBar(QQuickWindow *window)
+// Matches the native Windows 11 title bar to the window's theme (Main.qml's
+// darkTheme and captionColor) while keeping native snap layouts, shadows and
+// resizing intact. Harmlessly ignored on older Windows builds that do not
+// recognise these DWM attributes.
+void applyTitleBar(QQuickWindow *window)
 {
     if (!window || QGuiApplication::platformName() != QLatin1String("windows"))
         return;
     HWND hwnd = reinterpret_cast<HWND>(window->winId());
     if (!hwnd)
         return;
-    const BOOL dark = TRUE;
+    // Also decides whether the caption text and buttons are light or dark.
+    const BOOL dark = window->property("darkTheme").toBool() ? TRUE : FALSE;
     constexpr DWORD kImmersiveDarkMode = 20;
     constexpr DWORD kCaptionColor = 35;
     DwmSetWindowAttribute(hwnd, kImmersiveDarkMode, &dark, sizeof(dark));
-    const COLORREF caption = RGB(0x13, 0x14, 0x17);
+    const QColor color = window->property("captionColor").value<QColor>();
+    const COLORREF caption = RGB(color.red(), color.green(), color.blue());
     DwmSetWindowAttribute(hwnd, kCaptionColor, &caption, sizeof(caption));
 }
 #endif
@@ -94,6 +127,7 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
     app.setWindowIcon(QIcon(QStringLiteral(":/icons/HDRShelf.ico")));
     QQuickStyle::setStyle("Basic");
+    // The default theme; Theme.qml switches this when another one is chosen.
     app.styleHints()->setColorScheme(Qt::ColorScheme::Dark);
     // The system's interface font at a fixed size, so layouts match everywhere.
     QFont font = app.font();
@@ -161,6 +195,10 @@ int main(int argc, char **argv)
     if (const qsizetype index = app.arguments().indexOf("--add-folder"); index > 0 && index + 1 < app.arguments().size())
         controller.addFolder(QUrl::fromLocalFile(app.arguments().at(index + 1)));
 
+    // --theme dark|light|system: scripted runs review a colour mode this way.
+    if (const qsizetype index = app.arguments().indexOf("--theme"); index > 0 && index + 1 < app.arguments().size())
+        controller.setPreference("theme", app.arguments().at(index + 1));
+
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("app", &controller);
     engine.rootContext()->setContextProperty("files", &files);
@@ -168,8 +206,21 @@ int main(int argc, char **argv)
     engine.loadFromModule("HDRShelf", "Main");
     if (engine.rootObjects().isEmpty())
         return 1;
+    if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst())) {
+        auto *watcher = new QuitWatcher(window);
+        app.installEventFilter(watcher);
+        // Signing out or shutting down asks the windows to close as well.
+        QObject::connect(&app, &QGuiApplication::commitDataRequest, watcher, [watcher] { watcher->mark(); });
+    }
 #ifdef Q_OS_WIN
-    applyDarkTitleBar(qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst()));
+    if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst())) {
+        applyTitleBar(window);
+        // The window's colour changes with the theme. Its other properties may
+        // still be settling at that moment, so they are read one turn later.
+        QObject::connect(window, &QQuickWindow::colorChanged, window, [window] {
+            QTimer::singleShot(0, window, [window] { applyTitleBar(window); });
+        });
+    }
 #endif
     // Started a second time: come to the front, and open the file it was started with.
     QObject::connect(&instance, &hdr::SingleInstance::activated, &app, [&engine](const QString &file) {

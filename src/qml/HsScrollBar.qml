@@ -12,7 +12,7 @@ ScrollBar {
         implicitWidth: 7
         implicitHeight: 7
         radius: 4
-        color: root.pressed ? "#66ffffff" : root.hovered ? "#42ffffff" : "#22ffffff"
+        color: Theme.veil(root.pressed ? 0.4 : root.hovered ? 0.26 : 0.14)
         opacity: root.policy === ScrollBar.AlwaysOn || root.size < 1 ? (root.hovered || root.pressed ? 1 : 0.85) : 0
 
         Behavior on color {

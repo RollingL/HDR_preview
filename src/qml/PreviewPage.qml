@@ -555,14 +555,14 @@ FocusScope {
                     width: mirrorLabel.implicitWidth + 10
                     height: 18
                     radius: 5
-                    color: "#b00c0d10"
+                    color: Theme.scrim
                     opacity: probeHover.hovered ? 0.9 : 0
                     Behavior on opacity { NumberAnimation { duration: 150 } }
                     Text {
                         id: mirrorLabel
                         anchors.centerIn: parent
                         text: "镜面"
-                        color: Theme.textBody
+                        color: Theme.onImageBody
                         font.pixelSize: 11
                     }
                 }
@@ -582,14 +582,14 @@ FocusScope {
                     width: matteLabel.implicitWidth + 10
                     height: 18
                     radius: 5
-                    color: "#b00c0d10"
+                    color: Theme.scrim
                     opacity: probeHover.hovered ? 0.9 : 0
                     Behavior on opacity { NumberAnimation { duration: 150 } }
                     Text {
                         id: matteLabel
                         anchors.centerIn: parent
                         text: "灰球"
-                        color: Theme.textBody
+                        color: Theme.onImageBody
                         font.pixelSize: 11
                     }
                 }
@@ -721,7 +721,7 @@ FocusScope {
                 implicitWidth: 128
                 implicitHeight: 38
                 radius: 9
-                color: "#70000000"
+                color: Theme.dark ? "#70000000" : "#14000000"
                 border.width: 1
                 border.color: Theme.line
 

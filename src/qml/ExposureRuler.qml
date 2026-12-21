@@ -59,7 +59,7 @@ Item {
             y: root.height - height
             width: isZero ? 1.5 : 1
             height: major ? 11 : whole ? 7.5 : 4.5
-            color: isZero ? "#c8ffffff" : major ? "#75ffffff" : whole ? "#42ffffff" : "#24ffffff"
+            color: Theme.veil(isZero ? 0.78 : major ? 0.46 : whole ? 0.26 : 0.14)
         }
     }
 
@@ -103,7 +103,7 @@ Item {
         x: Math.max(0, Math.min(root.width - width, root.valueX - width / 2))
         y: root.dragging ? -height - 28 : -height - 22
         radius: Theme.radiusSmall
-        color: "#ee15181e"
+        color: Theme.raised
         border.width: 1
         border.color: Theme.accentLine
         opacity: root.dragging ? 1 : 0

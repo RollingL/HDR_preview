@@ -76,13 +76,13 @@ Button {
             : root.kind === "danger"
                 ? (root.down ? Qt.darker(Theme.danger, 1.14) : root.hovered ? Qt.lighter(Theme.danger, 1.07) : Theme.danger)
             : root.kind === "dangerSoft"
-                ? (root.down ? "#3cf0625b" : root.hovered ? "#30f0625b" : Theme.dangerSoft)
+                ? (root.down ? Qt.alpha(Theme.danger, 0.24) : root.hovered ? Qt.alpha(Theme.danger, 0.19) : Theme.dangerSoft)
             : root.kind === "tinted"
-                ? (root.down ? "#38f0b354" : root.hovered ? "#2ef0b354" : Theme.accentSoft)
+                ? (root.down ? Qt.alpha(Theme.accent, 0.24) : root.hovered ? Qt.alpha(Theme.accent, 0.2) : Theme.accentSoft)
             : root.kind === "overlay"
                 ? (root.down ? Theme.pressed : root.hovered ? Theme.overlayHover : Theme.overlay)
             : root.kind === "overlayCtrl"
-                ? (root.down ? "#30ffffff" : root.hovered ? Theme.overlayControlHover : Theme.overlayControl)
+                ? (root.down ? Theme.veil(0.19) : root.hovered ? Theme.overlayControlHover : Theme.overlayControl)
             : root.kind === "ghost"
                 ? (root.down ? Theme.pressed : root.hovered ? Theme.hover : "transparent")
             : root.down ? Theme.pressed : root.hovered ? Theme.raised : Theme.field

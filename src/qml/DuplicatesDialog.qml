@@ -149,7 +149,7 @@ HsDialog {
                         Layout.fillWidth: true
                         implicitHeight: 32
                         radius: Theme.radius + 2
-                        color: "#0affffff"
+                        color: Theme.veil(0.04)
 
                         // Square off bottom corners where the header meets the rows.
                         Rectangle {

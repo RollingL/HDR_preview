@@ -3,13 +3,13 @@ import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import QtQuick.Layouts
 
-// The things that are set once rather than while working, on four pages:
-// shared assets, library, data, about. View choices (grid or list, thumbnail
+// The things that are set once rather than while working, on five pages:
+// appearance, shared assets, library, data, about. View choices (grid or list, thumbnail
 // size, tone mapping) are simply remembered where they are made.
 HsDialog {
     id: root
 
-    // Which page shows: 0 shared assets, 1 library, 2 data, 3 about.
+    // Which page shows: 0 appearance, 1 shared assets, 2 library, 3 data, 4 about.
     property int page: 0
 
     width: Math.min(780, Overlay.overlay ? Overlay.overlay.width - 60 : 780)
@@ -160,6 +160,98 @@ HsDialog {
         }
     }
 
+    // One of the three colour modes: a miniature of the window and its name.
+    component ThemeChoice: AbstractButton {
+        id: choice
+        property string mode
+        readonly property bool chosen: Theme.mode === mode
+        // The miniature shows what the mode looks like, whatever is active now.
+        readonly property bool looksDark: mode === "dark"
+            || (mode === "system" && Qt.styleHints.colorScheme !== Qt.ColorScheme.Light)
+
+        objectName: "themeChoice-" + mode
+        implicitHeight: 112
+        focusPolicy: Qt.TabFocus
+        Accessible.name: text
+        onClicked: {
+            Theme.mode = mode
+            app.setPreference("theme", mode)
+        }
+        HoverHandler {
+            cursorShape: Qt.PointingHandCursor
+        }
+
+        background: Rectangle {
+            radius: Theme.radius
+            color: choice.chosen ? Theme.accentSoft : choice.hovered ? Theme.hover : "transparent"
+            border.width: 1
+            border.color: choice.visualFocus ? Theme.accent : choice.chosen ? Theme.accentLine : Theme.fieldLine
+        }
+        contentItem: ColumnLayout {
+            spacing: 8
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.margins: 4
+                Layout.bottomMargin: 0
+                radius: 5
+                clip: true
+                color: choice.looksDark ? "#0c0d0f" : "#ffffff"
+                border.width: 1
+                border.color: Theme.fieldLine
+
+                Rectangle {
+                    x: 1
+                    y: 1
+                    width: Math.round(parent.width * 0.26)
+                    height: parent.height - 2
+                    radius: 4
+                    color: choice.looksDark ? "#17191d" : "#eceef1"
+                }
+                Row {
+                    x: Math.round(parent.width * 0.26) + 9
+                    y: 10
+                    spacing: 6
+                    Repeater {
+                        model: ["#5b9bea", "#e8c75a", "#b987c9"]
+                        Rectangle {
+                            required property string modelData
+                            width: 26
+                            height: 15
+                            radius: 3
+                            color: modelData
+                            opacity: 0.85
+                        }
+                    }
+                }
+                Rectangle {
+                    x: Math.round(parent.width * 0.26) + 9
+                    y: 34
+                    width: 58
+                    height: 4
+                    radius: 2
+                    color: choice.looksDark ? "#2a2d35" : "#d5d8df"
+                }
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.bottomMargin: 6
+                spacing: 5
+                Icon {
+                    visible: choice.chosen
+                    name: "check"
+                    size: 12
+                    color: Theme.accentInk
+                }
+                Text {
+                    text: choice.text
+                    color: choice.chosen ? Theme.accentInk : Theme.textBody
+                    font.weight: choice.chosen ? Font.DemiBold : Font.Normal
+                }
+            }
+        }
+    }
+
     component PageTitle: Text {
         Layout.bottomMargin: 8
         color: Theme.textPrimary
@@ -201,7 +293,7 @@ HsDialog {
                     font.letterSpacing: 0.6
                 }
                 Repeater {
-                    model: [{ icon: "shared", text: "公用素材" }, { icon: "grid", text: "图库" },
+                    model: [{ icon: "sun", text: "外观" }, { icon: "shared", text: "公用素材" }, { icon: "grid", text: "图库" },
                             { icon: "database", text: "数据" }, { icon: "info", text: "关于" }]
                     SidebarItem {
                         required property var modelData
@@ -265,6 +357,37 @@ HsDialog {
                 anchors.margins: 24
                 anchors.topMargin: 22
                 currentIndex: root.page
+
+                // --- Appearance ---
+                ColumnLayout {
+                    spacing: 12
+                    PageTitle {
+                        text: "外观"
+                    }
+                    SettingCard {
+                        Setting {
+                            title: "界面颜色"
+                            hint: "“跟随系统”会随 Windows 的深色、浅色设置自动切换。预览图片时背景始终是深色，方便看清画面。"
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 10
+                            Repeater {
+                                model: [{ mode: "dark", text: "深色" }, { mode: "light", text: "浅色" },
+                                        { mode: "system", text: "跟随系统" }]
+                                ThemeChoice {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    mode: modelData.mode
+                                    text: modelData.text
+                                }
+                            }
+                        }
+                    }
+                    Item {
+                        Layout.fillHeight: true
+                    }
+                }
 
                 // --- Shared assets ---
                 ColumnLayout {
