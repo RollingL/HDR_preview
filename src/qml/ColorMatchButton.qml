@@ -258,7 +258,7 @@ Item {
                             radius: 4
                             color: app.matchingColor ? app.matchColor : "transparent"
                             border.width: 1
-                            border.color: "#38ffffff"
+                            border.color: Theme.veil(0.22)
                         }
                         Text {
                             text: app.matchingColor

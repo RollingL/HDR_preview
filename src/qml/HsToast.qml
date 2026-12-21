@@ -8,14 +8,14 @@ Item {
 
     property string message: ""
     property string iconName: "check"
-    property color accentColor: Theme.good
+    property color accentColor: Theme.night.good
     property int duration: 1650
     property bool active: false
 
     function show(text, icon, color) {
         message = text
         iconName = icon !== undefined && icon !== "" ? icon : "check"
-        accentColor = color !== undefined ? color : Theme.good
+        accentColor = color !== undefined ? color : Theme.night.good
         active = true
         hideTimer.restart()
     }
@@ -44,9 +44,9 @@ Item {
         implicitWidth: contentRow.implicitWidth + 24
         implicitHeight: 34
         radius: 10
-        color: Theme.overlay
+        color: Theme.night.overlay
         border.width: 1
-        border.color: Theme.borderStrong
+        border.color: Theme.night.borderStrong
 
         Behavior on opacity {
             NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
@@ -75,7 +75,7 @@ Item {
             }
             Text {
                 text: root.message
-                color: Theme.textPrimary
+                color: Theme.night.textPrimary
                 font.pixelSize: 12
                 font.weight: Font.Medium
             }

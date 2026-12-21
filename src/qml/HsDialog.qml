@@ -40,7 +40,7 @@ Dialog {
     // (or the preview that opened meanwhile) focused in between.
 
     Overlay.modal: Rectangle {
-        color: "#aa000000"
+        color: Theme.dark ? "#aa000000" : "#70000000"
     }
 
     background: Rectangle {

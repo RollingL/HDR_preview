@@ -14,6 +14,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSqlDatabase>
+#include <QStyleHints>
 #include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QTextStream>
@@ -725,6 +726,59 @@ int runInterfaceSelfTest(QGuiApplication &app)
         bench.key(Qt::Key_Escape);
         bench.wait(500);
         controller.showScope("all");
+    }
+
+    // --- The window's close button leaves the preview, it does not quit ---
+    {
+        QMetaObject::invokeMethod(window, "openAsset", Q_ARG(QVariant, orange));
+        bench.wait(400);
+        check(preview->isEnabled(), "the preview is open");
+        window->close();
+        bench.wait(400);
+        check(window->isVisible() && !preview->isEnabled() && library->isEnabled(),
+              "closing the window from the preview goes back to the library");
+    }
+
+    // --- Colour modes: chosen in the settings, applied at once, remembered ---
+    {
+        const auto dark = [&] { return window->property("darkTheme").toBool(); };
+        const auto choose = [&](const char *mode) {
+            QQuickItem *choice = bench.item(QString("themeChoice-") + mode);
+            if (choice)
+                bench.click(Bench::centre(choice));
+            bench.wait(100);
+            return choice != nullptr;
+        };
+        const QColor darkCanvas = window->color();
+        check(dark(), "the interface starts dark");
+        QMetaObject::invokeMethod(window, "showForReview", Q_ARG(QVariant, "settings0"));
+        bench.wait(300);
+        check(choose("light") && !dark() && window->color() != darkCanvas && window->color().lightness() > 200,
+              "choosing the light mode repaints the window at once");
+        check(controller.preference("theme") == "light", "and the choice is remembered");
+        // No real desktop here, so only that it follows what Qt reports.
+        check(choose("system") && controller.preference("theme") == "system"
+              && dark() == (QGuiApplication::styleHints()->colorScheme() != Qt::ColorScheme::Light),
+              "following the system uses the system's colour scheme");
+        check(choose("dark") && dark() && window->color() == darkCanvas, "the dark mode comes back unchanged");
+        bench.key(Qt::Key_Escape);
+        bench.wait(300);
+    }
+
+    // --- Thumbnails are as wide as the size slider says, not a share of the row ---
+    {
+        QQuickItem *view = bench.item("assetGridView");
+        const QVariant before = Bench::read(library, "tileSize");
+        const auto cellAt = [&](int size) {
+            QQmlProperty::write(library, "tileSize", size);
+            bench.wait(50);
+            return Bench::read(view, "cellWidth").toInt();
+        };
+        check(view && cellAt(250) == 250 && cellAt(257) == 257 && cellAt(263) == 263,
+              "a small change of the size slider changes the thumbnails by as much");
+        check(view && view->x() >= 12 && view->x() + view->width() <= library->width(),
+              "and the rows stay inside the page");
+        QQmlProperty::write(library, "tileSize", before);
     }
 
     QTextStream(bench.failures ? stderr : stdout)

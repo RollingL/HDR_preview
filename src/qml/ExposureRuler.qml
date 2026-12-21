@@ -35,7 +35,7 @@ Item {
         y: root.height - 10
         width: Math.abs(root.valueX - root.zeroX)
         height: 10
-        color: Theme.accentSoft
+        color: Theme.night.accentSoft
     }
     Rectangle {
         visible: Math.abs(root.clamped) > 0.04
@@ -44,7 +44,7 @@ Item {
         width: Math.abs(root.valueX - root.zeroX)
         height: 2
         radius: 1
-        color: Theme.accent
+        color: Theme.night.accent
     }
 
     // Half-stop, whole-stop, 5-EV major, and bright 0-EV anchor ticks.
@@ -59,7 +59,7 @@ Item {
             y: root.height - height
             width: isZero ? 1.5 : 1
             height: major ? 11 : whole ? 7.5 : 4.5
-            color: isZero ? "#c8ffffff" : major ? "#75ffffff" : whole ? "#42ffffff" : "#24ffffff"
+            color: Theme.night.veil(isZero ? 0.78 : major ? 0.46 : whole ? 0.26 : 0.14)
         }
     }
 
@@ -70,7 +70,7 @@ Item {
             x: root.positionOf(modelData) - width / 2
             y: 0
             text: (modelData > 0 ? "+" : modelData < 0 ? "−" : "") + Math.abs(modelData)
-            color: modelData === 0 ? Theme.textBody : Theme.textSecondary
+            color: modelData === 0 ? Theme.night.textBody : Theme.night.textSecondary
             font.family: Theme.monoFamily
             font.pixelSize: 10
         }
@@ -83,7 +83,7 @@ Item {
         width: 7
         height: 19
         radius: 3.5
-        color: Theme.accentGlow
+        color: Theme.night.accentGlow
     }
     Rectangle {
         x: root.valueX - 1.5
@@ -91,7 +91,7 @@ Item {
         width: 3
         height: 18
         radius: 1.5
-        color: Theme.sun
+        color: Theme.night.sun
     }
 
     // Live EV callout pill floating above the bottom dock while dragging the ruler.
@@ -103,9 +103,9 @@ Item {
         x: Math.max(0, Math.min(root.width - width, root.valueX - width / 2))
         y: root.dragging ? -height - 28 : -height - 22
         radius: Theme.radiusSmall
-        color: "#ee15181e"
+        color: Theme.night.raised
         border.width: 1
-        border.color: Theme.accentLine
+        border.color: Theme.night.accentLine
         opacity: root.dragging ? 1 : 0
         visible: opacity > 0.01
 
@@ -120,7 +120,7 @@ Item {
             id: evBubbleText
             anchors.centerIn: parent
             text: (root.clamped >= 0 ? "+" : "−") + Math.abs(root.clamped).toFixed(2) + " EV"
-            color: Theme.sun
+            color: Theme.night.sun
             font.family: Theme.monoFamily
             font.pixelSize: 12
             font.weight: Font.DemiBold

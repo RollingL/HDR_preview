@@ -75,7 +75,7 @@ qt_add_executable(HDRShelf WIN32
   src/app/single_instance.cpp
   src/app/single_instance.h
 )
-set(qml_files AssetGrid Chip ColorMatchButton ColorWheel CustomColorPicker Compass DetailPanel DuplicatesDialog ExposureRuler HsButton HsCheckBox HsComboBox HsDialog HsMenu HsMenuItem HsMenuSeparator HsMessage HsProgressBar HsScrollBar HsSlider HsTextField HsToast HsToolTip Icon LibraryPage LightBall Main NameDialog PreviewPage SettingsDialog Sidebar SidebarItem Theme)
+set(qml_files AssetGrid Chip ColorMatchButton ColorSet ColorWheel CustomColorPicker Compass DetailPanel DuplicatesDialog ExposureRuler HsButton HsCheckBox HsComboBox HsDialog HsMenu HsMenuItem HsMenuSeparator HsMessage HsProgressBar HsScrollBar HsSlider HsTextField HsToast HsToolTip Icon LibraryPage LightBall Main NameDialog PreviewPage SettingsDialog Sidebar SidebarItem Theme)
 list(TRANSFORM qml_files PREPEND src/qml/)
 list(TRANSFORM qml_files APPEND .qml)
 list(APPEND qml_files src/qml/IconPaths.js)

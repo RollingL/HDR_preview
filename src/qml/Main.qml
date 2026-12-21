@@ -50,7 +50,20 @@ ApplicationWindow {
 
     // Set once the user chose to quit although a note could not be saved.
     property bool closeAnyway: false
+    // Set by main.cpp while the whole application is asked to quit (restart,
+    // signing out of Windows): then the window must not hold it up.
+    property bool quitting: false
     onClosing: close => {
+        const userClosed = !quitting
+        quitting = false
+        // The window's close button sits where a "leave this picture" button
+        // would be, so from the preview it goes back to the library; closing
+        // the library is what quits.
+        if (userClosed && pages.currentIndex === 1) {
+            close.accepted = false
+            closePreview()
+            return
+        }
         libraryPage.savePending()
         if (!closeAnyway && !libraryPage.saveNotes()) {
             close.accepted = false
@@ -100,7 +113,13 @@ ApplicationWindow {
     palette.toolTipBase: Theme.raised
     palette.toolTipText: Theme.textPrimary
 
+    // Read by main.cpp to keep the native Windows title bar in step.
+    readonly property bool darkTheme: Theme.dark
+    readonly property color captionColor: Theme.panel
+
     Component.onCompleted: {
+        const mode = app.preference("theme", "dark")
+        Theme.mode = mode === "light" || mode === "system" ? mode : "dark"
         if (initialSource.toString() !== "")
             openFile(initialSource)
     }

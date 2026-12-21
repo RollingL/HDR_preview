@@ -8,6 +8,9 @@ ComboBox {
 
     property bool active: false
     property bool overlay: false
+    // On the preview page: keep the dark colours in the light mode too.
+    property bool night: false
+    readonly property ColorSet tone: night ? Theme.night : Theme
 
     implicitHeight: Theme.controlHeight
     leftPadding: 11
@@ -16,7 +19,7 @@ ComboBox {
     contentItem: Text {
         text: root.displayText
         font: root.font
-        color: !root.enabled ? Theme.textSecondary : root.active ? Theme.accentInk : Theme.textBody
+        color: !root.enabled ? root.tone.textSecondary : root.active ? root.tone.accentInk : root.tone.textBody
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
     }
@@ -27,7 +30,7 @@ ComboBox {
         name: "forward"
         rotation: root.popup.visible ? 270 : 90
         size: 10
-        color: root.active ? Theme.accentInk : Theme.textSecondary
+        color: root.active ? root.tone.accentInk : root.tone.textSecondary
 
         Behavior on rotation {
             NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
@@ -51,7 +54,7 @@ ComboBox {
                 width: 4
                 height: 4
                 radius: 2
-                color: Theme.accent
+                color: root.tone.accent
                 opacity: root.currentIndex === entry.index ? 1 : 0
             }
             Text {
@@ -59,7 +62,7 @@ ComboBox {
                 width: Math.max(0, entry.width - 32)
                 text: root.textRole ? entry.modelData[root.textRole] : entry.modelData
                 font: root.font
-                color: root.currentIndex === entry.index ? Theme.accentInk : Theme.textPrimary
+                color: root.currentIndex === entry.index ? root.tone.accentInk : root.tone.textPrimary
                 verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
             }
@@ -67,8 +70,8 @@ ComboBox {
 
         background: Rectangle {
             radius: Theme.radiusSmall
-            color: entry.hovered || root.highlightedIndex === entry.index ? Theme.pressed
-                : root.currentIndex === entry.index ? Theme.accentSoft : "transparent"
+            color: entry.hovered || root.highlightedIndex === entry.index ? root.tone.pressed
+                : root.currentIndex === entry.index ? root.tone.accentSoft : "transparent"
         }
     }
 
@@ -110,22 +113,22 @@ ComboBox {
 
         background: Rectangle {
             radius: Theme.radius + 2
-            color: Theme.raised
+            color: root.tone.raised
             border.width: 1
-            border.color: Theme.borderStrong
+            border.color: root.tone.borderStrong
         }
     }
 
     background: Rectangle {
         radius: Theme.radius
-        color: root.active ? Theme.accentSoft
-            : root.overlay ? (root.hovered ? Theme.overlayControlHover : Theme.overlayControl)
-            : root.hovered ? Theme.raised : Theme.field
+        color: root.active ? root.tone.accentSoft
+            : root.overlay ? (root.hovered ? root.tone.overlayControlHover : root.tone.overlayControl)
+            : root.hovered ? root.tone.raised : root.tone.field
         border.width: 1
-        border.color: root.visualFocus ? Theme.accent
-            : root.active ? Theme.accentLine
-            : root.overlay ? Theme.overlayBorder
-            : root.hovered ? Theme.borderStrong : Theme.fieldLine
+        border.color: root.visualFocus ? root.tone.accent
+            : root.active ? root.tone.accentLine
+            : root.overlay ? root.tone.overlayBorder
+            : root.hovered ? root.tone.borderStrong : root.tone.fieldLine
 
         Behavior on color {
             ColorAnimation { duration: 110 }

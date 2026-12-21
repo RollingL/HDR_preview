@@ -245,7 +245,7 @@ Rectangle {
                 visible: !root.many
                 Layout.fillWidth: true
                 implicitHeight: Math.round(width / 2)
-                color: Theme.imageWell
+                color: Theme.thumbWell
 
                 Image {
                     anchors.fill: parent
@@ -298,9 +298,9 @@ Rectangle {
                     width: heroHintRow.implicitWidth + 12
                     height: 19
                     radius: 5
-                    color: "#c80c0d10"
+                    color: Theme.scrim
                     border.width: 1
-                    border.color: "#22ffffff"
+                    border.color: Theme.scrimLine
                     opacity: heroMouse.containsMouse && root.hasAsset && !root.asset.missing ? 1 : 0
                     visible: opacity > 0.01
 
@@ -321,7 +321,7 @@ Rectangle {
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: "双击预览"
-                            color: Theme.textPrimary
+                            color: Theme.onImage
                             font.pixelSize: 10
                         }
                     }
@@ -334,14 +334,14 @@ Rectangle {
                     width: heroBadge.implicitWidth + 12
                     height: 19
                     radius: 5
-                    color: "#c80c0d10"
+                    color: Theme.scrim
                     border.width: 1
-                    border.color: "#22ffffff"
+                    border.color: Theme.scrimLine
                     Text {
                         id: heroBadge
                         anchors.centerIn: parent
                         text: root.hasAsset ? (root.kBadge !== "" ? root.asset.format + " · " + root.kBadge : root.asset.format) : ""
-                        color: Theme.textPrimary
+                        color: Theme.onImage
                         font.family: Theme.monoFamily
                         font.pixelSize: 10
                         font.weight: Font.DemiBold
