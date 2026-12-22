@@ -66,7 +66,7 @@ gh workflow run windows.yml --ref <分支名>
 src/        程序源码（core、decode、app、qml、shaders）
 tests/      自动化测试
 legacy/     0.5.x 旧版源码和测试，只作移植参考，不构建
-assets/     Lucide 图标（ISC 许可）
+assets/     arc/ 是应用图标和色盘图，icons/ 是旧版用的 Lucide 图标（ISC 许可）
 scripts/    构建、打包脚本和 Mac 依赖锁
 docs/       文档
 .github/    Windows CI
