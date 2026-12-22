@@ -5,6 +5,7 @@
 #include <memory>
 #include <QElapsedTimer>
 #include <QQuickRhiItem>
+#include <QThreadPool>
 #include <QUrl>
 #include <QtQml/qqmlregistration.h>
 #include <vector>
@@ -139,6 +140,9 @@ private:
     // Set when the image being prepared is no longer wanted, so the background
     // work lets go of its (possibly many gigabytes of) pixels early.
     std::shared_ptr<std::atomic_bool> prepareCancelled_;
+    // Its own threads: the shared ones may be busy with the library's jobs,
+    // which would keep an image that is already read from appearing.
+    QThreadPool preparing_;
     QSize imageSize_;
     QString imageDescription_, textureDescription_;
     double autoExposure_ = 0;

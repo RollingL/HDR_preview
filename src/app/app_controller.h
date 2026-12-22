@@ -11,6 +11,8 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVariant>
+#include <atomic>
+#include <memory>
 
 namespace hdr {
 
@@ -28,11 +30,13 @@ struct ColorResult {
 class AppController : public QObject {
     Q_OBJECT
     Q_PROPERTY(hdr::AssetListModel *assets READ assets CONSTANT)
-    Q_PROPERTY(QVariantList folders READ folders NOTIFY sidebarChanged)
-    Q_PROPERTY(QVariantList collections READ collections NOTIFY sidebarChanged)
-    Q_PROPERTY(QVariantList tags READ tags NOTIFY sidebarChanged)
-    Q_PROPERTY(int totalCount READ totalCount NOTIFY sidebarChanged)
-    Q_PROPERTY(int favoriteCount READ favoriteCount NOTIFY sidebarChanged)
+    // One signal for each list, sent only when that list is different now: the
+    // sidebar builds all of a list's entries anew every time.
+    Q_PROPERTY(QVariantList folders READ folders NOTIFY folderTreeChanged)
+    Q_PROPERTY(QVariantList collections READ collections NOTIFY collectionsChanged)
+    Q_PROPERTY(QVariantList tags READ tags NOTIFY tagsChanged)
+    Q_PROPERTY(int totalCount READ totalCount NOTIFY countsChanged)
+    Q_PROPERTY(int favoriteCount READ favoriteCount NOTIFY countsChanged)
     Q_PROPERTY(QString scopeKind READ scopeKind NOTIFY viewChanged)
     Q_PROPERTY(QVariant scopeValue READ scopeValue NOTIFY viewChanged)
     Q_PROPERTY(QString scopeTitle READ scopeTitle NOTIFY viewChanged)
@@ -47,9 +51,9 @@ class AppController : public QObject {
     // and the chosen sort rests.
     Q_PROPERTY(QColor matchColor READ matchColor WRITE setMatchColor NOTIFY viewChanged)
     Q_PROPERTY(bool matchingColor READ matchingColor NOTIFY viewChanged)
-    Q_PROPERTY(QStringList excludedFolders READ excludedFolders NOTIFY sidebarChanged)
+    Q_PROPERTY(QStringList excludedFolders READ excludedFolders NOTIFY excludedFoldersChanged)
     // How many folders the library scans, including one hidden as the shared folder.
-    Q_PROPERTY(int folderCount READ folderCount NOTIFY sidebarChanged)
+    Q_PROPERTY(int folderCount READ folderCount NOTIFY countsChanged)
     Q_PROPERTY(QVariantMap current READ current NOTIFY currentChanged)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged)
     Q_PROPERTY(QString errorText READ errorText CONSTANT)
@@ -59,14 +63,17 @@ class AppController : public QObject {
 public:
     // `dataDirectory` holds the catalogue and the thumbnail cache.
     explicit AppController(const QString &dataDirectory, QObject *parent = nullptr);
+    ~AppController() override;
 
     AssetListModel *assets() { return model_; }
     Library *library() { return &library_; }
-    QVariantList folders() const;
-    QVariantList collections() const;
-    QVariantList tags() const;
+    QVariantList folders() const { return folderTree_; }
+    QVariantList collections() const { return collectionList_; }
+    QVariantList tags() const { return tagList_; }
     int totalCount() const { return int(library_.assets().size()); }
-    int favoriteCount() const;
+    int favoriteCount() const { return favoriteCount_; }
+    // Works out the folder tree anew, after something it depends on changed.
+    void updateFolders();
     QString scopeKind() const;
     QVariant scopeValue() const { return model_->scopeValue(); }
     QString scopeTitle() const;
@@ -98,7 +105,7 @@ public:
     QString errorText() const { return error_; }
     QString problemText() const { return problem_; }
     // True while folders are being scanned or thumbnails are being made.
-    bool busy() const { return scanner_.busy() || thumbnails_.pending() > 0; }
+    bool busy() const { return scanner_.busy() || thumbnailChecks_ > 0 || thumbnails_.pending() > 0 || !imageInfos_.isEmpty(); }
 
     // kind: "all", "favorites", "recent", "collection" (value = id),
     // "folder" (value = path) or "tag" (value = name).
@@ -118,6 +125,8 @@ public:
     // Asked for by the user: also tries again the pictures that failed
     // earlier (cache not writable, a time-out, a drive that was away).
     Q_INVOKABLE void rescanAll();
+    // Looks again at the library folder that holds `path`, if there is one.
+    void rescanAround(const QString &path);
 
     // Actions on the selected assets.
     Q_INVOKABLE void setSelectionFavorite(bool favorite);
@@ -177,10 +186,15 @@ public:
     Q_INVOKABLE QString assetName(qint64 assetId) const;
     // The cached thumbnail of an asset, empty when there is none yet.
     QString thumbnailFile(qint64 assetId) const;
+    Q_INVOKABLE QUrl thumbnailUrl(qint64 assetId) const;
     Q_INVOKABLE void recordPreview(qint64 assetId);
 
 signals:
-    void sidebarChanged();
+    void folderTreeChanged();
+    void collectionsChanged();
+    void tagsChanged();
+    void countsChanged();
+    void excludedFoldersChanged();
     void viewChanged();
     void currentChanged();
     void statusChanged();
@@ -192,7 +206,13 @@ signals:
 
 private:
     void scanFinished(qint64 folderId, const QString &path, const ScanResult &result);
+    void updateCollections();
+    void updateTags();
+    void updateCounts();
+    QVariantList readFolders() const;
     void requestThumbnails(qint64 folderId);
+    void storeSoon(const ImageInfo &info);
+    void storeImageInfos();
     void fillMissingColors(qint64 folderId = 0);
     // The automatic look at every folder (start, window activated).
     void scanFolders();
@@ -214,6 +234,22 @@ private:
     QTimer problemTimer_;
     QElapsedTimer sinceRescan_;
     QSet<qint64> colorJobs_; // assets whose colours are being read from their thumbnail
+    int thumbnailChecks_ = 0; // folders whose missing thumbnails are being looked for
+    // Set when this goes away, for jobs that have not started yet.
+    std::shared_ptr<std::atomic_bool> closing_ = std::make_shared<std::atomic_bool>(false);
+
+    // What the sidebar shows.
+    QVariantList folderTree_;
+    QVariantList collectionList_;
+    QVariantList tagList_;
+    int favoriteCount_ = 0;
+    int shownTotal_ = -1;
+    int shownFolders_ = -1;
+
+    // Facts about images that arrived but are not in the catalogue yet.
+    QVector<ImageInfo> imageInfos_;
+    QTimer storeTimer_;
+    QTimer statusTimer_;
 };
 
 } // namespace hdr

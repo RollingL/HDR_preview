@@ -7,6 +7,7 @@
 #include "thumbnail_worker.h"
 #include <QColor>
 #include <QCoreApplication>
+#include <QDir>
 #include <QEvent>
 #include <QFileInfo>
 #include <QFont>
@@ -111,9 +112,9 @@ int main(int argc, char **argv)
     QCoreApplication::setApplicationVersion(QStringLiteral(HDRSHELF_VERSION));
 
     // Helper modes that need no window.
-    if (argc == 3 && hasSwitch(argc, argv, hdr::DecodeWorkerSwitch)) {
+    if (hasSwitch(argc, argv, hdr::DecodeWorkerSwitch)) {
         QCoreApplication app(argc, argv);
-        return hdr::runDecodeWorker(app.arguments().at(2));
+        return hdr::runDecodeWorker();
     }
     if (hasSwitch(argc, argv, hdr::ThumbnailWorkerSwitch)) {
         QCoreApplication app(argc, argv);
@@ -150,6 +151,13 @@ int main(int argc, char **argv)
     if (const qsizetype index = app.arguments().indexOf("--load-test"); index > 0 && index + 1 < app.arguments().size())
         return hdr::runLoadTest(app, app.arguments().at(index + 1), app.arguments().value(index + 2));
 
+    // Opening an image from the file manager starts the app inside the image's
+    // folder, and Windows does not let anybody rename or move a folder that is
+    // some program's current one. So this moves out of it; paths on the command
+    // line still count from where the app was started.
+    const QDir startedIn = QDir::current();
+    QDir::setCurrent(QCoreApplication::applicationDirPath());
+
     // The catalogue lives in the user's local app data. Automated runs and
     // --data-dir keep away from it.
     QTemporaryDir scratch;
@@ -158,20 +166,21 @@ int main(int argc, char **argv)
     if (const QString chosen = hdr::AppController::configuredDataFolder(); !chosen.isEmpty())
         dataDirectory = chosen;
     if (const qsizetype index = app.arguments().indexOf("--data-dir"); index > 0 && index + 1 < app.arguments().size())
-        dataDirectory = app.arguments().at(index + 1);
+        dataDirectory = startedIn.absoluteFilePath(app.arguments().at(index + 1));
     else if (app.arguments().contains("--smoke-test"))
         dataDirectory = scratch.path();
     // HDR Shelf 0.5.x kept its data one level up. --import-legacy <dir> names
     // another place, for trying the import with scratch data.
     QString legacyDirectory;
     if (const qsizetype index = app.arguments().indexOf("--import-legacy"); index > 0 && index + 1 < app.arguments().size())
-        legacyDirectory = app.arguments().at(index + 1);
+        legacyDirectory = startedIn.absoluteFilePath(app.arguments().at(index + 1));
     else if (!app.arguments().contains("--data-dir") && !app.arguments().contains("--smoke-test"))
         legacyDirectory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     QUrl initialSource;
     for (const QString &argument : app.arguments().mid(1)) {
-        if (!argument.startsWith("--") && !argument.endsWith(".png") && QFileInfo(argument).isFile())
-            initialSource = QUrl::fromLocalFile(QFileInfo(argument).absoluteFilePath());
+        const QString path = startedIn.absoluteFilePath(argument);
+        if (!argument.startsWith("--") && !argument.endsWith(".png") && QFileInfo(path).isFile())
+            initialSource = QUrl::fromLocalFile(path);
     }
 
     // One window per data folder: a second one would work on its own copy of
@@ -193,7 +202,7 @@ int main(int argc, char **argv)
     hdr::FileController files(&controller);
     // --add-folder <dir>: used by scripted runs to fill a scratch library.
     if (const qsizetype index = app.arguments().indexOf("--add-folder"); index > 0 && index + 1 < app.arguments().size())
-        controller.addFolder(QUrl::fromLocalFile(app.arguments().at(index + 1)));
+        controller.addFolder(QUrl::fromLocalFile(startedIn.absoluteFilePath(app.arguments().at(index + 1))));
 
     // --theme dark|light|system: scripted runs review a colour mode this way.
     if (const qsizetype index = app.arguments().indexOf("--theme"); index > 0 && index + 1 < app.arguments().size())
@@ -242,7 +251,7 @@ int main(int argc, char **argv)
         auto *preview = window ? window->findChild<hdr::PreviewItem *>() : nullptr;
         if (!window || !preview)
             return 1;
-        const QString target = app.arguments().at(index + 1);
+        const QString target = startedIn.absoluteFilePath(app.arguments().at(index + 1));
         // --window <width>x<height>: review the layout at that window size.
         if (const qsizetype sizeIndex = app.arguments().indexOf("--window"); sizeIndex > 0) {
             const QStringList size = app.arguments().value(sizeIndex + 1).split('x');

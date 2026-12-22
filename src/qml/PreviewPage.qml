@@ -34,6 +34,7 @@ FocusScope {
         assetId = id
         title = app.assetName(id)
         resetExposure()
+        standIn.source = app.thumbnailUrl(id)
         preview.source = app.fileUrl(id)
         app.recordPreview(id)
         const index = app.assets.rowOf(id)
@@ -45,6 +46,7 @@ FocusScope {
         const text = decodeURIComponent(url.toString())
         title = text.substring(text.lastIndexOf("/") + 1)
         resetExposure()
+        standIn.source = ""
         preview.source = url
     }
     // Every image starts at 0 EV: an adjustment made for the last one would
@@ -167,8 +169,28 @@ FocusScope {
             value: preview.autoExposureValue
         }
 
+        // The thumbnail stands in, dimmed, until the image itself is there: a
+        // step to the next image answers at once instead of going black.
+        Image {
+            id: standIn
+            objectName: "previewStandIn"
+            anchors.fill: parent
+            visible: preview.status === PreviewItem.Loading && !preview.panorama
+            opacity: 0.45
+            fillMode: Image.PreserveAspectFit
+        }
+        Rectangle {
+            anchors.centerIn: parent
+            width: stateColumn.width + 40
+            height: stateColumn.height + 28
+            radius: 10
+            visible: standIn.visible && standIn.status === Image.Ready
+            color: Theme.night.overlay
+        }
+
         // Empty, loading and error states.
         Column {
+            id: stateColumn
             anchors.centerIn: parent
             spacing: 12
             visible: preview.status !== PreviewItem.Ready

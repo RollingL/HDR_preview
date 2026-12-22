@@ -1,6 +1,5 @@
 #include "asset_list_model.h"
 #include "folder_scanner.h"
-#include "folder_watcher.h"
 #include "legacy_import.h"
 #include "library.h"
 #include <QSignalSpy>
@@ -256,34 +255,185 @@ private slots:
         QCOMPARE(model.selectionCount(), 4);
     }
 
-    void watcherAsksForRescan()
+    void scannedSizeAndTimeAreTheFilesOwn()
     {
+        // The thumbnail cache and the catalogue go by these two values.
         QTemporaryDir files;
-        FolderWatcher watcher;
-        watcher.setDelay(200);
-        watcher.watch(7, {normalizedPath(files.path())});
-        QSignalSpy spy(&watcher, &FolderWatcher::changed);
-        touch(files.filePath("new.hdr"));
-        QVERIFY(spy.wait(10000));
-        QCOMPARE(spy.first().first().toLongLong(), 7);
+        const QDateTime odd(QDate(2023, 1, 2), QTime(3, 4, 5, 678), QTimeZone::UTC);
+        for (const char *name : {"a.hdr", "素材 b.exr"}) {
+            touch(files.filePath(name), QByteArray(name).repeated(100));
+            QFile file(files.filePath(name));
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QVERIFY(file.setFileTime(odd, QFileDevice::FileModificationTime));
+        }
+        touch(files.filePath("now.hdr"));
+        const QVector<ScannedFile> found = scan(files.path());
+        QCOMPARE(found.size(), 3);
+        for (const ScannedFile &file : found) {
+            const QFileInfo info(file.path);
+            QCOMPARE(file.size, info.size());
+            QCOMPARE(file.modified, info.lastModified(QTimeZone::UTC).toMSecsSinceEpoch());
+        }
     }
 
-    void watcherFollowsFoldersTakenOverByAParent()
+    void newFilesDoNotResetTheView()
     {
-        // "sub" was a library folder (7) until its parent was added (8), which
-        // absorbed it. Changes inside must now be reported for the parent.
-        QTemporaryDir files;
-        QDir(files.path()).mkpath("sub");
-        const QString parent = normalizedPath(files.path());
-        FolderWatcher watcher;
-        watcher.setDelay(200);
-        watcher.watch(7, {parent + "/sub"});
-        watcher.watch(8, {parent, parent + "/sub"});
-        QSignalSpy spy(&watcher, &FolderWatcher::changed);
-        touch(files.filePath("sub/new.hdr"));
-        QVERIFY(spy.wait(10000));
-        QCOMPARE(spy.size(), 1);
-        QCOMPARE(spy.first().first().toLongLong(), 8);
+        QTemporaryDir data, files;
+        for (const char *name : {"b.hdr", "d.hdr", "f.hdr", "h.hdr"})
+            touch(files.filePath(name));
+        Library library;
+        QVERIFY(library.open(data.path()));
+        const qint64 folder = library.addFolder(files.path());
+        library.applyScan(folder, scan(files.path()), true);
+        AssetListModel model(&library, nullptr);
+        model.select(2); // f.hdr
+        const qint64 chosen = model.currentId();
+        QSignalSpy reset(&model, &QAbstractItemModel::modelReset);
+        QSignalSpy inserted(&model, &QAbstractItemModel::rowsInserted);
+        QSignalSpy removed(&model, &QAbstractItemModel::rowsRemoved);
+
+        for (const char *name : {"a.hdr", "e.hdr", "e2.hdr", "z.hdr"})
+            touch(files.filePath(name));
+        QVERIFY(QFile::remove(files.filePath("b.hdr")));
+        QVERIFY(QFile::remove(files.filePath("d.hdr")));
+        library.applyScan(folder, scan(files.path()), true);
+        QCOMPARE(names(model), QStringList({"a.hdr", "e.hdr", "e2.hdr", "f.hdr", "h.hdr", "z.hdr"}));
+        QCOMPARE(removed.size(), 1);  // b and d together
+        QCOMPARE(inserted.size(), 2); // a, e and e2 together; then z
+        QCOMPARE(reset.size(), 0);
+        QCOMPARE(model.currentId(), chosen);
+        QCOMPARE(model.rowOf(chosen), 3);
+        for (int row = 0; row < model.count(); ++row)
+            QCOMPARE(model.rowOf(model.idAt(row)), row);
+
+        // Another list is another list: that one starts at its top.
+        model.setSearch("e2.hdr");
+        QCOMPARE(reset.size(), 1);
+        QCOMPARE(names(model), QStringList({"e2.hdr"}));
+    }
+
+    // Sorted by resolution or colour, the order changes again and again while
+    // thumbnails are made. The user may be looking at the middle of the list.
+    void anotherOrderDoesNotResetTheView()
+    {
+        QTemporaryDir data, files;
+        for (const char *name : {"a.hdr", "b.hdr", "c.hdr", "d.hdr", "e.hdr", "f.hdr"})
+            touch(files.filePath(name));
+        Library library;
+        QVERIFY(library.open(data.path()));
+        const qint64 folder = library.addFolder(files.path());
+        library.applyScan(folder, scan(files.path()), true);
+        AssetListModel model(&library, nullptr);
+        model.setSort(AssetListModel::Sort::Resolution, false);
+        model.select(model.rowOf(idOf(library, "c.hdr")));
+        QSignalSpy reset(&model, &QAbstractItemModel::modelReset);
+        const auto consistent = [&] {
+            for (int row = 0; row < model.count(); ++row) {
+                if (model.rowOf(model.idAt(row)) != row)
+                    return false;
+            }
+            return true;
+        };
+
+        const auto size = [&](const char *name, int width) {
+            library.setImageInfos({{idOf(library, name), width, width / 2, "hdr", {}, {}, false}});
+        };
+        size("a.hdr", 4096);
+        QTRY_COMPARE(names(model), QStringList({"b.hdr", "c.hdr", "d.hdr", "e.hdr", "f.hdr", "a.hdr"}));
+        size("b.hdr", 8192);
+        size("d.hdr", 2048);
+        QTRY_COMPARE(names(model), QStringList({"c.hdr", "e.hdr", "f.hdr", "d.hdr", "a.hdr", "b.hdr"}));
+        QVERIFY(consistent());
+
+        // The same with files that come and go at the same moment.
+        const auto rescan = [&] { library.applyScan(folder, scan(files.path()), true); };
+        size("e.hdr", 1024);
+        touch(files.filePath("g.hdr"));
+        touch(files.filePath("h.hdr"));
+        QVERIFY(QFile::remove(files.filePath("a.hdr")));
+        rescan();
+        QCOMPARE(names(model), QStringList({"c.hdr", "f.hdr", "g.hdr", "h.hdr", "e.hdr", "d.hdr", "b.hdr"}));
+        QVERIFY(consistent());
+        size("c.hdr", 16384);
+        for (const char *name : {"f.hdr", "g.hdr"})
+            QVERIFY(QFile::remove(files.filePath(name)));
+        rescan();
+        QCOMPARE(names(model), QStringList({"h.hdr", "e.hdr", "d.hdr", "b.hdr", "c.hdr"}));
+        QVERIFY(consistent());
+        QCOMPARE(model.currentId(), idOf(library, "c.hdr"));
+
+        // Ordered by colour the colours arrive one by one, too.
+        model.setMatchColor(QColor(255, 128, 0));
+        reset.clear();
+        library.setColors({{idOf(library, "d.hdr"), "0.7000,0.0800,0.1200,0.7000;0.6000,-0.0300,-0.1200,0.3000"}});
+        QTRY_COMPARE(names(model).first(), QString("d.hdr"));
+        QVERIFY(consistent());
+        QCOMPARE(reset.size(), 0);
+    }
+
+    void manyScatteredFilesDoNotResetTheView()
+    {
+        QTemporaryDir data, files;
+        for (int i = 0; i < 300; i += 2)
+            touch(files.filePath(QString("%1.hdr").arg(i)));
+        Library library;
+        QVERIFY(library.open(data.path()));
+        const qint64 folder = library.addFolder(files.path());
+        library.applyScan(folder, scan(files.path()), true);
+        AssetListModel model(&library, nullptr);
+        QSignalSpy reset(&model, &QAbstractItemModel::modelReset);
+        for (int i = 1; i < 300; i += 2)
+            touch(files.filePath(QString("%1.hdr").arg(i)));
+        library.applyScan(folder, scan(files.path()), true);
+        QCOMPARE(model.count(), 300);
+        for (int row = 0; row < 300; ++row)
+            QCOMPARE(model.rowOf(idOf(library, QString("%1.hdr").arg(row))), row);
+        QCOMPARE(reset.size(), 0);
+    }
+
+    void selectingWithShiftSurvivesNewFiles()
+    {
+        QTemporaryDir data, files;
+        for (const char *name : {"b.hdr", "c.hdr", "d.hdr", "e.hdr", "f.hdr"})
+            touch(files.filePath(name));
+        Library library;
+        QVERIFY(library.open(data.path()));
+        const qint64 folder = library.addFolder(files.path());
+        library.applyScan(folder, scan(files.path()), true);
+        AssetListModel model(&library, nullptr);
+        model.select(1); // c.hdr
+        model.select(2, false, true);
+        touch(files.filePath("a.hdr"));
+        library.applyScan(folder, scan(files.path()), true);
+        model.select(4, false, true); // e.hdr, one further down than before
+        QCOMPARE(model.selectionCount(), 3);
+        QCOMPARE(model.selectedIds().first(), idOf(library, "c.hdr"));
+    }
+
+    void temporaryFailuresAreNotRemembered()
+    {
+        QTemporaryDir data, files;
+        touch(files.filePath("a.hdr"));
+        touch(files.filePath("b.hdr"));
+        qint64 away = 0, broken = 0;
+        {
+            Library library;
+            QVERIFY(library.open(data.path()));
+            const qint64 folder = library.addFolder(files.path());
+            library.applyScan(folder, scan(files.path()), true);
+            away = idOf(library, "a.hdr");
+            broken = idOf(library, "b.hdr");
+            QSignalSpy updated(&library, &Library::assetsUpdated);
+            library.setImageInfos({{away, 0, 0, {}, "out of reach", {}, true}, {broken, 0, 0, {}, "damaged", {}}});
+            QCOMPARE(updated.size(), 1);
+            QCOMPARE(library.asset(away)->error, QString("out of reach"));
+            QVERIFY(library.asset(away)->retry);
+            QVERIFY(!library.asset(broken)->retry);
+        }
+        Library library;
+        QVERIFY(library.open(data.path()));
+        QVERIFY(library.asset(away)->error.isEmpty());
+        QCOMPARE(library.asset(broken)->error, QString("damaged"));
     }
 
     void namesWithNumbersSortTheSameInEveryLocale()

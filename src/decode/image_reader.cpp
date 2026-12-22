@@ -1,5 +1,6 @@
 #include "image_reader.h"
 #include "parallel.h"
+#include "rgbe_reader.h"
 #include <OpenImageIO/imageio.h>
 #include <QFile>
 #include <QFileInfo>
@@ -13,6 +14,7 @@ struct ImageReader::Private {
     std::unique_ptr<OIIO::ImageInput> input;
     OIIO::ImageSpec spec;
     int red = -1, green = -1, blue = -1, alpha = -1;
+    std::unique_ptr<RgbeReader> rgbe; // the fast way through ordinary .hdr files
 };
 
 ImageReader::ImageReader() : d(std::make_unique<Private>()) {}
@@ -87,10 +89,16 @@ bool ImageReader::open(const QString &path, int threads, ReadError *error)
     info_.pixelType = exr ? QString::fromStdString(std::string(spec.format.c_str())) : QStringLiteral("rgbe");
     if (info_.pixelBytes() > MaxPixelBytes)
         return fail(error, "unsupported", "图像解码后超过 16 GiB 上限");
+    if (hdr) {
+        d->rgbe = std::make_unique<RgbeReader>();
+        if (!d->rgbe->open(path, spec.width, spec.height))
+            d->rgbe.reset();
+    }
     return true;
 }
 
-bool ImageReader::readBands(const std::function<bool(const float *, int, int)> &consume, ReadError *error)
+bool ImageReader::readBands(const std::function<bool(const float *, int, int)> &consume, bool passing,
+                            ReadError *error)
 {
     const auto &spec = d->spec;
     const int width = spec.width;
@@ -98,23 +106,37 @@ bool ImageReader::readBands(const std::function<bool(const float *, int, int)> &
     const int channels = spec.nchannels;
 
     // Bands of roughly 64 MiB keep progress reports and cancelling responsive.
+    // EXR files are packed in blocks of up to 256 rows, which should not be
+    // split. The rows of .hdr files are independent: when they are only added
+    // up (`passing`), smaller bands that stay in the processor's cache are faster.
+    const qint64 bandBytes = (d->rgbe && passing ? std::clamp(parallelThreads() * 2, 8, 64) : 64) * 1024LL * 1024;
     const qint64 rowBytes = qint64(width) * channels * qint64(sizeof(float));
-    int bandRows = int(std::clamp<qint64>(64LL * 1024 * 1024 / rowBytes, 1, 1024));
+    int bandRows = int(std::clamp<qint64>(bandBytes / rowBytes, 1, 1024));
     if (spec.tile_height > 0)
         bandRows = std::max(1, bandRows / spec.tile_height) * spec.tile_height;
-    std::vector<float> band(size_t(width) * size_t(channels) * size_t(bandRows));
+    // Not a vector: clearing it first would take longer than filling it.
+    const std::unique_ptr<float[]> band(new float[size_t(width) * size_t(channels) * size_t(std::min(bandRows, height))]);
 
     for (int first = 0; first < height; first += bandRows) {
         const int last = std::min(height, first + bandRows);
+        // Once the fast reader meets something it does not know, the general
+        // one takes over from there, and decides whether the file is damaged.
+        if (d->rgbe && !d->rgbe->readRows(last - first, band.get()))
+            d->rgbe.reset();
+        if (d->rgbe) {
+            if (!consume(band.get(), first, last))
+                return fail(error, "cancelled", "已取消");
+            continue;
+        }
         const int yBegin = spec.y + first;
         const int yEnd = spec.y + last;
         const bool ok = spec.tile_width > 0
             ? d->input->read_tiles(0, 0, spec.x, spec.x + width, yBegin, yEnd, spec.z, spec.z + 1,
-                                   0, channels, OIIO::TypeFloat, band.data())
-            : d->input->read_scanlines(0, 0, yBegin, yEnd, spec.z, 0, channels, OIIO::TypeFloat, band.data());
+                                   0, channels, OIIO::TypeFloat, band.get())
+            : d->input->read_scanlines(0, 0, yBegin, yEnd, spec.z, 0, channels, OIIO::TypeFloat, band.get());
         if (!ok)
             return fail(error, "corrupt", QString::fromStdString(d->input->geterror()));
-        if (!consume(band.data(), first, last))
+        if (!consume(band.get(), first, last))
             return fail(error, "cancelled", "已取消");
     }
     return true;
@@ -139,7 +161,7 @@ bool ImageReader::read(float *rgba, const std::function<bool(int)> &progress, Re
             }
         });
         return !progress || progress(last);
-    }, error);
+    }, false, error);
 }
 
 bool ImageReader::readReduced(int maximumWidth, std::vector<float> *rgba, int *outWidth, int *outHeight,
@@ -178,7 +200,7 @@ bool ImageReader::readReduced(int maximumWidth, std::vector<float> *rgba, int *o
             }
         }, 1);
         return true;
-    }, error);
+    }, true, error);
     if (!ok)
         return false;
 
@@ -196,6 +218,30 @@ bool ImageReader::readReduced(int maximumWidth, std::vector<float> *rgba, int *o
     *outWidth = reducedWidth;
     *outHeight = reducedHeight;
     return true;
+}
+
+bool readableToTheEnd(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Unbuffered))
+        return false;
+    constexpr qint64 Portion = 1024 * 1024;
+    const std::unique_ptr<char[]> bytes(new char[size_t(Portion)]);
+    qint64 total = 0;
+    while (true) {
+        const qint64 count = file.read(bytes.get(), Portion);
+        if (count < 0)
+            return false;
+        if (count == 0)
+            break;
+        total += count;
+    }
+    return total >= file.size() && file.error() == QFileDevice::NoError;
+}
+
+ReadError interruptedError()
+{
+    return {"interrupted", "读到一半中断了，文件所在的位置可能断开过"};
 }
 
 } // namespace hdr

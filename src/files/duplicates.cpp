@@ -34,9 +34,24 @@ DuplicateReport findDuplicates(const QVector<FileEntry> &files, const std::atomi
 {
     DuplicateReport report;
 
+    // Which part of the bar each step fills. The last one reads whole files.
+    constexpr double SizesDone = 0.05;
+    constexpr double SamplesDone = 0.25;
+    const auto tell = [&](double from, double to, qint64 done, qint64 all) {
+        if (progress && all > 0)
+            progress(from + (to - from) * double(done) / double(all));
+    };
+
     // 1. Same size (as the file is right now, not as the catalogue remembers it).
     QHash<qint64, QVector<FileEntry>> bySize;
+    qsizetype looked = 0;
     for (FileEntry entry : files) {
+        if (cancelled.load()) {
+            report.cancelled = true;
+            return report;
+        }
+        if (++looked % 100 == 0)
+            tell(0, SizesDone, looked, files.size());
         const QFileInfo info(entry.path);
         if (!info.isFile())
             continue;
@@ -47,6 +62,9 @@ DuplicateReport findDuplicates(const QVector<FileEntry> &files, const std::atomi
     // 2. Same beginning and end.
     QVector<QVector<FileEntry>> candidates;
     qint64 totalBytes = 0;
+    qsizetype toSample = 0, sampled = 0;
+    for (const QVector<FileEntry> &sameSize : std::as_const(bySize))
+        toSample += sameSize.size() < 2 ? 0 : sameSize.size();
     for (const QVector<FileEntry> &sameSize : std::as_const(bySize)) {
         if (sameSize.size() < 2)
             continue;
@@ -57,6 +75,8 @@ DuplicateReport findDuplicates(const QVector<FileEntry> &files, const std::atomi
                 return report;
             }
             const QByteArray key = sampleHash(entry.path);
+            if (++sampled % 20 == 0)
+                tell(SizesDone, SamplesDone, sampled, toSample);
             if (key.isEmpty())
                 report.unreadable.append(entry.path);
             else
@@ -99,8 +119,8 @@ DuplicateReport findDuplicates(const QVector<FileEntry> &files, const std::atomi
             }
             if (!placed)
                 clusters.append({entry});
-            else if (progress && totalBytes > 0)
-                progress(double(doneBytes += entry.size) / double(totalBytes));
+            else
+                tell(SamplesDone, 1, doneBytes += entry.size, totalBytes);
         }
         for (const QVector<FileEntry> &cluster : std::as_const(clusters)) {
             if (cluster.size() >= 2)

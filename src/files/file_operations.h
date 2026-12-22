@@ -1,6 +1,7 @@
 #pragma once
 #include <QString>
 #include <atomic>
+#include <functional>
 
 // Things the app does to the user's files. Deliberately few and careful:
 // nothing here overwrites a file or deletes one permanently.
@@ -10,6 +11,14 @@ namespace hdr {
 // junction is never an image of ours, whatever the catalogue remembers about
 // the path: moving one to the recycle bin would take everything inside along.
 bool isPlainFile(const QString &path);
+
+// What is known about a file that belongs to the library folder `root`.
+enum class Presence {
+    There,
+    Gone,        // the place can be looked at, and the file is not in it
+    OutOfReach,  // the drive, the network or a permission is missing
+};
+Presence presenceOf(const QString &path, const QString &root);
 
 // Moves the file to the system's recycle bin. Never falls back to deleting.
 // Refuses anything that is not an ordinary file (see isPlainFile).
@@ -52,6 +61,9 @@ struct CopyResult {
 // Copies `source` into `directory`. The data goes to a ".part" file first and
 // is renamed once complete, so a half-written copy never looks finished. An
 // existing different file of the same name is kept; the copy gets " (2)" etc.
-CopyResult copyInto(const QString &source, const QString &directory, const std::atomic_bool &cancelled);
+// The copy keeps the time the original was last changed. `progress` receives
+// how many bytes are done so far.
+CopyResult copyInto(const QString &source, const QString &directory, const std::atomic_bool &cancelled,
+                    const std::function<void(qint64)> &progress = {});
 
 } // namespace hdr

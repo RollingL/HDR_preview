@@ -16,7 +16,7 @@ struct SourceInfo {
 };
 
 struct ReadError {
-    QString code;    // missing, permission, corrupt, unsupported, cancelled
+    QString code;    // missing, permission, corrupt, unsupported, interrupted, cancelled
     QString message; // shown to the user
 };
 
@@ -45,11 +45,18 @@ public:
 
 private:
     // Hands out the image band by band in the file's own channel layout.
-    bool readBands(const std::function<bool(const float *band, int firstRow, int lastRow)> &consume, ReadError *error);
+    bool readBands(const std::function<bool(const float *band, int firstRow, int lastRow)> &consume, bool passing, ReadError *error);
 
     struct Private;
     std::unique_ptr<Private> d;
     SourceInfo info_;
 };
+
+// Whether the plain bytes of the file can be read from start to end. To the
+// image codecs a network drive that goes away half way looks like a damaged
+// file; this tells the two apart.
+bool readableToTheEnd(const QString &path);
+// The error for a file that is not.
+ReadError interruptedError();
 
 } // namespace hdr

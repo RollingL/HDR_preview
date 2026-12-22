@@ -22,6 +22,27 @@ QString qtPath(const std::filesystem::path &path)
     return normalizedPath(QString::fromStdU16String(path.u16string()));
 }
 
+ScannedFile describe(const std::filesystem::directory_entry &entry, const QString &path)
+{
+#ifdef Q_OS_WIN
+    // Windows hands over size and time together with the name. Asking for them
+    // file by file means one more question to the server for each on a network
+    // drive, thousands of them after every return to the window.
+    std::error_code sizeError, timeError;
+    const auto size = entry.file_size(sizeError);
+    const auto time = entry.last_write_time(timeError);
+    if (!sizeError && !timeError && !entry.is_symlink(sizeError)) {
+        // Counted from 1601, in steps of 100 nanoseconds.
+        const qint64 ticks = time.time_since_epoch().count();
+        return {path, qint64(size), ticks / 10000 - 11644473600000};
+    }
+#else
+    Q_UNUSED(entry);
+#endif
+    const QFileInfo info(path);
+    return {path, info.size(), info.lastModified(QTimeZone::UTC).toMSecsSinceEpoch()};
+}
+
 // Lists one folder and descends into its sub-folders. A folder that cannot be
 // opened is recorded instead of being skipped silently: otherwise everything
 // inside it would look deleted.
@@ -47,8 +68,7 @@ void walk(const std::filesystem::path &directory, const std::atomic_bool &cancel
         } else if (entry.is_regular_file(ignored)) {
             const QString path = qtPath(entry.path());
             if (path.endsWith(".hdr", Qt::CaseInsensitive) || path.endsWith(".exr", Qt::CaseInsensitive)) {
-                const QFileInfo info(path);
-                result.files.append({path, info.size(), info.lastModified(QTimeZone::UTC).toMSecsSinceEpoch()});
+                result.files.append(describe(entry, path));
             }
         }
         it.increment(error);

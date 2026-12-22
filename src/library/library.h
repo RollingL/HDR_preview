@@ -58,7 +58,9 @@ public:
     // --- Assets ------------------------------------------------------------
     const QVector<Asset> &assets() const { return assets_; }
     const Asset *asset(qint64 id) const;
-    // `colors` (a colour signature in text form) is stored too when it is readable.
+    // Stores what was found out about many images, in one go: every write waits
+    // for the disk, and thousands of images are read when a folder is added.
+    void setImageInfos(const QVector<ImageInfo> &infos);
     void setImageInfo(qint64 id, int width, int height, const QString &format, const QString &error,
                       const QString &colors = {});
     // For tests: the state of a library made before colours were recorded.

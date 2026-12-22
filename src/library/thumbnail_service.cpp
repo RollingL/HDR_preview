@@ -10,6 +10,7 @@
 #include <QJsonObject>
 #include <QThread>
 #include <algorithm>
+#include <utility>
 
 namespace hdr {
 
@@ -23,6 +24,9 @@ ThumbnailService::ThumbnailService(const QString &cacheDirectory, QObject *paren
       workerCount_(std::clamp(QThread::idealThreadCount() / 4, 2, 16))
 {
     QDir().mkpath(cacheDirectory_);
+    idle_.setSingleShot(true);
+    idle_.setInterval(30000);
+    connect(&idle_, &QTimer::timeout, this, &ThumbnailService::dismissIdleWorkers);
 }
 
 ThumbnailService::~ThumbnailService()
@@ -168,7 +172,7 @@ void ThumbnailService::cancel(qint64 assetId)
 ThumbnailService::Worker *ThumbnailService::idleWorker()
 {
     for (auto &worker : workers_) {
-        if (!worker->busy && worker->process.state() == QProcess::Running)
+        if (!worker->busy && !worker->leaving && worker->process.state() == QProcess::Running)
             return worker.get();
     }
     // Reuse a slot whose process has exited, or open a new one.
@@ -186,7 +190,7 @@ ThumbnailService::Worker *ThumbnailService::idleWorker()
         slot->timeout.setSingleShot(true);
         connect(&slot->process, &QProcess::readyReadStandardOutput, this, [this, slot] { readReplies(slot); });
         connect(&slot->process, &QProcess::finished, this, [this, slot] {
-            workerStopped(slot, "读取进程意外退出，文件可能已损坏");
+            workerStopped(slot, "读取进程意外退出，文件可能已损坏", false);
         });
         // A program that cannot be started never sends finished(), and there
         // is nothing to kill when the time is up. Queued, so the job that was
@@ -194,9 +198,10 @@ ThumbnailService::Worker *ThumbnailService::idleWorker()
         // the timer as receiver drops the call when the worker is gone.
         connect(&slot->process, &QProcess::errorOccurred, &slot->timeout, [this, slot](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart && slot->process.state() == QProcess::NotRunning)
-                workerStopped(slot, "读取缩略图的内部进程启动不了");
+                workerStopped(slot, "读取缩略图的内部进程启动不了", true);
         }, Qt::QueuedConnection);
-        connect(&slot->timeout, &QTimer::timeout, this, [this, slot] {
+        connect(&slot->timeout, &QTimer::timeout, this, [slot] {
+            slot->timedOut = true;
             slot->process.kill(); // finished() follows and reports the job.
         });
     }
@@ -207,6 +212,8 @@ ThumbnailService::Worker *ThumbnailService::idleWorker()
 
 void ThumbnailService::dispatch()
 {
+    if (!queue_.isEmpty())
+        idle_.stop();
     while (!queue_.isEmpty()) {
         Worker *worker = idleWorker();
         if (!worker)
@@ -234,6 +241,8 @@ void ThumbnailService::finishJob(Worker *worker)
         newer_.erase(next);
     }
     worker->job = {};
+    if (pending() == 0)
+        idle_.start();
     emit pendingChanged();
 }
 
@@ -245,21 +254,53 @@ void ThumbnailService::readReplies(Worker *worker)
             continue;
         const Job job = worker->job;
         finishJob(worker);
-        if (reply["ok"].toBool())
+        timeouts_.remove(job.assetId);
+        if (reply["ok"].toBool()) {
             emit ready(job.assetId, job.output, reply["width"].toInt(), reply["height"].toInt(),
                        reply["format"].toString(), reply["colors"].toString());
-        else
-            emit failed(job.assetId, job.output, reply["message"].toString());
+        } else {
+            // The other codes ("corrupt", "unsupported") are about the file.
+            static const QStringList circumstances{"missing", "permission", "interrupted", "cache", "internal"};
+            emit failed(job.assetId, job.output, reply["message"].toString(),
+                        circumstances.contains(reply["code"].toString()));
+        }
     }
     dispatch();
 }
 
-void ThumbnailService::workerStopped(Worker *worker, const QString &reason)
+int ThumbnailService::runningWorkers() const
 {
+    return int(std::count_if(workers_.begin(), workers_.end(), [](const auto &worker) {
+        return worker->process.state() != QProcess::NotRunning;
+    }));
+}
+
+void ThumbnailService::dismissIdleWorkers()
+{
+    for (auto &worker : workers_) {
+        if (worker->busy || worker->process.state() != QProcess::Running)
+            continue;
+        worker->leaving = true;
+        worker->process.closeWriteChannel(); // It ends when its input does.
+    }
+}
+
+void ThumbnailService::workerStopped(Worker *worker, const QString &reason, bool temporary)
+{
+    worker->leaving = false;
+    const bool timedOut = std::exchange(worker->timedOut, false);
     if (worker->busy) {
         const Job job = worker->job;
         finishJob(worker);
-        emit failed(job.assetId, job.output, reason);
+        if (timedOut) {
+            // Most likely a drive that hangs. A file that never gets done must
+            // not keep a worker busy for minutes after every scan, though.
+            constexpr int Attempts = 3;
+            const bool again = ++timeouts_[job.assetId] < Attempts;
+            emit failed(job.assetId, job.output, "读取太久，没有完成", again);
+        } else {
+            emit failed(job.assetId, job.output, reason, temporary);
+        }
     }
     dispatch();
 }
