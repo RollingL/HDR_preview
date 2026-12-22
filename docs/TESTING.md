@@ -8,7 +8,7 @@
 
 ## 自动化（每次改动都要过）
 
-- Mac：`./scripts/build-macos.sh` 构建并跑完全部 CTest。
+- Mac：`./scripts/build-macos.sh` 构建并跑完全部 CTest。没有 Mac 可用时，在 Linux 上构建并跑完全部 CTest 也算，记录里写明是 Linux。
 - Windows：PR 的 CI 通过，包括 CTest 和便携包的启动、解码自检。
 - 记录实际跑的提交、失败和跳过的原因。无显示环境（offscreen）的结果不能当作真实 GPU 或系统交互的结果。
 - 发布前确认包内 `BUILD_INFO.txt` 的版本和提交、ZIP 的 SHA-256，包里不能带素材、数据库或凭据。
