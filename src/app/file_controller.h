@@ -1,6 +1,7 @@
 #pragma once
 #include "duplicates.h"
 #include <QObject>
+#include <QPointer>
 #include <QUrl>
 #include <QVariant>
 #include <atomic>
@@ -23,6 +24,9 @@ class FileController : public QObject {
     Q_PROPERTY(bool dragging READ dragging NOTIFY draggingChanged)
     Q_PROPERTY(QVariantList duplicateGroups READ duplicateGroups NOTIFY duplicatesChanged)
     Q_PROPERTY(QString duplicateSummary READ duplicateSummary NOTIFY duplicatesChanged)
+    // The ticks are kept apart from the groups: the list would be built anew
+    // and jump back to its top with every tick otherwise.
+    Q_PROPERTY(int markedCount READ markedCount NOTIFY marksChanged)
 
 public:
     explicit FileController(AppController *app);
@@ -58,14 +62,15 @@ public:
     void countDragsForTest() { countDrags_ = true; }
     int dragsForTest() const { return dragCount_; }
     // Present files go to the recycle bin; entries whose file is already gone
-    // are simply dropped from the library.
+    // are simply dropped from the library. Runs in the background.
     Q_INVOKABLE void trashSelection();
 
     Q_INVOKABLE void findDuplicates();
     Q_INVOKABLE void clearDuplicates();
     // Marks one copy for removal; refuses to mark the last unmarked copy of a group.
     Q_INVOKABLE void markDuplicate(int group, int file, bool marked);
-    Q_INVOKABLE int markedCount() const;
+    Q_INVOKABLE bool isMarked(int group, int file) const;
+    int markedCount() const;
     Q_INVOKABLE void trashMarkedDuplicates();
 
 signals:
@@ -74,6 +79,7 @@ signals:
     void sharedFolderChanged();
     void draggingChanged();
     void duplicatesChanged();
+    void marksChanged();
     // A finished job's summary, for a message box. `details` may be empty.
     void finished(const QString &summary, const QString &details);
 
@@ -87,6 +93,7 @@ private:
     void end(const QString &summary, const QStringList &details = {});
     void copySelection(const QString &directory);
     void setProgress(double value);
+    static void report(const QPointer<FileController> &self, double fraction);
 
     AppController *app_;
     bool busy_ = false;

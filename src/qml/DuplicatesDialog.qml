@@ -27,8 +27,7 @@ HsDialog {
         files.clearDuplicates()
     }
 
-    // Recomputed whenever the list changes.
-    readonly property int marked: (files.duplicateGroups, files.markedCount())
+    readonly property int marked: files.markedCount
 
     ColumnLayout {
         anchors.fill: parent
@@ -118,6 +117,7 @@ HsDialog {
 
         ListView {
             id: groupList
+            objectName: "duplicateList"
             visible: files.busy || files.duplicateGroups.length > 0
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -199,11 +199,13 @@ HsDialog {
                                 id: fileRow
                                 required property int index
                                 required property var modelData
+                                // Read again whenever any tick changes.
+                                readonly property bool marked: (files.markedCount, files.isMarked(groupItem.index, index))
 
                                 Layout.fillWidth: true
                                 implicitHeight: 34
                                 radius: Theme.radiusSmall
-                                color: fileRow.modelData.marked ? Theme.dangerSoft
+                                color: fileRow.marked ? Theme.dangerSoft
                                     : pathMouse.containsMouse ? Theme.hover : "transparent"
 
                                 Behavior on color {
@@ -218,7 +220,7 @@ HsDialog {
 
                                     HsCheckBox {
                                         danger: true
-                                        checked: fileRow.modelData.marked
+                                        checked: fileRow.marked
                                         onToggled: files.markDuplicate(groupItem.index, fileRow.index, checked)
                                     }
                                     Text {
@@ -229,8 +231,8 @@ HsDialog {
                                         text: fileRow.modelData.path
                                         font.family: Theme.monoFamily
                                         font.pixelSize: 12
-                                        font.strikeout: fileRow.modelData.marked
-                                        color: fileRow.modelData.marked ? Theme.textSecondary
+                                        font.strikeout: fileRow.marked
+                                        color: fileRow.marked ? Theme.textSecondary
                                             : pathMouse.containsMouse ? Theme.textPrimary : Theme.textBody
 
                                         MouseArea {
@@ -246,12 +248,12 @@ HsDialog {
                                         implicitWidth: statusPillText.implicitWidth + 14
                                         implicitHeight: 20
                                         radius: 10
-                                        color: fileRow.modelData.marked ? "#2ef0625b" : Theme.goodSoft
+                                        color: fileRow.marked ? "#2ef0625b" : Theme.goodSoft
                                         Text {
                                             id: statusPillText
                                             anchors.centerIn: parent
-                                            text: fileRow.modelData.marked ? "移入回收站" : "保留原件"
-                                            color: fileRow.modelData.marked ? Theme.danger : Theme.good
+                                            text: fileRow.marked ? "移入回收站" : "保留原件"
+                                            color: fileRow.marked ? Theme.danger : Theme.good
                                             font.pixelSize: 11
                                             font.weight: Font.Medium
                                         }

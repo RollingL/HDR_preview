@@ -179,6 +179,7 @@ int runControllerSelfTest(QGuiApplication &)
             second.assets()->select(second.assets()->rowOf(second.assetIdForPath(alias + "/team.hdr")));
             check(secondFiles.selectionInShared(), "a shared asset reached by another path is still a shared asset");
             secondFiles.trashSelection();
+            waitUntil([&] { return !secondFiles.busy(); });
             check(QFile::exists(realShared.filePath("team.hdr")), "and is not sent to the recycle bin");
             secondFiles.findDuplicates();
             waitUntil([&] { return !secondFiles.busy(); });
@@ -253,6 +254,7 @@ int runControllerSelfTest(QGuiApplication &)
         app.showScope("all");
         app.assets()->select(app.assets()->rowOf(id));
         files.trashSelection();
+        waitUntil([&] { return !files.busy(); });
         check(QFile::exists(gone + "/unrelated.txt"), "deleting that record leaves the folder and what is in it alone");
         check(app.library()->asset(id) == nullptr, "and the record is gone");
         QDir(gone).removeRecursively();
@@ -397,8 +399,8 @@ int runControllerSelfTest(QGuiApplication &)
         writePicture(folder + "/c_blue.hdr", char(255), char(128), char(26));
         {
             QFile replaced(folder + "/c_blue.hdr");
-            replaced.open(QIODevice::ReadWrite);
-            replaced.setFileTime(QDateTime::currentDateTime().addSecs(90), QFileDevice::FileModificationTime);
+            if (replaced.open(QIODevice::ReadWrite))
+                replaced.setFileTime(QDateTime::currentDateTime().addSecs(90), QFileDevice::FileModificationTime);
         }
         reopened.rescanAll();
         check(waitUntil([&] {

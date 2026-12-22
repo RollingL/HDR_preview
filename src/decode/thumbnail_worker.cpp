@@ -1,6 +1,7 @@
 #include "thumbnail_worker.h"
 #include "color_signature.h"
 #include "image_reader.h"
+#include "parallel.h"
 #include "pixel_math.h"
 #include <QFile>
 #include <QJsonDocument>
@@ -10,7 +11,28 @@
 #include <algorithm>
 #include <cstdio>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+
 namespace hdr {
+
+namespace {
+
+// Up to sixteen workers fill the machine for minutes after a big folder was
+// added. The window, and an image being opened, go first.
+void yieldToTheApp()
+{
+#ifdef Q_OS_WIN
+    SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
+#else
+    [[maybe_unused]] const int niceness = nice(5);
+#endif
+}
+
+} // namespace
 
 bool makeThumbnail(const QString &path, int maximumWidth, int threads, QImage *thumbnail, SourceInfo *info,
                    ReadError *error)
@@ -37,8 +59,10 @@ int runThumbnailWorker()
     QFile input;
     if (!input.open(stdin, QIODevice::ReadOnly))
         return 1;
+    yieldToTheApp();
     // Several workers run side by side, so each one stays modest.
     const int threads = std::clamp(QThread::idealThreadCount() / 8, 2, 8);
+    setParallelThreads(threads);
     while (true) {
         const QByteArray line = input.readLine();
         if (line.isEmpty())
@@ -52,7 +76,10 @@ int runThumbnailWorker()
         if (ok) {
             // Write to a temporary name first so a half-written file is never used.
             QSaveFile file(job["output"].toString());
-            ok = file.open(QIODevice::WriteOnly) && thumbnail.save(&file, "PNG") && file.commit();
+            // The strongest compression, which is the default, takes as long as
+            // reading a 4K image and makes the file only a fifth smaller.
+            constexpr int LightCompression = 80;
+            ok = file.open(QIODevice::WriteOnly) && thumbnail.save(&file, "PNG", LightCompression) && file.commit();
             if (!ok)
                 error = {"cache", "无法保存缩略图：" + file.errorString()};
         }

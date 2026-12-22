@@ -27,8 +27,18 @@ int sendError(const ReadError &error)
 
 } // namespace
 
-int runDecodeWorker(const QString &path)
+int runDecodeWorker()
 {
+    QFile input;
+    if (!input.open(stdin, QIODevice::ReadOnly))
+        return sendError({"internal", "解码进程无法读取指令"});
+    const auto receive = [&](const char *name) {
+        return QJsonDocument::fromJson(input.readLine()).object().value(QLatin1StringView(name)).toString();
+    };
+    const QString path = receive("path");
+    if (path.isEmpty())
+        return 0; // A spare worker that was not needed: the app has closed.
+
     ImageReader reader;
     ReadError error;
     if (!reader.open(path, QThread::idealThreadCount(), &error))
@@ -37,10 +47,7 @@ int runDecodeWorker(const QString &path)
     send({{"type", "header"}, {"width", info.width}, {"height", info.height}, {"channels", info.channels},
           {"format", info.format}, {"pixelType", info.pixelType}});
 
-    QFile input;
-    if (!input.open(stdin, QIODevice::ReadOnly))
-        return sendError({"internal", "解码进程无法读取指令"});
-    const QString key = QJsonDocument::fromJson(input.readLine()).object().value("key").toString();
+    const QString key = receive("key");
     if (key.isEmpty())
         return 1; // The app went away or declined; nothing to report to.
 

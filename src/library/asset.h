@@ -18,6 +18,7 @@ struct Asset {
     int height = 0;
     QString format;      // "hdr" or "exr"
     QString error;       // why the image could not be read, empty when fine
+    bool retry = false;  // `error` came from the circumstances (a drive that was away): try again
     bool missing = false;
     bool favorite = false;
     QString note;
@@ -36,6 +37,19 @@ struct ScannedFile {
     QString path;
     qint64 size = 0;
     qint64 modified = 0;
+};
+
+// What reading an image told about it.
+struct ImageInfo {
+    qint64 assetId = 0;
+    int width = 0;
+    int height = 0;
+    QString format;
+    QString error;
+    QString colors; // a colour signature in text form; stored when it is readable
+    // The error says nothing about the file itself. It is shown but not
+    // stored, so that the picture is read again by the next scan or start.
+    bool temporary = false;
 };
 
 struct Folder {

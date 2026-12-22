@@ -13,11 +13,13 @@ add_library(hdr_core STATIC
   src/core/color_signature.cpp
   src/core/gpu_image.cpp
   src/core/light_probe.cpp
+  src/core/parallel.cpp
   src/core/pixel_math.cpp
   src/core/tile_set.cpp
   src/decode/decode_client.cpp
   src/decode/decode_worker.cpp
   src/decode/image_reader.cpp
+  src/decode/rgbe_reader.cpp
   src/decode/shared_buffer.cpp
   src/decode/thumbnail_worker.cpp
 )
@@ -46,6 +48,9 @@ add_library(hdr_library STATIC
   src/library/thumbnail_service.cpp
   src/library/thumbnail_service.h
 )
+if(WIN32)
+  target_sources(hdr_library PRIVATE src/library/tree_watch_win.cpp src/library/tree_watch_win.h)
+endif()
 target_include_directories(hdr_library PUBLIC src/library)
 target_link_libraries(hdr_library PUBLIC hdr_core Qt6::Sql)
 
@@ -69,7 +74,9 @@ qt_add_executable(HDRShelf WIN32
   src/app/preview_renderer.cpp
   src/app/preview_renderer.h
   src/app/controller_test.cpp
+  src/app/interface_bench.h
   src/app/interface_test.cpp
+  src/app/interface_test_lists.cpp
   src/app/self_test.cpp
   src/app/self_test.h
   src/app/single_instance.cpp

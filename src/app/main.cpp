@@ -111,9 +111,9 @@ int main(int argc, char **argv)
     QCoreApplication::setApplicationVersion(QStringLiteral(HDRSHELF_VERSION));
 
     // Helper modes that need no window.
-    if (argc == 3 && hasSwitch(argc, argv, hdr::DecodeWorkerSwitch)) {
+    if (hasSwitch(argc, argv, hdr::DecodeWorkerSwitch)) {
         QCoreApplication app(argc, argv);
-        return hdr::runDecodeWorker(app.arguments().at(2));
+        return hdr::runDecodeWorker();
     }
     if (hasSwitch(argc, argv, hdr::ThumbnailWorkerSwitch)) {
         QCoreApplication app(argc, argv);

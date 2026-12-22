@@ -1,6 +1,7 @@
 #pragma once
 #include <QString>
 #include <atomic>
+#include <functional>
 
 // Things the app does to the user's files. Deliberately few and careful:
 // nothing here overwrites a file or deletes one permanently.
@@ -52,6 +53,9 @@ struct CopyResult {
 // Copies `source` into `directory`. The data goes to a ".part" file first and
 // is renamed once complete, so a half-written copy never looks finished. An
 // existing different file of the same name is kept; the copy gets " (2)" etc.
-CopyResult copyInto(const QString &source, const QString &directory, const std::atomic_bool &cancelled);
+// The copy keeps the time the original was last changed. `progress` receives
+// how many bytes are done so far.
+CopyResult copyInto(const QString &source, const QString &directory, const std::atomic_bool &cancelled,
+                    const std::function<void(qint64)> &progress = {});
 
 } // namespace hdr

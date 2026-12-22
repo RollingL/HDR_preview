@@ -30,6 +30,11 @@ public:
     // Kills the worker when it reports nothing for this long.
     void setStallTimeout(int milliseconds) { stallTimeout_ = milliseconds; }
 
+    // Starts a worker that waits for the next start(). Starting a process takes
+    // a noticeable part of the time a small image needs to appear, so from here
+    // on there is always one ready after an image has been dealt with.
+    void keepWorkerReady();
+
     // Starts decoding `path`, cancelling whatever was running.
     void start(const QString &path);
     void cancel();
@@ -44,15 +49,19 @@ signals:
 private:
     void readMessages();
     void handleMessage(const QJsonObject &message);
-    void processExited(int exitCode, QProcess::ExitStatus status);
+    void send(const QJsonObject &message);
+    void processExited();
+    QProcess *startWorker();
+    void refillSpare();
     void fail(const QString &code, const QString &message);
     void stopProcess();
 
     QPointer<QProcess> process_;
+    QPointer<QProcess> spare_; // started, not yet told what to decode
+    bool keepsSpare_ = false;
     QTimer stall_;
     int stallTimeout_ = 60000;
     std::shared_ptr<DecodedImage> image_;
-    bool done_ = false;
 };
 
 } // namespace hdr

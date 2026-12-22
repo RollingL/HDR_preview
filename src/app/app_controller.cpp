@@ -32,6 +32,17 @@ std::unique_ptr<QSettings> locationSettings()
         return std::make_unique<QSettings>(file, QSettings::IniFormat);
     return std::make_unique<QSettings>();
 }
+
+// Only what names a file and its version, for work on another thread.
+Asset fileVersion(const Asset &asset)
+{
+    Asset version;
+    version.id = asset.id;
+    version.path = asset.path;
+    version.size = asset.size;
+    version.modified = asset.modified;
+    return version;
+}
 } // namespace
 
 AppController::AppController(const QString &dataDirectory, QObject *parent)
@@ -45,13 +56,23 @@ AppController::AppController(const QString &dataDirectory, QObject *parent)
         recaseSoon(folder);
     model_ = new AssetListModel(&library_, &thumbnails_, this);
 
-    connect(&library_, &Library::foldersChanged, this, &AppController::sidebarChanged);
-    connect(&library_, &Library::assetsReset, this, &AppController::sidebarChanged);
-    connect(&library_, &Library::tagsChanged, this, &AppController::sidebarChanged);
-    connect(&library_, &Library::collectionsChanged, this, &AppController::sidebarChanged);
+    connect(&library_, &Library::foldersChanged, this, [this] {
+        updateFolders();
+        updateCounts();
+    });
+    connect(&library_, &Library::assetsReset, this, [this] {
+        updateFolders();
+        updateCounts();
+    });
+    connect(&library_, &Library::tagsChanged, this, &AppController::updateTags);
+    connect(&library_, &Library::collectionsChanged, this, &AppController::updateCollections);
     connect(&library_, &Library::collectionsChanged, this, &AppController::currentChanged);
-    connect(&library_, &Library::assetsUpdated, this, &AppController::sidebarChanged);
+    // Of what the sidebar shows only the number of favourites can be affected.
+    connect(&library_, &Library::assetsUpdated, this, &AppController::updateCounts);
     connect(model_, &AssetListModel::selectionChanged, this, &AppController::currentChanged);
+    storeTimer_.setSingleShot(true);
+    storeTimer_.setInterval(150);
+    connect(&storeTimer_, &QTimer::timeout, this, &AppController::storeImageInfos);
     connect(&thumbnails_, &ThumbnailService::ready, this,
             [this](qint64 assetId, const QString &file, int width, int height, const QString &format,
                    const QString &colors) {
@@ -62,20 +83,31 @@ AppController::AppController(const QString &dataDirectory, QObject *parent)
                     return;
                 if (asset && (asset->width != width || asset->height != height || !asset->error.isEmpty()
                               || (asset->colors.isEmpty() && !colors.isEmpty())))
-                    library_.setImageInfo(assetId, width, height, format, {}, colors);
+                    storeSoon({assetId, width, height, format, {}, colors});
                 if (assetId == model_->currentId())
                     emit currentChanged();
             });
     connect(&thumbnails_, &ThumbnailService::failed, this,
-            [this](qint64 assetId, const QString &file, const QString &message) {
+            [this](qint64 assetId, const QString &file, const QString &message, bool temporary) {
         // Like above: a failure to read what the file used to be is not an
         // error of the file that is there now.
         const Asset *asset = library_.asset(assetId);
         if (!asset || thumbnails_.cachePath(*asset) != file)
             return;
-        library_.setImageInfo(assetId, 0, 0, {}, message.isEmpty() ? QStringLiteral("无法读取") : message);
+        const QString text = message.isEmpty() ? QStringLiteral("无法读取") : message;
+        if (temporary && asset->retry && asset->error == text)
+            return; // Tried again, and nothing is different.
+        storeSoon({assetId, 0, 0, {}, text, {}, temporary});
     });
-    connect(&thumbnails_, &ThumbnailService::pendingChanged, this, &AppController::statusChanged);
+    // The number in the status line counts down a hundred times a second when
+    // the images are small; nobody can read that.
+    statusTimer_.setSingleShot(true);
+    statusTimer_.setInterval(100);
+    connect(&statusTimer_, &QTimer::timeout, this, &AppController::statusChanged);
+    connect(&thumbnails_, &ThumbnailService::pendingChanged, this, [this] {
+        if (!statusTimer_.isActive())
+            statusTimer_.start();
+    });
     connect(&scanner_, &FolderScanner::finished, this, &AppController::scanFinished);
     problemTimer_.setSingleShot(true);
     problemTimer_.setInterval(10000);
@@ -101,15 +133,69 @@ AppController::AppController(const QString &dataDirectory, QObject *parent)
         if (state == Qt::ApplicationActive && sinceRescan_.elapsed() > 30000)
             scanFolders();
     });
+    updateFolders();
+    updateCollections();
+    updateTags();
+    updateCounts();
     scanFolders();
     fillMissingColors();
 }
 
+AppController::~AppController()
+{
+    *closing_ = true;
+    storeImageInfos();
+}
+
 // --- Sidebar data -----------------------------------------------------------------
+
+void AppController::updateFolders()
+{
+    QVariantList now = readFolders();
+    if (now == folderTree_)
+        return;
+    folderTree_ = std::move(now);
+    emit folderTreeChanged();
+}
+
+void AppController::updateCollections()
+{
+    QVariantList now;
+    for (const Collection &collection : library_.collections())
+        now.append(QVariantMap{{"id", collection.id}, {"name", collection.name}, {"count", collection.count}});
+    if (now == collectionList_)
+        return;
+    collectionList_ = std::move(now);
+    emit collectionsChanged();
+}
+
+void AppController::updateTags()
+{
+    QVariantList now;
+    for (const TagCount &tag : library_.tags())
+        now.append(QVariantMap{{"name", tag.name}, {"count", tag.count}});
+    if (now == tagList_)
+        return;
+    tagList_ = std::move(now);
+    emit tagsChanged();
+}
+
+void AppController::updateCounts()
+{
+    int favorites = 0;
+    for (const Asset &asset : library_.assets())
+        favorites += asset.favorite;
+    if (favorites == favoriteCount_ && totalCount() == shownTotal_ && folderCount() == shownFolders_)
+        return;
+    favoriteCount_ = favorites;
+    shownTotal_ = totalCount();
+    shownFolders_ = folderCount();
+    emit countsChanged();
+}
 
 // The folders as a tree, flattened for the sidebar: every library folder,
 // followed (when opened) by the sub-folders that hold assets.
-QVariantList AppController::folders() const
+QVariantList AppController::readFolders() const
 {
     const QString shared = library_.setting(SharedFolderKey);
     QVariantList list;
@@ -168,7 +254,7 @@ void AppController::toggleFolder(const QString &path)
 {
     if (!expanded_.remove(path))
         expanded_.insert(path);
-    emit sidebarChanged();
+    updateFolders();
 }
 
 QStringList AppController::excludedFolders() const
@@ -205,7 +291,7 @@ void AppController::excludeFolder(const QString &path)
     if (model_->scope() == AssetListModel::Scope::Folder && isInside(scopeValue().toString(), clean))
         showScope("folder", folder->path);
     startScan(*folder); // Also renews what the watcher looks at.
-    emit sidebarChanged();
+    emit excludedFoldersChanged();
 }
 
 void AppController::includeFolder(const QString &path)
@@ -215,7 +301,7 @@ void AppController::includeFolder(const QString &path)
         return;
     if (!library_.setSetting(ExcludedFoldersKey, QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(excluded)).toJson(QJsonDocument::Compact))))
         return;
-    emit sidebarChanged();
+    emit excludedFoldersChanged();
     scanFolders(); // A scan that is already running is repeated with the new list.
 }
 
@@ -227,30 +313,6 @@ qint64 AppController::assetIdForPath(const QString &path) const
             return asset.id;
     }
     return 0;
-}
-
-QVariantList AppController::collections() const
-{
-    QVariantList list;
-    for (const Collection &collection : library_.collections())
-        list.append(QVariantMap{{"id", collection.id}, {"name", collection.name}, {"count", collection.count}});
-    return list;
-}
-
-QVariantList AppController::tags() const
-{
-    QVariantList list;
-    for (const TagCount &tag : library_.tags())
-        list.append(QVariantMap{{"name", tag.name}, {"count", tag.count}});
-    return list;
-}
-
-int AppController::favoriteCount() const
-{
-    int count = 0;
-    for (const Asset &asset : library_.assets())
-        count += asset.favorite;
-    return count;
 }
 
 // --- View state -------------------------------------------------------------------
@@ -395,7 +457,7 @@ QVariantMap AppController::current() const
 
 QString AppController::statusText() const
 {
-    if (scanner_.busy())
+    if (scanner_.busy() || thumbnailChecks_ > 0)
         return "正在扫描文件夹…";
     if (thumbnails_.pending() > 0)
         return QString("正在生成缩略图，剩余 %1 张").arg(thumbnails_.pending());
@@ -485,6 +547,15 @@ void AppController::rescanAll()
     scanFolders();
 }
 
+void AppController::rescanAround(const QString &path)
+{
+    const QString clean = normalizedPath(path);
+    for (const Folder &folder : library_.folders()) {
+        if (isInside(clean, folder.path))
+            startScan(folder);
+    }
+}
+
 void AppController::scanFinished(qint64 folderId, const QString &path, const ScanResult &result)
 {
     // The folder may have been removed while it was scanned, and its id given
@@ -493,6 +564,8 @@ void AppController::scanFinished(qint64 folderId, const QString &path, const Sca
     const auto folder = std::find_if(folders.begin(), folders.end(), [&](const Folder &f) { return f.id == folderId; });
     if (folder == folders.end() || folder->path != path)
         return;
+    // What is known about images belongs to the files as they were so far.
+    storeImageInfos();
     library_.applyScan(folderId, result.files, result.reachable, result.unreadable);
     if (!result.reachable)
         return;
@@ -517,21 +590,17 @@ void AppController::fillMissingColors(qint64 folderId)
             continue;
         if (portions.isEmpty() || portions.last().size() >= 200)
             portions.append(QVector<Asset>());
-        // Only what names the file and its version travels to the other thread.
-        Asset wanted;
-        wanted.id = asset.id;
-        wanted.path = asset.path;
-        wanted.size = asset.size;
-        wanted.modified = asset.modified;
-        portions.last().append(wanted);
+        portions.last().append(fileVersion(asset));
         colorJobs_.insert(asset.id);
     }
     const QPointer<AppController> self(this);
     const QString cache = thumbnails_.cacheDirectory();
     for (const QVector<Asset> &portion : std::as_const(portions)) {
-        QThreadPool::globalInstance()->start([self, cache, portion] {
+        QThreadPool::globalInstance()->start([self, cache, portion, closing = closing_] {
             QVector<ColorResult> found;
             for (const Asset &asset : portion) {
+                if (closing->load())
+                    return; // Closing the window should not wait for this.
                 const QString file = ThumbnailService::cachePathIn(cache, asset);
                 // No thumbnail yet: its colours will come with it.
                 const QImage picture = QFileInfo::exists(file) ? QImage(file) : QImage();
@@ -560,15 +629,71 @@ void AppController::applyColorResults(const QVector<ColorResult> &results)
         library_.setColors(current);
 }
 
+// Looks for thumbnails that are not there yet. For that every file's name in
+// the cache is worked out, and this happens whenever the user comes back to the
+// window: with a large library that is work for another thread.
 void AppController::requestThumbnails(qint64 folderId)
 {
+    QVector<Asset> wanted;
     for (const Asset &asset : library_.assets()) {
-        if (asset.folderId != folderId || asset.missing || !asset.error.isEmpty())
+        if (asset.folderId != folderId || asset.missing || (!asset.error.isEmpty() && !asset.retry))
             continue;
         // Also read files whose picture exists but whose size is unknown.
-        if (asset.width == 0 || !thumbnails_.isCached(asset))
+        if (asset.width == 0) {
             thumbnails_.request(asset);
+            continue;
+        }
+        wanted.append(fileVersion(asset));
     }
+    if (wanted.isEmpty())
+        return;
+    ++thumbnailChecks_;
+    const QPointer<AppController> self(this);
+    const QString cache = thumbnails_.cacheDirectory();
+    QThreadPool::globalInstance()->start([self, cache, wanted, closing = closing_] {
+        // One look at the folder instead of one for each picture.
+        const QStringList names = QDir(cache).entryList(QDir::Files);
+        const QSet<QString> cached(names.begin(), names.end());
+        QVector<qint64> absent;
+        for (const Asset &asset : wanted) {
+            if (closing->load())
+                return;
+            const QString file = ThumbnailService::cachePathIn(cache, asset);
+            if (!cached.contains(file.mid(file.lastIndexOf('/') + 1)))
+                absent.append(asset.id);
+        }
+        QMetaObject::invokeMethod(qApp, [self, absent] {
+            if (!self)
+                return;
+            --self->thumbnailChecks_;
+            for (qint64 id : absent) {
+                const Asset *asset = self->library_.asset(id);
+                if (asset && !asset->missing && asset->error.isEmpty())
+                    self->thumbnails_.request(*asset);
+            }
+            emit self->statusChanged();
+        });
+    });
+}
+
+// Thumbnails arrive one by one, up to a hundred a second. Every write to the
+// catalogue waits for the disk and every change moves through the whole
+// window, so they are taken in together, a few times a second.
+void AppController::storeSoon(const ImageInfo &info)
+{
+    imageInfos_.append(info);
+    if (thumbnails_.pending() == 0)
+        storeImageInfos();
+    else if (!storeTimer_.isActive())
+        storeTimer_.start();
+}
+
+void AppController::storeImageInfos()
+{
+    storeTimer_.stop();
+    const QVector<ImageInfo> infos = std::exchange(imageInfos_, {});
+    if (library_.isOpen())
+        library_.setImageInfos(infos);
 }
 
 // --- Actions ----------------------------------------------------------------------
@@ -667,7 +792,14 @@ bool AppController::isImage(const QUrl &url) const
 QString AppController::thumbnailFile(qint64 assetId) const
 {
     const Asset *asset = library_.asset(assetId);
-    return asset && thumbnails_.isCached(*asset) ? thumbnails_.cachePath(*asset) : QString();
+    const QString file = asset ? thumbnails_.cachePath(*asset) : QString();
+    return QFileInfo::exists(file) ? file : QString();
+}
+
+QUrl AppController::thumbnailUrl(qint64 assetId) const
+{
+    const QString file = thumbnailFile(assetId);
+    return file.isEmpty() ? QUrl() : QUrl::fromLocalFile(file);
 }
 
 void AppController::recordPreview(qint64 assetId)
@@ -772,6 +904,7 @@ QString AppController::switchDataTo(const QString &target, const QString &rememb
     // Whatever is still being typed (a note) has to be in the database first.
     // A listener that cannot save says so with reportUnsaved().
     unsaved_.clear();
+    storeImageInfos();
     emit aboutToSwitchDataFolder();
     if (!unsaved_.isEmpty())
         return unsaved_ + "还没能保存，数据位置没有改变。请稍后再试，输入的内容还在。";
@@ -811,6 +944,7 @@ QString AppController::clearLibrary()
     if (!library_.isOpen())
         return "图库数据打不开，什么都没有清空。";
     const QVector<Folder> folders = library_.folders();
+    imageInfos_.clear();
     if (!library_.clearAll())
         return "没能清空图库数据，什么都没有改变。";
     for (const Folder &folder : folders)
@@ -831,7 +965,8 @@ QString AppController::clearLibrary()
         problems.append(cacheProblems);
     showScope("all");
     emit libraryCleared();
-    emit sidebarChanged();
+    emit excludedFoldersChanged();
+    updateFolders();
     emit statusChanged();
     if (problems.isEmpty())
         return {};

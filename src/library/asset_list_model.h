@@ -29,6 +29,7 @@ public:
         FavoriteRole,
         MissingRole,
         ErrorRole,
+        TemporaryRole, // the error will be looked into again by itself
         ThumbnailRole,
         SelectedRole,
         TagsRole,
@@ -87,8 +88,15 @@ signals:
     void selectionChanged();
 
 private:
-    void rebuild();
-    QVector<qint64> colorOrder(const QVector<qint64> &shown, const QColor &target);
+    // Works out the list anew. `keepPlace`: the user did not ask for another
+    // list, assets came or went by themselves. Then the rows that stay do so
+    // under the user's eyes, instead of the view starting over from the top.
+    void rebuild(bool keepPlace = false);
+    void rebuildLater();
+    bool changeInPlace(const QVector<qint64> &rows);
+    void setRows(const QVector<qint64> &rows);
+    const QVector<qint64> &nameOrder();
+    QVector<qint64> colorOrder(const QColor &target) const;
     void replaceSlots(const QVector<qint64> &rows);
     void clearPreview();
     bool matches(const Asset &asset) const;
@@ -113,12 +121,15 @@ private:
 
     QColor previewColor_;
     QVector<qint64> beforePreview_;
-    QVector<qint64> colorByName_; // shared across edits until a rebuild
+    QVector<qint64> shownByName_; // what is listed, by name
 
     QSet<qint64> selected_;
     qint64 currentId_ = 0;
     int anchorRow_ = -1;
     QTimer rebuildSoon_;
+    // Every asset of the library, by name. Comparing names the way people read
+    // them is slow; typing in the search box should not do it again and again.
+    QVector<qint64> nameOrder_;
 };
 
 } // namespace hdr

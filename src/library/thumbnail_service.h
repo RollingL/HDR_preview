@@ -21,6 +21,9 @@ public:
     static void setWorkerProgram(const QString &program);
     void setWorkerCount(int count) { workerCount_ = qMax(1, count); }
     void setJobTimeout(int milliseconds) { jobTimeout_ = milliseconds; }
+    // How long workers without anything to do stay around.
+    void setIdleTimeout(int milliseconds) { idle_.setInterval(milliseconds); }
+    int runningWorkers() const;
 
     // Where the thumbnail of this exact file version lives (it may not exist yet).
     QString cachePath(const Asset &asset) const;
@@ -51,7 +54,9 @@ signals:
                const QString &colors);
     // `file` is the cache path the picture would have had: like in ready(), it
     // tells which version of the asset's file the result is about.
-    void failed(qint64 assetId, const QString &file, const QString &message);
+    // `temporary`: the circumstances were the problem (file out of reach, cache
+    // not writable), not what is in the file. Trying again later makes sense.
+    void failed(qint64 assetId, const QString &file, const QString &message, bool temporary);
     void pendingChanged();
 
 private:
@@ -65,12 +70,14 @@ private:
         QTimer timeout;
         Job job;
         bool busy = false;
+        bool leaving = false; // told to exit, has not done so yet
     };
 
     void dispatch();
     Worker *idleWorker();
     void readReplies(Worker *worker);
-    void workerStopped(Worker *worker, const QString &reason);
+    void workerStopped(Worker *worker, const QString &reason, bool temporary);
+    void dismissIdleWorkers();
     void finishJob(Worker *worker);
     void stopWorkers();
 
@@ -85,6 +92,8 @@ private:
     QHash<qint64, Job> newer_;
     std::vector<std::unique_ptr<Worker>> workers_;
     int active_ = 0;
+    // Sixteen workers keep a good deal of memory from the last big images.
+    QTimer idle_;
 };
 
 } // namespace hdr

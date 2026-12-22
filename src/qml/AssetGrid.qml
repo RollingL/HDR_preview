@@ -102,12 +102,18 @@ FocusScope {
         }
     }
 
-    function moveSelection(delta) {
+    // `extend` (Shift) selects everything on the way.
+    function moveSelection(delta, extend) {
         const current = app.assets.rowOf(app.assets.currentId)
         const target = Math.max(0, Math.min(app.assets.count - 1, current < 0 ? 0 : current + delta))
-        app.assets.select(target)
+        app.assets.select(target, false, extend === true)
         grid.positionViewAtIndex(target, GridView.Contain)
     }
+
+    // In a narrow window the list gives up columns, so that the names stay
+    // readable. The format goes first: the end of the name tells it, too.
+    readonly property bool formatColumn: width >= 670
+    readonly property bool sizeColumn: width >= 608
 
     function showMenuForReview() {
         contextMenu.popup(root, 420, 160)
@@ -263,6 +269,7 @@ FocusScope {
                 font.weight: Font.Medium
             }
             Text {
+                visible: root.formatColumn
                 Layout.preferredWidth: 48
                 horizontalAlignment: Text.AlignHCenter
                 text: "格式"
@@ -271,6 +278,7 @@ FocusScope {
                 font.weight: Font.Medium
             }
             Text {
+                visible: root.sizeColumn
                 Layout.preferredWidth: 72
                 horizontalAlignment: Text.AlignRight
                 text: "文件大小"
@@ -352,14 +360,24 @@ FocusScope {
         }
 
         Keys.onPressed: event => {
+            const extend = (event.modifiers & Qt.ShiftModifier) !== 0
+            const page = columns * Math.max(1, Math.floor(height / cellHeight))
             if (event.key === Qt.Key_Right)
-                root.moveSelection(1)
+                root.moveSelection(1, extend)
             else if (event.key === Qt.Key_Left)
-                root.moveSelection(-1)
+                root.moveSelection(-1, extend)
             else if (event.key === Qt.Key_Down)
-                root.moveSelection(columns)
+                root.moveSelection(columns, extend)
             else if (event.key === Qt.Key_Up)
-                root.moveSelection(-columns)
+                root.moveSelection(-columns, extend)
+            else if (event.key === Qt.Key_PageDown)
+                root.moveSelection(page, extend)
+            else if (event.key === Qt.Key_PageUp)
+                root.moveSelection(-page, extend)
+            else if (event.key === Qt.Key_Home)
+                root.moveSelection(-app.assets.count, extend)
+            else if (event.key === Qt.Key_End)
+                root.moveSelection(app.assets.count, extend)
             else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && app.assets.currentId)
                 root.openRequested(app.assets.currentId)
             else if (event.key === Qt.Key_A && (event.modifiers & Qt.ControlModifier))
@@ -381,6 +399,7 @@ FocusScope {
             required property string resolution
             required property string thumbnail
             required property string error
+            required property bool temporary
             required property bool favorite
             required property bool missing
             required property bool selected
@@ -505,7 +524,8 @@ FocusScope {
                                 color: tile.broken ? Theme.textPrimary : Theme.textSecondary
                                 font.pixelSize: 12
                                 font.weight: tile.broken ? Font.DemiBold : Font.Normal
-                                text: tile.missing ? "文件不见了" : tile.broken ? "文件损坏或格式不支持" : "正在生成缩略图…"
+                                text: tile.missing ? "文件不见了" : tile.temporary ? "暂时读不到，稍后自动重试"
+                                    : tile.broken ? "文件损坏或格式不支持" : "正在生成缩略图…"
                             }
                             Text {
                                 width: parent.width
@@ -695,6 +715,7 @@ FocusScope {
                         }
 
                         Text {
+                            objectName: "listName"
                             Layout.fillWidth: true
                             text: tile.name
                             elide: Text.ElideMiddle
@@ -725,6 +746,7 @@ FocusScope {
                             font.pixelSize: 12
                         }
                         Item {
+                            visible: root.formatColumn
                             Layout.preferredWidth: 48
                             Layout.preferredHeight: 20
                             Rectangle {
@@ -746,6 +768,7 @@ FocusScope {
                             }
                         }
                         Text {
+                            visible: root.sizeColumn
                             Layout.preferredWidth: 72
                             horizontalAlignment: Text.AlignRight
                             text: tile.fileSize

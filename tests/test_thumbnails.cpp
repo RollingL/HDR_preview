@@ -162,6 +162,35 @@ private slots:
         QVERIFY(!service.isCached(small));
     }
 
+    void idleWorkersLeaveAndComeBack()
+    {
+        QTemporaryDir cache;
+        ThumbnailService service(cache.path());
+        service.setWorkerCount(2);
+        service.setIdleTimeout(100);
+        QSignalSpy ready(&service, &ThumbnailService::ready);
+        QSignalSpy failed(&service, &ThumbnailService::failed);
+        service.request(assetFor(1, files.filePath("small.hdr")));
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 30000);
+        QTRY_COMPARE_WITH_TIMEOUT(service.runningWorkers(), 0, 10000);
+        service.request(assetFor(2, files.filePath("small.hdr")));
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 2, 30000);
+        QCOMPARE(failed.size(), 0);
+    }
+
+    void failuresTellWhetherTryingAgainMakesSense()
+    {
+        QTemporaryDir cache;
+        ThumbnailService service(cache.path());
+        QSignalSpy failed(&service, &ThumbnailService::failed);
+        service.request(assetFor(3, files.filePath("broken.exr")));
+        QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 1, 30000);
+        QVERIFY(!failed.first().at(3).toBool());
+        service.request(assetFor(4, files.filePath("on a drive that is away.exr")));
+        QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 2, 30000);
+        QVERIFY(failed.last().at(3).toBool());
+    }
+
     void aFailureNamesTheVersionItIsAbout()
     {
         QTemporaryDir cache;

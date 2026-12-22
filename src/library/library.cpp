@@ -107,6 +107,9 @@ bool Library::open(const QString &directory)
     }
     run("PRAGMA journal_mode = WAL");
     run("PRAGMA foreign_keys = ON");
+    // One transaction can cover thousands of new thumbnails; without this the
+    // log that takes would keep its size on the disk for good.
+    run("PRAGMA journal_size_limit = 4194304");
     if (!migrate()) {
         // Never leave a connection that could write to data this version does
         // not understand.
@@ -115,6 +118,10 @@ bool Library::open(const QString &directory)
         error_ = reason;
         return false;
     }
+    // Removing an asset looks for its collections and tags. Without these every
+    // removal reads both tables from start to end.
+    run("CREATE INDEX IF NOT EXISTS collection_assets_by_asset ON collection_assets (asset_id)");
+    run("CREATE INDEX IF NOT EXISTS asset_tags_by_tag ON asset_tags (tag_id)");
     loadAll();
     return true;
 }
@@ -429,7 +436,7 @@ void Library::applyScan(qint64 folderId, const QVector<ScannedFile> &files, bool
     QVector<Replaced> replaced;
     QVector<int> foundAgain;
     QVector<int> nowMissing;
-    QVector<qint64> removed;
+    QSet<qint64> removed;
     for (const ScannedFile &file : files) {
         const QString key = file.path.toLower();
         const auto it = known.constFind(key);
@@ -463,7 +470,7 @@ void Library::applyScan(qint64 folderId, const QVector<ScannedFile> &files, bool
             if (!asset.missing)
                 nowMissing.append(index);
         } else {
-            removed.append(asset.id);
+            removed.insert(asset.id);
         }
     }
     if (added.isEmpty() && replaced.isEmpty() && foundAgain.isEmpty() && nowMissing.isEmpty() && removed.isEmpty())
@@ -518,6 +525,7 @@ void Library::applyScan(qint64 folderId, const QVector<ScannedFile> &files, bool
         asset.width = asset.height = 0;
         asset.format.clear();
         asset.error.clear();
+        asset.retry = false;
         asset.colors.clear();
         asset.missing = false;
         updated.append(asset.id);
@@ -557,27 +565,45 @@ void Library::applyScan(qint64 folderId, const QVector<ScannedFile> &files, bool
 void Library::setImageInfo(qint64 id, int width, int height, const QString &format, const QString &error,
                            const QString &colors)
 {
-    Asset *asset = find(id);
-    if (!asset)
+    setImageInfos({{id, width, height, format, error, colors}});
+}
+
+void Library::setImageInfos(const QVector<ImageInfo> &infos)
+{
+    QVector<ImageInfo> known;
+    for (const ImageInfo &info : infos) {
+        if (find(info.assetId))
+            known.append(info);
+    }
+    if (known.isEmpty())
         return;
-    const ColorSignature signature = decodeSignature(colors);
     const bool saved = write([&] {
-        // One write for both: thousands of these arrive while thumbnails are made.
-        if (!signature.isEmpty())
-            return run("UPDATE assets SET width = ?, height = ?, format = ?, error = ?, colors = ? WHERE id = ?",
-                       {width, height, format, error, colors, id});
-        return run("UPDATE assets SET width = ?, height = ?, format = ?, error = ? WHERE id = ?",
-                   {width, height, format, error, id});
+        for (const ImageInfo &info : std::as_const(known)) {
+            const QString error = info.temporary ? QString() : info.error;
+            if (!run("UPDATE assets SET width = ?, height = ?, format = ?, error = ? WHERE id = ?",
+                     {info.width, info.height, info.format, error, info.assetId}))
+                return false;
+            if (!decodeSignature(info.colors).isEmpty()
+                && !run("UPDATE assets SET colors = ? WHERE id = ?", {info.colors, info.assetId}))
+                return false;
+        }
+        return true;
     });
     if (!saved)
         return;
-    if (!signature.isEmpty())
-        asset->colors = signature;
-    asset->width = width;
-    asset->height = height;
-    asset->format = format;
-    asset->error = error;
-    emit assetsUpdated({id});
+    QVector<qint64> changed;
+    for (const ImageInfo &info : std::as_const(known)) {
+        Asset *asset = find(info.assetId);
+        if (const ColorSignature signature = decodeSignature(info.colors); !signature.isEmpty())
+            asset->colors = signature;
+        asset->width = info.width;
+        asset->height = info.height;
+        asset->format = info.format;
+        asset->error = info.error;
+        asset->retry = info.temporary;
+        changed.append(info.assetId);
+    }
+    emit assetsUpdated(changed);
 }
 
 bool Library::forgetColorsForTest()
@@ -719,6 +745,7 @@ void Library::clearRecent()
 
 bool Library::removeAssets(const QVector<qint64> &ids)
 {
+    const QSet<qint64> gone(ids.begin(), ids.end());
     if (ids.isEmpty())
         return true;
     const bool saved = write([&] {
@@ -730,7 +757,7 @@ bool Library::removeAssets(const QVector<qint64> &ids)
     });
     if (!saved)
         return false;
-    assets_.removeIf([&](const Asset &asset) { return ids.contains(asset.id); });
+    assets_.removeIf([&](const Asset &asset) { return gone.contains(asset.id); });
     rebuildIndex();
     emit assetsReset();
     emit tagsChanged();

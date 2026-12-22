@@ -1,7 +1,9 @@
 #include "asset_list_model.h"
 #include <QCollator>
+#include <QFileInfo>
 #include <QUrl>
 #include <algorithm>
+#include <vector>
 
 namespace hdr {
 
@@ -21,13 +23,17 @@ AssetListModel::AssetListModel(Library *library, ThumbnailService *thumbnails, Q
 {
     rebuildSoon_.setSingleShot(true);
     rebuildSoon_.setInterval(200);
-    connect(&rebuildSoon_, &QTimer::timeout, this, &AssetListModel::rebuild);
-    connect(library_, &Library::assetsReset, this, &AssetListModel::rebuild);
+    connect(&rebuildSoon_, &QTimer::timeout, this, [this] { rebuild(true); });
+    connect(library_, &Library::assetsReset, this, [this] {
+        nameOrder_.clear();
+        rebuild(true);
+    });
+    connect(library_, &Library::foldersChanged, this, [this] { nameOrder_.clear(); }); // may respell paths
     connect(library_, &Library::assetsUpdated, this, &AssetListModel::assetsUpdated);
     connect(library_, &Library::collectionsChanged, this, [this] {
         if (scope_ == Scope::Collection) {
             scopeMembers_ = library_->collectionAssets(scopeValue_.toLongLong());
-            rebuild();
+            rebuild(true);
         }
     });
     if (thumbnails_) {
@@ -56,6 +62,7 @@ QHash<int, QByteArray> AssetListModel::roleNames() const
         {FavoriteRole, "favorite"},
         {MissingRole, "missing"},
         {ErrorRole, "error"},
+        {TemporaryRole, "temporary"},
         {ThumbnailRole, "thumbnail"},
         {SelectedRole, "selected"},
         {TagsRole, "tags"},
@@ -66,8 +73,9 @@ QString AssetListModel::thumbnailUrl(const Asset &asset) const
 {
     if (!thumbnails_ || asset.missing || !asset.error.isEmpty())
         return {};
-    if (thumbnails_->isCached(asset))
-        return QUrl::fromLocalFile(thumbnails_->cachePath(asset)).toString();
+    const QString file = thumbnails_->cachePath(asset);
+    if (QFileInfo::exists(file))
+        return QUrl::fromLocalFile(file).toString();
     thumbnails_->request(asset, true); // It is on screen now: do it first.
     return {};
 }
@@ -102,6 +110,8 @@ QVariant AssetListModel::data(const QModelIndex &index, int role) const
         return asset->missing;
     case ErrorRole:
         return asset->error;
+    case TemporaryRole:
+        return asset->retry && !asset->missing;
     case ThumbnailRole:
         return thumbnailUrl(*asset);
     case SelectedRole:
@@ -164,8 +174,11 @@ void AssetListModel::setFavoritesOnly(bool only)
     rebuild();
 }
 
-static auto nameLess()
+const QVector<qint64> &AssetListModel::nameOrder()
 {
+    const QVector<Asset> &assets = library_->assets();
+    if (nameOrder_.size() == assets.size())
+        return nameOrder_;
     QCollator collator;
     collator.setNumericMode(true); // "sky2" before "sky10"
     collator.setCaseSensitivity(Qt::CaseInsensitive);
@@ -173,32 +186,37 @@ static auto nameLess()
     // ("sky10" before "sky2"). Any real language orders digits as numbers.
     if (collator.locale().language() == QLocale::C)
         collator.setLocale(QLocale(QLocale::English, QLocale::UnitedStates));
-    return [collator](const Asset *a, const Asset *b) {
-        const int order = collator.compare(a->name(), b->name());
-        return order != 0 ? order < 0 : a->path < b->path;
+    struct Entry {
+        QCollatorSortKey key;
+        const Asset *asset;
     };
+    std::vector<Entry> entries;
+    entries.reserve(size_t(assets.size()));
+    for (const Asset &asset : assets)
+        entries.push_back({collator.sortKey(asset.name()), &asset});
+    std::sort(entries.begin(), entries.end(), [](const Entry &a, const Entry &b) {
+        const int order = a.key.compare(b.key);
+        return order != 0 ? order < 0 : a.asset->path < b.asset->path;
+    });
+    nameOrder_.clear();
+    nameOrder_.reserve(assets.size());
+    for (const Entry &entry : entries)
+        nameOrder_.append(entry.asset->id);
+    return nameOrder_;
 }
 
-// Start in natural name order so even identical or missing signatures have a
-// stable tie-breaker. No per-comparison hash lookup or string collation.
-QVector<qint64> AssetListModel::colorOrder(const QVector<qint64> &shown, const QColor &target)
+// Closest first. Starts in name order, so that even identical or missing
+// signatures have a stable tie-breaker.
+QVector<qint64> AssetListModel::colorOrder(const QColor &target) const
 {
-    if (colorByName_.isEmpty()) {
-        colorByName_ = shown;
-        const auto byName = nameLess();
-        std::sort(colorByName_.begin(), colorByName_.end(), [&](qint64 a, qint64 b) {
-            return byName(library_->asset(a), library_->asset(b));
-        });
-    }
-
     struct Match {
         qint64 id;
         double score;
     };
     const ColorMatcher matcher(target);
     QVector<Match> matches;
-    matches.reserve(shown.size());
-    for (qint64 id : std::as_const(colorByName_))
+    matches.reserve(shownByName_.size());
+    for (qint64 id : shownByName_)
         matches.append({id, matcher.score(library_->asset(id)->colors)});
     std::stable_sort(matches.begin(), matches.end(), [](const Match &a, const Match &b) {
         return a.score > b.score;
@@ -232,7 +250,7 @@ void AssetListModel::previewMatchColor(const QColor &color)
     if (!previewColor_.isValid())
         beforePreview_ = rows_;
     previewColor_ = color;
-    replaceSlots(colorOrder(beforePreview_, color));
+    replaceSlots(colorOrder(color));
 }
 
 void AssetListModel::clearPreview()
@@ -314,71 +332,69 @@ bool AssetListModel::matches(const Asset &asset) const
     return true;
 }
 
-void AssetListModel::rebuild()
+void AssetListModel::rebuild(bool keepPlace)
 {
     rebuildSoon_.stop();
+    shownByName_.clear();
     QVector<const Asset *> shown;
-    for (const Asset &asset : library_->assets()) {
-        if (matches(asset))
-            shown.append(&asset);
+    for (qint64 id : nameOrder()) {
+        const Asset *asset = library_->asset(id);
+        if (!matches(*asset))
+            continue;
+        shownByName_.append(id);
+        shown.append(asset);
     }
 
-    const auto byName = nameLess();
-    std::sort(shown.begin(), shown.end(), [&](const Asset *a, const Asset *b) {
-        if (matchColor_.isValid())
-            return byName(a, b);
-        if (scope_ == Scope::Recent)
-            return a->previewed > b->previewed; // newest first, always
-        qint64 left = 0, right = 0;
+    // `shown` is in name order; stable sorting keeps that among equals.
+    const auto sortBy = [&](auto value, bool descending) {
+        std::stable_sort(shown.begin(), shown.end(), [&](const Asset *a, const Asset *b) {
+            return descending ? value(a) > value(b) : value(a) < value(b);
+        });
+    };
+    if (matchColor_.isValid()) {
+        // Ordered below.
+    } else if (scope_ == Scope::Recent) {
+        sortBy([](const Asset *asset) { return asset->previewed; }, true); // newest first, always
+    } else {
         switch (sort_) {
         case Sort::Name:
-            return descending_ ? byName(b, a) : byName(a, b);
+            if (descending_)
+                std::reverse(shown.begin(), shown.end());
+            break;
         case Sort::Resolution:
-            left = qint64(a->width) * a->height;
-            right = qint64(b->width) * b->height;
+            sortBy([](const Asset *asset) { return qint64(asset->width) * asset->height; }, descending_);
             break;
         case Sort::Size:
-            left = a->size;
-            right = b->size;
+            sortBy([](const Asset *asset) { return asset->size; }, descending_);
             break;
         case Sort::Modified:
-            left = a->modified;
-            right = b->modified;
+            sortBy([](const Asset *asset) { return asset->modified; }, descending_);
             break;
         case Sort::Added:
-            left = a->added;
-            right = b->added;
+            sortBy([](const Asset *asset) { return asset->added; }, descending_);
             break;
         }
-        if (left != right)
-            return descending_ ? left > right : left < right;
-        return byName(a, b);
-    });
+    }
 
     QVector<qint64> rows;
     rows.reserve(shown.size());
     for (const Asset *asset : std::as_const(shown))
         rows.append(asset->id);
-    // Share the usual name order with the colour sorter at no copy cost.
-    // Any other sort builds this cache lazily on the first preview.
-    const bool named = matchColor_.isValid() || (scope_ != Scope::Recent && sort_ == Sort::Name && !descending_);
-    colorByName_ = named ? rows : QVector<qint64>();
     if (matchColor_.isValid())
-        rows = colorOrder(rows, matchColor_);
+        rows = colorOrder(matchColor_);
     if (previewColor_.isValid()) {
         // Keep rollback in sync with scans and changes to the visible set.
         beforePreview_ = rows;
-        rows = colorOrder(rows, previewColor_);
+        rows = colorOrder(previewColor_);
     }
     if (rows == rows_)
         return; // Nothing moved: keep the view's scroll position.
 
-    beginResetModel();
-    rows_ = rows;
-    rowById_.clear();
-    for (int row = 0; row < rows_.size(); ++row)
-        rowById_.insert(rows_[row], row);
-    endResetModel();
+    if (!keepPlace || !changeInPlace(rows)) {
+        beginResetModel();
+        setRows(rows);
+        endResetModel();
+    }
 
     // Drop selected assets that are no longer listed.
     selected_.removeIf([&](qint64 id) { return !rowById_.contains(id); });
@@ -387,6 +403,79 @@ void AssetListModel::rebuild()
     anchorRow_ = rowOf(currentId_);
     emit countChanged();
     emit selectionChanged();
+}
+
+void AssetListModel::setRows(const QVector<qint64> &rows)
+{
+    rows_ = rows;
+    rowById_.clear();
+    rowById_.reserve(rows_.size());
+    for (int row = 0; row < rows_.size(); ++row)
+        rowById_.insert(rows_[row], row);
+}
+
+// Removes and inserts only the rows that differ. False when rows changed
+// places, or when so much changed that the view had better start over.
+bool AssetListModel::changeInPlace(const QVector<qint64> &rows)
+{
+    constexpr int MaximumSteps = 50; // each takes time proportional to the list
+    struct Range {
+        int first;
+        int last;
+    };
+    const QSet<qint64> wanted(rows.begin(), rows.end());
+    QVector<Range> removals;
+    QVector<qint64> staying;
+    for (int row = 0; row < rows_.size(); ++row) {
+        if (wanted.contains(rows_[row]))
+            staying.append(rows_[row]);
+        else if (!removals.isEmpty() && removals.last().last == row - 1)
+            removals.last().last = row;
+        else
+            removals.append({row, row});
+    }
+    if (staying.isEmpty())
+        return false;
+    QVector<Range> insertions; // in positions of the finished list
+    qsizetype next = 0;
+    for (int row = 0; row < rows.size(); ++row) {
+        if (next < staying.size() && staying[next] == rows[row])
+            ++next;
+        else if (rowById_.contains(rows[row]))
+            return false; // It was listed before, in another order.
+        else if (!insertions.isEmpty() && insertions.last().last == row - 1)
+            insertions.last().last = row;
+        else
+            insertions.append({row, row});
+    }
+    if (removals.size() + insertions.size() > MaximumSteps)
+        return false;
+
+    for (auto range = removals.crbegin(); range != removals.crend(); ++range) {
+        beginRemoveRows({}, range->first, range->last);
+        QVector<qint64> left = rows_;
+        left.remove(range->first, range->last - range->first + 1);
+        setRows(left);
+        endRemoveRows();
+    }
+    for (const Range &range : std::as_const(insertions)) {
+        beginInsertRows({}, range.first, range.last);
+        QVector<qint64> more = rows_.first(range.first);
+        more += rows.sliced(range.first, range.last - range.first + 1);
+        more += rows_.sliced(range.first);
+        setRows(more);
+        endInsertRows();
+    }
+    return true;
+}
+
+// Changes come one by one while thumbnails are made. The timer is left alone
+// when it runs already: put off by every one of them, the list would not
+// follow until the last thumbnail is done.
+void AssetListModel::rebuildLater()
+{
+    if (!rebuildSoon_.isActive())
+        rebuildSoon_.start();
 }
 
 void AssetListModel::assetsUpdated(const QVector<qint64> &ids)
@@ -405,7 +494,7 @@ void AssetListModel::assetsUpdated(const QVector<qint64> &ids)
     // the list has to follow them (rebuild() keeps still when nothing moves).
     // The same goes for colours while ordering by colour.
     if (membershipMayChange || sort_ == Sort::Resolution || matchColor_.isValid() || previewColor_.isValid())
-        rebuildSoon_.start();
+        rebuildLater();
     if (ids.contains(currentId_))
         emit selectionChanged();
 }

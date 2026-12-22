@@ -3,6 +3,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QTimeZone>
+#include <QUuid>
 #include <cstring>
 #include <filesystem>
 #include <system_error>
@@ -107,7 +109,8 @@ SameFile insideByIdentity(const QString &path, const QString &folder, const QStr
     return unknown ? SameFile::Unknown : SameFile::No;
 }
 
-CopyResult copyInto(const QString &source, const QString &directory, const std::atomic_bool &cancelled)
+CopyResult copyInto(const QString &source, const QString &directory, const std::atomic_bool &cancelled,
+                    const std::function<void(qint64)> &progress)
 {
     CopyResult result;
     const QFileInfo sourceInfo(source);
@@ -138,7 +141,9 @@ CopyResult copyInto(const QString &source, const QString &directory, const std::
     }
     result.target = target.filePath(name);
 
-    const QString partial = result.target + ".part";
+    // A name of its own: one left behind by a crash must not be in the way for
+    // ever, and a colleague may be copying the same file at this moment.
+    const QString partial = result.target + '.' + QUuid::createUuid().toString(QUuid::Id128).left(8) + ".part";
     QFile output(partial);
     if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
         result.error = "无法写入目标文件夹：" + output.errorString();
@@ -158,8 +163,12 @@ CopyResult copyInto(const QString &source, const QString &directory, const std::
             break;
         ok = count > 0 && output.write(chunk.constData(), count) == count;
         written += count;
+        if (ok && progress)
+            progress(written);
     }
     ok = ok && output.flush() && written == sourceInfo.size();
+    if (ok) // Not every drive can; the copy is good all the same.
+        output.setFileTime(sourceInfo.lastModified(QTimeZone::UTC), QFileDevice::FileModificationTime);
     output.close();
     // Another program may have created the final name meanwhile: rename refuses to replace it.
     if (ok && !QFile::rename(partial, result.target))

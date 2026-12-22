@@ -1,4 +1,5 @@
 #include "light_probe.h"
+#include "parallel.h"
 #include <algorithm>
 #include <cmath>
 
@@ -64,7 +65,7 @@ void latLongDirection(double u, double v, double direction[3])
 std::vector<float> averageDown(const float *rgba, int width, int height, int targetWidth, int targetHeight)
 {
     std::vector<float> result(size_t(targetWidth) * targetHeight * 3, 0.f);
-    for (int ty = 0; ty < targetHeight; ++ty) {
+    const auto averageRow = [&](int ty) {
         const int y0 = int(qint64(ty) * height / targetHeight);
         const int y1 = std::max(y0 + 1, int(qint64(ty + 1) * height / targetHeight));
         for (int tx = 0; tx < targetWidth; ++tx) {
@@ -85,7 +86,11 @@ std::vector<float> averageDown(const float *rgba, int width, int height, int tar
             for (int c = 0; c < 3; ++c)
                 target[c] = count > 0 ? float(sum[c] / count) : 0.f;
         }
-    }
+    };
+    parallelRows(targetHeight, [&](int first, int last) {
+        for (int ty = first; ty < last; ++ty)
+            averageRow(ty);
+    }, 1);
     return result;
 }
 
@@ -102,7 +107,7 @@ std::vector<float> irradianceMap(const float *rgb, int width, int height, int ta
             latLongDirection((x + 0.5) / width, v, directions.data() + (size_t(y) * width + x) * 3);
     }
     std::vector<float> result(size_t(targetWidth) * targetHeight * 3);
-    for (int ty = 0; ty < targetHeight; ++ty) {
+    const auto gatherRow = [&](int ty) {
         for (int tx = 0; tx < targetWidth; ++tx) {
             double normal[3];
             latLongDirection((tx + 0.5) / targetWidth, (ty + 0.5) / targetHeight, normal);
@@ -123,7 +128,11 @@ std::vector<float> irradianceMap(const float *rgb, int width, int height, int ta
             for (int c = 0; c < 3; ++c)
                 target[c] = float(sum[c] / Pi);
         }
-    }
+    };
+    parallelRows(targetHeight, [&](int first, int last) {
+        for (int ty = first; ty < last; ++ty)
+            gatherRow(ty);
+    }, 1);
     return result;
 }
 

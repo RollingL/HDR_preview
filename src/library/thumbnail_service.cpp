@@ -23,6 +23,9 @@ ThumbnailService::ThumbnailService(const QString &cacheDirectory, QObject *paren
       workerCount_(std::clamp(QThread::idealThreadCount() / 4, 2, 16))
 {
     QDir().mkpath(cacheDirectory_);
+    idle_.setSingleShot(true);
+    idle_.setInterval(30000);
+    connect(&idle_, &QTimer::timeout, this, &ThumbnailService::dismissIdleWorkers);
 }
 
 ThumbnailService::~ThumbnailService()
@@ -168,7 +171,7 @@ void ThumbnailService::cancel(qint64 assetId)
 ThumbnailService::Worker *ThumbnailService::idleWorker()
 {
     for (auto &worker : workers_) {
-        if (!worker->busy && worker->process.state() == QProcess::Running)
+        if (!worker->busy && !worker->leaving && worker->process.state() == QProcess::Running)
             return worker.get();
     }
     // Reuse a slot whose process has exited, or open a new one.
@@ -186,7 +189,7 @@ ThumbnailService::Worker *ThumbnailService::idleWorker()
         slot->timeout.setSingleShot(true);
         connect(&slot->process, &QProcess::readyReadStandardOutput, this, [this, slot] { readReplies(slot); });
         connect(&slot->process, &QProcess::finished, this, [this, slot] {
-            workerStopped(slot, "读取进程意外退出，文件可能已损坏");
+            workerStopped(slot, "读取进程意外退出，文件可能已损坏", false);
         });
         // A program that cannot be started never sends finished(), and there
         // is nothing to kill when the time is up. Queued, so the job that was
@@ -194,7 +197,7 @@ ThumbnailService::Worker *ThumbnailService::idleWorker()
         // the timer as receiver drops the call when the worker is gone.
         connect(&slot->process, &QProcess::errorOccurred, &slot->timeout, [this, slot](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart && slot->process.state() == QProcess::NotRunning)
-                workerStopped(slot, "读取缩略图的内部进程启动不了");
+                workerStopped(slot, "读取缩略图的内部进程启动不了", true);
         }, Qt::QueuedConnection);
         connect(&slot->timeout, &QTimer::timeout, this, [this, slot] {
             slot->process.kill(); // finished() follows and reports the job.
@@ -207,6 +210,8 @@ ThumbnailService::Worker *ThumbnailService::idleWorker()
 
 void ThumbnailService::dispatch()
 {
+    if (!queue_.isEmpty())
+        idle_.stop();
     while (!queue_.isEmpty()) {
         Worker *worker = idleWorker();
         if (!worker)
@@ -234,6 +239,8 @@ void ThumbnailService::finishJob(Worker *worker)
         newer_.erase(next);
     }
     worker->job = {};
+    if (pending() == 0)
+        idle_.start();
     emit pendingChanged();
 }
 
@@ -245,21 +252,43 @@ void ThumbnailService::readReplies(Worker *worker)
             continue;
         const Job job = worker->job;
         finishJob(worker);
-        if (reply["ok"].toBool())
+        if (reply["ok"].toBool()) {
             emit ready(job.assetId, job.output, reply["width"].toInt(), reply["height"].toInt(),
                        reply["format"].toString(), reply["colors"].toString());
-        else
-            emit failed(job.assetId, job.output, reply["message"].toString());
+        } else {
+            // The other codes ("corrupt", "unsupported") are about the file.
+            static const QStringList circumstances{"missing", "permission", "cache", "internal"};
+            emit failed(job.assetId, job.output, reply["message"].toString(),
+                        circumstances.contains(reply["code"].toString()));
+        }
     }
     dispatch();
 }
 
-void ThumbnailService::workerStopped(Worker *worker, const QString &reason)
+int ThumbnailService::runningWorkers() const
 {
+    return int(std::count_if(workers_.begin(), workers_.end(), [](const auto &worker) {
+        return worker->process.state() != QProcess::NotRunning;
+    }));
+}
+
+void ThumbnailService::dismissIdleWorkers()
+{
+    for (auto &worker : workers_) {
+        if (worker->busy || worker->process.state() != QProcess::Running)
+            continue;
+        worker->leaving = true;
+        worker->process.closeWriteChannel(); // It ends when its input does.
+    }
+}
+
+void ThumbnailService::workerStopped(Worker *worker, const QString &reason, bool temporary)
+{
+    worker->leaving = false;
     if (worker->busy) {
         const Job job = worker->job;
         finishJob(worker);
-        emit failed(job.assetId, job.output, reason);
+        emit failed(job.assetId, job.output, reason, temporary);
     }
     dispatch();
 }

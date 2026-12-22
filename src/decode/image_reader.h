@@ -45,7 +45,7 @@ public:
 
 private:
     // Hands out the image band by band in the file's own channel layout.
-    bool readBands(const std::function<bool(const float *band, int firstRow, int lastRow)> &consume, ReadError *error);
+    bool readBands(const std::function<bool(const float *band, int firstRow, int lastRow)> &consume, bool passing, ReadError *error);
 
     struct Private;
     std::unique_ptr<Private> d;

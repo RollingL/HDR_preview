@@ -2,6 +2,7 @@
 #include <filesystem>
 #include "file_operations.h"
 #include <QTemporaryDir>
+#include <QTimeZone>
 #include <QtTest>
 
 using namespace hdr;
@@ -76,6 +77,29 @@ private slots:
         QCOMPARE(read(result.target), QByteArray("changed!"));
         QVERIFY(QFile::exists(source));
         QVERIFY(QDir(target).entryList({"*.part"}).isEmpty());
+    }
+
+    void copyKeepsTheTimeAndReportsProgress()
+    {
+        QTemporaryDir dir;
+        const std::atomic_bool cancelled{false};
+        const QString source = dir.filePath("from/sky.hdr");
+        write(source, QByteArray(20'000'000, 'x'));
+        const QDateTime changed(QDate(2021, 5, 6), QTime(7, 8, 9), QTimeZone::UTC);
+        {
+            QFile file(source);
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QVERIFY(file.setFileTime(changed, QFileDevice::FileModificationTime));
+        }
+        // What an interrupted copy has left behind is not in the way.
+        write(dir.filePath("to/sky.hdr.part"), "half");
+        QVector<qint64> steps;
+        const CopyResult result = copyInto(source, dir.filePath("to"), cancelled, [&](qint64 bytes) { steps.append(bytes); });
+        QCOMPARE(result.outcome, CopyOutcome::Copied);
+        QCOMPARE(QFileInfo(result.target).lastModified(QTimeZone::UTC), changed);
+        QVERIFY(steps.size() > 1);
+        QVERIFY(std::is_sorted(steps.begin(), steps.end()));
+        QCOMPARE(steps.last(), 20'000'000);
     }
 
     void copyReportsFailuresAndCancelling()

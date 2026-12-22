@@ -7,7 +7,7 @@
 #include <QCoreApplication>
 #include <QPointer>
 #include <QQuickWindow>
-#include <QThreadPool>
+#include <QTimer>
 #include <cmath>
 
 namespace hdr {
@@ -42,6 +42,11 @@ struct PixelSource {
 PreviewItem::PreviewItem(QQuickItem *parent) : QQuickRhiItem(parent)
 {
     setAcceptedMouseButtons(Qt::LeftButton);
+    // One for the image being shown, one for an abandoned image that is still
+    // finishing its current step.
+    preparing_.setMaxThreadCount(2);
+    // Not right away: the window should come up first.
+    QTimer::singleShot(1000, &decoder_, &DecodeClient::keepWorkerReady);
     connect(&decoder_, &DecodeClient::headerReceived, this, [this](const SourceInfo &info) {
         imageSize_ = QSize(info.width, info.height);
         imageDescription_ = QString("%1 × %2 · %3 %4").arg(info.width).arg(info.height)
@@ -66,7 +71,11 @@ PreviewItem::PreviewItem(QQuickItem *parent) : QQuickRhiItem(parent)
     });
 }
 
-PreviewItem::~PreviewItem() = default;
+PreviewItem::~PreviewItem()
+{
+    if (prepareCancelled_)
+        *prepareCancelled_ = true;
+}
 
 void PreviewItem::setSource(const QUrl &source)
 {
@@ -154,7 +163,7 @@ void PreviewItem::prepare(std::shared_ptr<DecodedImage> decoded, std::vector<flo
     const auto cancelled = std::make_shared<std::atomic_bool>(false);
     prepareCancelled_ = cancelled;
 
-    QThreadPool::globalInstance()->start([=]() mutable {
+    preparing_.start([=]() mutable {
         // Each step can take seconds on a huge image, and `source` holds all of
         // its pixels. Stop between steps once another image has been asked for.
         const auto stale = [&] { return cancelled->load(std::memory_order_relaxed); };
