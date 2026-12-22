@@ -49,7 +49,12 @@ add_library(hdr_library STATIC
   src/library/thumbnail_service.h
 )
 if(WIN32)
-  target_sources(hdr_library PRIVATE src/library/tree_watch_win.cpp src/library/tree_watch_win.h)
+  target_sources(hdr_library PRIVATE
+    src/library/eject_notice_win.cpp
+    src/library/eject_notice_win.h
+    src/library/tree_watch_win.cpp
+    src/library/tree_watch_win.h
+  )
 endif()
 target_include_directories(hdr_library PUBLIC src/library)
 target_link_libraries(hdr_library PUBLIC hdr_core Qt6::Sql)
@@ -127,7 +132,7 @@ install(TARGETS HDRShelf RUNTIME DESTINATION .)
 # --- Tests --------------------------------------------------------------------
 include(CTest)
 if(BUILD_TESTING)
-  foreach(suite IN ITEMS pixel_math color_signature gpu_image light_probe decode library thumbnails files)
+  foreach(suite IN ITEMS pixel_math color_signature gpu_image light_probe decode library watcher thumbnails files)
     add_executable(test_${suite} tests/test_${suite}.cpp)
     target_link_libraries(test_${suite} PRIVATE hdr_library hdr_files Qt6::Test)
     add_test(NAME ${suite} COMMAND test_${suite})

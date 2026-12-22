@@ -180,6 +180,21 @@ private slots:
         QVERIFY(findDuplicates(files, stop).cancelled);
     }
 
+    void goneIsNotTheSameAsOutOfReach()
+    {
+        QTemporaryDir dir;
+        const QString root = QDir(dir.path()).absoluteFilePath("drive");
+        write(root + "/skies/a.hdr", "a");
+        QCOMPARE(presenceOf(root + "/skies/a.hdr", root), Presence::There);
+        QCOMPARE(presenceOf(root + "/skies/b.hdr", root), Presence::Gone);
+        QCOMPARE(presenceOf(root + "/no folder/deep/b.hdr", root), Presence::Gone);
+        // The whole library folder is missing: a drive that is not connected.
+        QVERIFY(QDir().rename(root, root + " elsewhere"));
+        QCOMPARE(presenceOf(root + "/skies/a.hdr", root), Presence::OutOfReach);
+        QCOMPARE(presenceOf("Q:/skies/a.hdr", "Q:/"), Presence::OutOfReach);
+        QCOMPARE(presenceOf(root + " elsewhere/skies/b.hdr", {}), Presence::OutOfReach);
+    }
+
     void trashTakesOnlyPlainFiles()
     {
         // A catalogue entry can outlive its image; a folder or a link of the

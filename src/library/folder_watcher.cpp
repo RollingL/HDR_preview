@@ -23,27 +23,36 @@ FolderWatcher::FolderWatcher(QObject *parent) : QObject(parent)
 
 void FolderWatcher::noteChange(qint64 folderId)
 {
+    if (dirty_.isEmpty())
+        waiting_.start();
     dirty_.insert(folderId);
-    delay_.start(); // Restart: wait until a burst of changes (a big copy) calms down.
+    // Restart: wait until a burst of changes (a big copy) calms down. But not
+    // for ever: a program that keeps writing files would hold up every folder.
+    constexpr int LongestWait = 20; // times the usual delay, so half a minute
+    if (!delay_.isActive() || waiting_.elapsed() < qint64(delay_.interval()) * LongestWait)
+        delay_.start();
 }
 
 #ifdef Q_OS_WIN
 
-void FolderWatcher::watch(qint64 folderId, const QStringList &directories)
+void FolderWatcher::watch(qint64 folderId, const QStringList &directories, const QStringList &excluded)
 {
     if (directories.isEmpty())
         return;
     const QString root = directories.first();
     // This happens after every scan, and nearly always nothing is different.
     const auto known = watches_.find(folderId);
-    if (known != watches_.end() && known->second->folder() == root && known->second->alive())
+    if (known != watches_.end() && known->second->folder() == root && known->second->alive()) {
+        known->second->setIgnored(excluded);
         return;
+    }
     // Folders inside this one have become part of it: from now on changes
     // there are reported for this folder.
     std::erase_if(watches_, [&](const auto &entry) {
         return entry.first == folderId || isInside(entry.second->folder(), root);
     });
     auto watch = std::make_unique<TreeWatch>(root);
+    watch->setIgnored(excluded);
     connect(watch.get(), &TreeWatch::changed, this, [this, folderId] { noteChange(folderId); });
     watches_.emplace(folderId, std::move(watch));
 }
@@ -61,7 +70,8 @@ namespace {
 constexpr int MaximumWatchedDirectories = 4000;
 }
 
-void FolderWatcher::watch(qint64 folderId, const QStringList &directories)
+// `directories` does not contain the excluded ones, so they are not watched.
+void FolderWatcher::watch(qint64 folderId, const QStringList &directories, const QStringList &)
 {
     // This happens after every scan, and nearly always nothing is different.
     const QSet<QString> wanted(directories.begin(), directories.end());

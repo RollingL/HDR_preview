@@ -12,6 +12,14 @@ namespace hdr {
 // the path: moving one to the recycle bin would take everything inside along.
 bool isPlainFile(const QString &path);
 
+// What is known about a file that belongs to the library folder `root`.
+enum class Presence {
+    There,
+    Gone,        // the place can be looked at, and the file is not in it
+    OutOfReach,  // the drive, the network or a permission is missing
+};
+Presence presenceOf(const QString &path, const QString &root);
+
 // Moves the file to the system's recycle bin. Never falls back to deleting.
 // Refuses anything that is not an ordinary file (see isPlainFile).
 bool moveToTrash(const QString &path, QString *error);

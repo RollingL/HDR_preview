@@ -219,9 +219,15 @@ HsDialog {
                                     spacing: 10
 
                                     HsCheckBox {
+                                        objectName: "duplicateTick"
                                         danger: true
                                         checked: fileRow.marked
-                                        onToggled: files.markDuplicate(groupItem.index, fileRow.index, checked)
+                                        // The click has already changed the box. Show what became of
+                                        // it: the last copy of a group cannot be ticked.
+                                        onToggled: {
+                                            files.markDuplicate(groupItem.index, fileRow.index, checked)
+                                            checked = Qt.binding(() => fileRow.marked)
+                                        }
                                     }
                                     Text {
                                         Layout.fillWidth: true

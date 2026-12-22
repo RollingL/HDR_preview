@@ -9,8 +9,9 @@
 #include <QPixmap>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QMutex>
 #include <QPointer>
-#include <QThreadPool>
+#include <utility>
 
 namespace hdr {
 
@@ -54,6 +55,24 @@ private:
 };
 }
 
+class FileController::RemovedAssets {
+public:
+    void add(qint64 id)
+    {
+        const QMutexLocker locker(&mutex_);
+        ids_.append(id);
+    }
+    QVector<qint64> take()
+    {
+        const QMutexLocker locker(&mutex_);
+        return std::exchange(ids_, {});
+    }
+
+private:
+    QMutex mutex_;
+    QVector<qint64> ids_;
+};
+
 // Tells the window from a background job how far it is.
 void FileController::report(const QPointer<FileController> &self, double fraction)
 {
@@ -64,8 +83,9 @@ void FileController::report(const QPointer<FileController> &self, double fractio
 }
 
 FileController::FileController(AppController *app)
-    : app_(app), cancelled_(std::make_shared<std::atomic_bool>(false))
+    : app_(app), cancelled_(std::make_shared<std::atomic_bool>(false)), removed_(std::make_shared<RemovedAssets>())
 {
+    jobs_.setMaxThreadCount(1);
     // The shared folder is only useful while the library shows it. Once the
     // folder that holds it is removed, the entry would lead to an empty list.
     connect(app_, &AppController::libraryCleared, this, &FileController::sharedFolderChanged);
@@ -76,15 +96,33 @@ FileController::FileController(AppController *app)
     });
 }
 
+// Files that are in the recycle bin already must not come back as "missing" the
+// next time. A job stops after the file it is at, so this takes a moment only.
 FileController::~FileController()
 {
     *cancelled_ = true;
+    jobs_.waitForDone();
+    forgetRemoved();
+}
+
+void FileController::forgetRemoved()
+{
+    const QVector<qint64> ids = removed_->take();
+    if (!ids.isEmpty() && app_->library()->isOpen())
+        app_->library()->removeAssets(ids);
+}
+
+void FileController::explainBusy()
+{
+    emit finished("上一个操作还没做完", "请等它结束，或者先取消它，再试一次。这一次没有改动任何文件。");
 }
 
 bool FileController::begin(const QString &text)
 {
-    if (busy_)
+    if (busy_) {
+        explainBusy();
         return false;
+    }
     busy_ = true;
     busyText_ = text;
     progress_ = 0;
@@ -105,6 +143,11 @@ void FileController::end(const QString &summary, const QStringList &details)
 
 void FileController::setProgress(double value)
 {
+    // Not with every file: the whole window follows a change of the library.
+    if (!sinceForgotten_.isValid() || sinceForgotten_.elapsed() > 500) {
+        forgetRemoved();
+        sinceForgotten_.start();
+    }
     progress_ = value;
     emit progressChanged();
 }
@@ -227,7 +270,7 @@ void FileController::copySelection(const QString &directory)
         return;
     const QPointer<FileController> self(this);
     const auto cancelled = cancelled_;
-    QThreadPool::globalInstance()->start([=] {
+    jobs_.start([=] {
         qint64 total = 0, before = 0;
         for (const QString &source : sources)
             total += QFileInfo(source).size();
@@ -328,31 +371,42 @@ void FileController::dragSelection()
 
 void FileController::trashSelection()
 {
-    if (busy_ || selectionInShared())
+    if (selectionInShared())
         return;
     struct Entry {
         qint64 id;
         QString path;
+        QString root; // the library folder it belongs to
         bool missing;
     };
+    QHash<qint64, QString> roots;
+    for (const Folder &folder : app_->library()->folders())
+        roots.insert(folder.id, folder.path);
     QVector<Entry> entries;
     for (qint64 id : app_->assets()->selectedIds()) {
         if (const Asset *asset = app_->library()->asset(id))
-            entries.append({id, asset->path, asset->missing});
+            entries.append({id, asset->path, roots.value(asset->folderId), asset->missing});
     }
     if (entries.isEmpty() || !begin(QString("正在把 %1 个文件移到回收站…").arg(entries.size())))
         return;
     const QPointer<FileController> self(this);
     const auto cancelled = cancelled_;
-    QThreadPool::globalInstance()->start([=] {
-        QVector<qint64> removed;
+    jobs_.start([=, removed = removed_] {
         QStringList problems;
-        int trashed = 0, forgotten = 0;
+        int trashed = 0, forgotten = 0, unknown = 0;
         for (qsizetype index = 0; index < entries.size() && !cancelled->load(); ++index) {
             report(self, double(index) / double(entries.size()));
             const Entry &entry = entries[index];
-            if (!QFileInfo::exists(entry.path)) {
-                removed.append(entry.id); // Nothing on disk to delete.
+            const Presence presence = presenceOf(entry.path, entry.root);
+            if (presence == Presence::OutOfReach) {
+                // The file may well be there. Its stars, tags and notes would
+                // be lost for good, and it would be back with the drive.
+                problems.append(QDir::toNativeSeparators(entry.path) + "：这个位置现在连不上，没有改动");
+                ++unknown;
+                continue;
+            }
+            if (presence == Presence::Gone) {
+                removed->add(entry.id); // Nothing on disk to delete.
                 ++forgotten;
                 continue;
             }
@@ -361,7 +415,7 @@ void FileController::trashSelection()
             // the record goes, the disk stays as it is.
             if (!isPlainFile(entry.path)) {
                 if (entry.missing) {
-                    removed.append(entry.id);
+                    removed->add(entry.id);
                     ++forgotten;
                 } else {
                     problems.append(QDir::toNativeSeparators(entry.path) + "：这里现在不是一个普通文件，没有移动");
@@ -370,7 +424,7 @@ void FileController::trashSelection()
             }
             QString error;
             if (moveToTrash(entry.path, &error)) {
-                removed.append(entry.id);
+                removed->add(entry.id);
                 ++trashed;
             } else {
                 problems.append(QDir::toNativeSeparators(entry.path) + "：" + error);
@@ -380,12 +434,14 @@ void FileController::trashSelection()
         QMetaObject::invokeMethod(qApp, [=] {
             if (!self)
                 return;
-            self->app_->library()->removeAssets(removed);
+            self->forgetRemoved();
             QString summary = QString("已把 %1 个文件移到回收站").arg(trashed);
             if (forgotten > 0)
                 summary += QString("，清除了 %1 条文件已不在的记录").arg(forgotten);
-            if (!problems.isEmpty())
-                summary += QString("，%1 个失败（文件原样保留）").arg(problems.size());
+            if (unknown > 0)
+                summary += QString("，%1 个所在的位置现在连不上，没有改动").arg(unknown);
+            if (problems.size() > unknown)
+                summary += QString("，%1 个失败（文件原样保留）").arg(problems.size() - unknown);
             if (stopped)
                 summary += "（已取消，剩余的没有动）";
             self->end(summary, problems);
@@ -428,7 +484,7 @@ void FileController::findDuplicates()
     emit marksChanged();
     const QPointer<FileController> self(this);
     const auto cancelled = cancelled_;
-    QThreadPool::globalInstance()->start([=] {
+    jobs_.start([=] {
         // The shared folder holds copies on purpose; they are not duplicates,
         // by whichever path the library reaches them.
         SharedCheck sharedCheck(shared, folders);
@@ -475,8 +531,7 @@ void FileController::markDuplicate(int group, int file, bool marked)
     MarkedGroup &entry = duplicates_[group];
     if (file < 0 || file >= entry.marked.size())
         return;
-    // At least one copy of every group always stays. The signal also resets
-    // the checkbox in the view when nothing was marked.
+    // At least one copy of every group always stays.
     if (!marked || entry.marked[file] || entry.marked.count(false) > 1)
         entry.marked[file] = marked;
     emit marksChanged();
@@ -505,9 +560,9 @@ void FileController::trashMarkedDuplicates()
     const QVector<Folder> folders = app_->library()->folders();
     const QPointer<FileController> self(this);
     const auto cancelled = cancelled_;
-    QThreadPool::globalInstance()->start([=] {
-        QVector<qint64> removed;
+    jobs_.start([=, removed = removed_] {
         QStringList problems;
+        int trashed = 0;
         SharedCheck sharedCheck(shared, folders);
         qsizetype total = 0, done = 0;
         for (const MarkedGroup &entry : groups)
@@ -533,28 +588,36 @@ void FileController::trashMarkedDuplicates()
                     continue;
                 }
                 // Files may have changed since the search: compare again right before deleting.
-                if (!filesIdentical(kept, file.path, *cancelled)) {
+                const bool identical = filesIdentical(kept, file.path, *cancelled);
+                if (cancelled->load())
+                    break; // The comparison was not finished either.
+                if (!identical) {
                     problems.append(QDir::toNativeSeparators(file.path) + "：和保留的那份已经不一样了，没有删除");
                     continue;
                 }
                 QString error;
-                if (moveToTrash(file.path, &error))
-                    removed.append(file.id);
-                else
+                if (moveToTrash(file.path, &error)) {
+                    removed->add(file.id);
+                    ++trashed;
+                } else {
                     problems.append(QDir::toNativeSeparators(file.path) + "：" + error);
+                }
             }
         }
+        const bool stopped = cancelled->load();
         QMetaObject::invokeMethod(qApp, [=] {
             if (!self)
                 return;
-            self->app_->library()->removeAssets(removed);
+            self->forgetRemoved();
             self->duplicates_.clear();
             self->duplicateSummary_.clear();
             emit self->duplicatesChanged();
             emit self->marksChanged();
-            QString summary = QString("已把 %1 个重复文件移到回收站").arg(removed.size());
+            QString summary = QString("已把 %1 个重复文件移到回收站").arg(trashed);
             if (!problems.isEmpty())
                 summary += QString("，%1 个没有处理").arg(problems.size());
+            if (stopped)
+                summary += "（已取消，剩余的没有动）";
             self->end(summary, problems);
         });
     });

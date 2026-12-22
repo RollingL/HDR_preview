@@ -1,4 +1,5 @@
 #pragma once
+#include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
 #include <QSet>
@@ -22,8 +23,9 @@ public:
     explicit FolderWatcher(QObject *parent = nullptr);
 
     // Watches a library folder: `directories` are the folder itself, which
-    // comes first, and all of its sub-folders as they are now.
-    void watch(qint64 folderId, const QStringList &directories);
+    // comes first, and all of its sub-folders as they are now, without those
+    // that the user has `excluded`.
+    void watch(qint64 folderId, const QStringList &directories, const QStringList &excluded = {});
     void forget(qint64 folderId);
     void setDelay(int milliseconds) { delay_.setInterval(milliseconds); }
 
@@ -41,6 +43,7 @@ private:
 #endif
     QSet<qint64> dirty_;
     QTimer delay_;
+    QElapsedTimer waiting_; // since the first change that was not reported yet
 };
 
 } // namespace hdr

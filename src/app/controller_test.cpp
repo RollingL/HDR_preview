@@ -263,6 +263,70 @@ int runControllerSelfTest(QGuiApplication &)
         check(waitUntil([&] { return !app.busy() && app.totalCount() == 4; }, 10000), "the image is found again once it is back");
     }
 
+    // --- Deleting while the drive is not connected ---
+    {
+        QTemporaryDir awayData, awayFiles;
+        const QString drive = normalizedPath(awayFiles.path()) + "/drive";
+        writeFile(drive + "/a.hdr", "a");
+        writeFile(drive + "/b.hdr", "b");
+        AppController away(awayData.path());
+        FileController awayFileActions(&away);
+        away.addFolder(QUrl::fromLocalFile(drive));
+        waitUntil([&] { return !away.busy() && away.totalCount() == 2; });
+        const qint64 star = away.assetIdForPath(drive + "/a.hdr");
+        away.setFavorite(star, true);
+        QString said;
+        QObject::connect(&awayFileActions, &FileController::finished, [&](const QString &summary) { said = summary; });
+        const auto deleteAll = [&] {
+            away.assets()->selectAll();
+            awayFileActions.trashSelection();
+            waitUntil([&] { return !awayFileActions.busy(); });
+        };
+        QDir().rename(drive, drive + " unplugged");
+        deleteAll();
+        check(away.totalCount() == 2 && away.library()->asset(star) && away.library()->asset(star)->favorite,
+              "deleting on a drive that is away leaves the stars alone");
+        check(said.contains("连不上"), "and says that nothing was changed");
+        // The drive is there and the files are not: only then they are forgotten.
+        QDir().mkpath(drive);
+        deleteAll();
+        check(away.totalCount() == 0, "records of files that are really gone can be removed");
+    }
+
+    // --- The window is closed while files are being deleted ---
+    // Uses a real recycle bin: the build server's, or on Linux a scratch one.
+#ifdef Q_OS_LINUX
+    QTemporaryDir scratchTrash;
+    const QByteArray userData = qgetenv("XDG_DATA_HOME");
+    qputenv("XDG_DATA_HOME", scratchTrash.path().toUtf8());
+    const bool mayTrash = true;
+#else
+    const bool mayTrash = qEnvironmentVariableIsSet("CI");
+#endif
+    if (mayTrash) {
+        QTemporaryDir quitData, quitFiles;
+        const QString folder = normalizedPath(quitFiles.path());
+        constexpr int Count = 200;
+        for (int i = 0; i < Count; ++i)
+            writeFile(folder + QString("/%1.hdr").arg(i), "x");
+        AppController quitting(quitData.path());
+        quitting.addFolder(QUrl::fromLocalFile(folder));
+        waitUntil([&] { return !quitting.busy() && quitting.totalCount() == Count; });
+        const auto left = [&] { return int(QDir(folder).entryList({"*.hdr"}, QDir::Files).size()); };
+        {
+            FileController closing(&quitting);
+            quitting.assets()->selectAll();
+            closing.trashSelection();
+            waitUntil([&] { return left() < Count - 3; });
+        }
+        check(left() < Count && quitting.totalCount() == left(),
+              QString("no record stays behind for a file in the recycle bin (%1 files, %2 records)")
+                  .arg(left()).arg(quitting.totalCount()).toUtf8().constData());
+    }
+#ifdef Q_OS_LINUX
+    userData.isNull() ? qunsetenv("XDG_DATA_HOME") : qputenv("XDG_DATA_HOME", userData);
+#endif
+
     // --- A folder added in another spelling than the disk's ---
     {
         QTemporaryDir caseData, caseFiles;

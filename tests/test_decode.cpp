@@ -307,6 +307,21 @@ private slots:
         QCOMPARE(failed.count(), 0);
     }
 
+    void unreadableIsNotTheSameAsDamaged()
+    {
+        const QString path = directory.filePath("whole.bin");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QByteArray(3'000'000, 'x'));
+        file.close();
+        QVERIFY(readableToTheEnd(path));
+        QVERIFY(!readableToTheEnd(directory.filePath("nothing.bin")));
+#ifdef Q_OS_LINUX
+        // Opens like any file, but reading its first page is an error.
+        QVERIFY(!readableToTheEnd("/proc/self/mem"));
+#endif
+    }
+
     void clientUsesTheWorkerThatIsReady()
     {
         const QString path = directory.filePath("spare.hdr");

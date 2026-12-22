@@ -1,7 +1,9 @@
 #pragma once
 #include "duplicates.h"
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
+#include <QThreadPool>
 #include <QUrl>
 #include <QVariant>
 #include <atomic>
@@ -62,8 +64,11 @@ public:
     void countDragsForTest() { countDrags_ = true; }
     int dragsForTest() const { return dragCount_; }
     // Present files go to the recycle bin; entries whose file is already gone
-    // are simply dropped from the library. Runs in the background.
+    // are simply dropped from the library. What cannot be looked at right now
+    // (a drive that is not connected) stays as it is. Runs in the background.
     Q_INVOKABLE void trashSelection();
+    // Says why a new job has to wait.
+    Q_INVOKABLE void explainBusy();
 
     Q_INVOKABLE void findDuplicates();
     Q_INVOKABLE void clearDuplicates();
@@ -89,10 +94,15 @@ private:
         QVector<bool> marked;
     };
 
+    // Assets whose files a background job has moved away. Its thread adds them
+    // one by one; the interface takes them out of the library now and then.
+    class RemovedAssets;
+
     bool begin(const QString &text);
     void end(const QString &summary, const QStringList &details = {});
     void copySelection(const QString &directory);
     void setProgress(double value);
+    void forgetRemoved();
     static void report(const QPointer<FileController> &self, double fraction);
 
     AppController *app_;
@@ -102,7 +112,10 @@ private:
     int dragCount_ = 0;
     QString busyText_;
     double progress_ = 0;
+    QElapsedTimer sinceForgotten_;
     std::shared_ptr<std::atomic_bool> cancelled_;
+    std::shared_ptr<RemovedAssets> removed_;
+    QThreadPool jobs_; // one job at a time
     QVector<MarkedGroup> duplicates_;
     QString duplicateSummary_;
 };

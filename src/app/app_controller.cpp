@@ -570,7 +570,7 @@ void AppController::scanFinished(qint64 folderId, const QString &path, const Sca
     if (!result.reachable)
         return;
     applyLegacyMarks(library_);
-    watcher_.watch(folderId, result.directories);
+    watcher_.watch(folderId, result.directories, excludedFolders());
     requestThumbnails(folderId);
     fillMissingColors(folderId);
 }

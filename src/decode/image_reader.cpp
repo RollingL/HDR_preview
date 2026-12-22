@@ -220,4 +220,28 @@ bool ImageReader::readReduced(int maximumWidth, std::vector<float> *rgba, int *o
     return true;
 }
 
+bool readableToTheEnd(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Unbuffered))
+        return false;
+    constexpr qint64 Portion = 1024 * 1024;
+    const std::unique_ptr<char[]> bytes(new char[size_t(Portion)]);
+    qint64 total = 0;
+    while (true) {
+        const qint64 count = file.read(bytes.get(), Portion);
+        if (count < 0)
+            return false;
+        if (count == 0)
+            break;
+        total += count;
+    }
+    return total >= file.size() && file.error() == QFileDevice::NoError;
+}
+
+ReadError interruptedError()
+{
+    return {"interrupted", "读到一半中断了，文件所在的位置可能断开过"};
+}
+
 } // namespace hdr

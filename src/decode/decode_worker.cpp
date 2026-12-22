@@ -41,8 +41,10 @@ int runDecodeWorker()
 
     ImageReader reader;
     ReadError error;
+    // Damaged, or out of reach since a moment ago?
+    const auto reason = [&] { return error.code == "corrupt" && !readableToTheEnd(path) ? interruptedError() : error; };
     if (!reader.open(path, QThread::idealThreadCount(), &error))
-        return sendError(error);
+        return sendError(reason());
     const SourceInfo &info = reader.info();
     send({{"type", "header"}, {"width", info.width}, {"height", info.height}, {"channels", info.channels},
           {"format", info.format}, {"pixelType", info.pixelType}});
@@ -66,7 +68,7 @@ int runDecodeWorker()
         return true;
     }, &error);
     if (!ok)
-        return sendError(error);
+        return sendError(reason());
     send({{"type", "done"}});
     return 0;
 }

@@ -10,6 +10,7 @@
 #include <QJsonObject>
 #include <QThread>
 #include <algorithm>
+#include <utility>
 
 namespace hdr {
 
@@ -199,7 +200,8 @@ ThumbnailService::Worker *ThumbnailService::idleWorker()
             if (error == QProcess::FailedToStart && slot->process.state() == QProcess::NotRunning)
                 workerStopped(slot, "读取缩略图的内部进程启动不了", true);
         }, Qt::QueuedConnection);
-        connect(&slot->timeout, &QTimer::timeout, this, [this, slot] {
+        connect(&slot->timeout, &QTimer::timeout, this, [slot] {
+            slot->timedOut = true;
             slot->process.kill(); // finished() follows and reports the job.
         });
     }
@@ -252,12 +254,13 @@ void ThumbnailService::readReplies(Worker *worker)
             continue;
         const Job job = worker->job;
         finishJob(worker);
+        timeouts_.remove(job.assetId);
         if (reply["ok"].toBool()) {
             emit ready(job.assetId, job.output, reply["width"].toInt(), reply["height"].toInt(),
                        reply["format"].toString(), reply["colors"].toString());
         } else {
             // The other codes ("corrupt", "unsupported") are about the file.
-            static const QStringList circumstances{"missing", "permission", "cache", "internal"};
+            static const QStringList circumstances{"missing", "permission", "interrupted", "cache", "internal"};
             emit failed(job.assetId, job.output, reply["message"].toString(),
                         circumstances.contains(reply["code"].toString()));
         }
@@ -285,10 +288,19 @@ void ThumbnailService::dismissIdleWorkers()
 void ThumbnailService::workerStopped(Worker *worker, const QString &reason, bool temporary)
 {
     worker->leaving = false;
+    const bool timedOut = std::exchange(worker->timedOut, false);
     if (worker->busy) {
         const Job job = worker->job;
         finishJob(worker);
-        emit failed(job.assetId, job.output, reason, temporary);
+        if (timedOut) {
+            // Most likely a drive that hangs. A file that never gets done must
+            // not keep a worker busy for minutes after every scan, though.
+            constexpr int Attempts = 3;
+            const bool again = ++timeouts_[job.assetId] < Attempts;
+            emit failed(job.assetId, job.output, "读取太久，没有完成", again);
+        } else {
+            emit failed(job.assetId, job.output, reason, temporary);
+        }
     }
     dispatch();
 }

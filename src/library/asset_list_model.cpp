@@ -229,17 +229,15 @@ QVector<qint64> AssetListModel::colorOrder(const QColor &target) const
 }
 
 // Only the contents of existing slots change during a drag. Keep the visible
-// delegates and their image buffers alive, and selection anchored by asset ID.
+// delegates and their image buffers alive.
 void AssetListModel::replaceSlots(const QVector<qint64> &rows)
 {
     if (rows == rows_)
         return;
     Q_ASSERT(rows.size() == rows_.size());
-    const qint64 anchor = idAt(anchorRow_);
     rows_ = rows;
     for (int i = 0; i < rows.size(); ++i)
         rowById_[rows[i]] = i;
-    anchorRow_ = rowOf(anchor);
     emit dataChanged(index(0), index(count() - 1));
 }
 
@@ -390,17 +388,20 @@ void AssetListModel::rebuild(bool keepPlace)
     if (rows == rows_)
         return; // Nothing moved: keep the view's scroll position.
 
-    if (!keepPlace || !changeInPlace(rows)) {
+    if (!keepPlace || rows.isEmpty() || rows_.isEmpty()) {
         beginResetModel();
         setRows(rows);
         endResetModel();
+    } else if (!changeInPlace(rows)) {
+        refill(rows);
     }
 
     // Drop selected assets that are no longer listed.
     selected_.removeIf([&](qint64 id) { return !rowById_.contains(id); });
     if (!rowById_.contains(currentId_))
         currentId_ = selected_.isEmpty() ? 0 : *selected_.constBegin();
-    anchorRow_ = rowOf(currentId_);
+    if (!rowById_.contains(anchorId_))
+        anchorId_ = currentId_;
     emit countChanged();
     emit selectionChanged();
 }
@@ -414,8 +415,8 @@ void AssetListModel::setRows(const QVector<qint64> &rows)
         rowById_.insert(rows_[row], row);
 }
 
-// Removes and inserts only the rows that differ. False when rows changed
-// places, or when so much changed that the view had better start over.
+// Removes and inserts only the rows that differ. False, with nothing done, when
+// rows changed places or when that would take too many steps.
 bool AssetListModel::changeInPlace(const QVector<qint64> &rows)
 {
     constexpr int MaximumSteps = 50; // each takes time proportional to the list
@@ -434,8 +435,6 @@ bool AssetListModel::changeInPlace(const QVector<qint64> &rows)
         else
             removals.append({row, row});
     }
-    if (staying.isEmpty())
-        return false;
     QVector<Range> insertions; // in positions of the finished list
     qsizetype next = 0;
     for (int row = 0; row < rows.size(); ++row) {
@@ -467,6 +466,26 @@ bool AssetListModel::changeInPlace(const QVector<qint64> &rows)
         endInsertRows();
     }
     return true;
+}
+
+// Puts other contents into the rows there are, and adds or drops the difference
+// at the end. Sorted by resolution or colour, the order changes several times a
+// second while thumbnails are made. The view would start over from its top each
+// time the model is reset; this way it stays where the user has scrolled to.
+void AssetListModel::refill(const QVector<qint64> &rows)
+{
+    const int before = int(rows_.size());
+    const int after = int(rows.size());
+    if (after > before)
+        beginInsertRows({}, before, after - 1);
+    else if (after < before)
+        beginRemoveRows({}, after, before - 1);
+    setRows(rows);
+    if (after > before)
+        endInsertRows();
+    else if (after < before)
+        endRemoveRows();
+    emit dataChanged(index(0), index(std::min(before, after) - 1));
 }
 
 // Changes come one by one while thumbnails are made. The timer is left alone
@@ -535,18 +554,18 @@ void AssetListModel::select(int row, bool toggle, bool range)
     if (row < 0 || row >= rows_.size())
         return;
     const qint64 id = rows_[row];
-    if (range && anchorRow_ >= 0) {
+    if (const int anchor = rowOf(anchorId_); range && anchor >= 0) {
         if (!toggle)
             selected_.clear();
-        for (int r = std::min(anchorRow_, row); r <= std::max(anchorRow_, row); ++r)
+        for (int r = std::min(anchor, row); r <= std::max(anchor, row); ++r)
             selected_.insert(rows_[r]);
     } else if (toggle) {
         if (!selected_.remove(id))
             selected_.insert(id);
-        anchorRow_ = row;
+        anchorId_ = id;
     } else {
         selected_ = {id};
-        anchorRow_ = row;
+        anchorId_ = id;
     }
     currentId_ = selected_.contains(id) ? id : (selected_.isEmpty() ? 0 : *selected_.constBegin());
     if (!rows_.isEmpty())
@@ -570,7 +589,7 @@ void AssetListModel::clearSelection()
         return;
     selected_.clear();
     currentId_ = 0;
-    anchorRow_ = -1;
+    anchorId_ = 0;
     if (!rows_.isEmpty())
         emit dataChanged(index(0), index(int(rows_.size()) - 1), {SelectedRole});
     emit selectionChanged();

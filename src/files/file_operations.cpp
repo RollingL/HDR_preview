@@ -21,6 +21,22 @@ bool isPlainFile(const QString &path)
     return info.isFile() && !info.isSymLink() && !info.isJunction();
 }
 
+Presence presenceOf(const QString &path, const QString &root)
+{
+    if (QFileInfo::exists(path))
+        return Presence::There;
+    if (root.isEmpty())
+        return Presence::OutOfReach;
+    // Look into the closest folder around it that is still there, at most the
+    // library folder: when that cannot be listed, nothing is known.
+    QString folder = QFileInfo(path).path();
+    while (folder.size() > root.size() && !QFileInfo(folder).isDir())
+        folder = QFileInfo(folder).path();
+    std::error_code problem;
+    const std::filesystem::directory_iterator look(std::filesystem::path(folder.toStdU16String()), problem);
+    return problem ? Presence::OutOfReach : Presence::Gone;
+}
+
 bool moveToTrash(const QString &path, QString *error)
 {
     QFile file(path);

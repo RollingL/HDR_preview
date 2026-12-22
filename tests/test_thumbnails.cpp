@@ -3,13 +3,20 @@
 #include "thumbnail_service.h"
 #include "thumbnail_worker.h"
 #include <OpenImageIO/imageio.h>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QtTest>
+#include <cstdio>
 
 using namespace hdr;
 
 namespace {
+
+// Environment variable that makes the worker process of this test misbehave.
+constexpr const char *PretendTo = "HDRSHELF_TEST_WORKER";
 
 // Left half bright red, right half dim blue.
 void writeImage(const QString &path, int width, int height)
@@ -228,15 +235,63 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 30000);
     }
 
+    void aDriveThatGoesAwayIsNotADamagedFile()
+    {
+        QTemporaryDir cache;
+        qputenv(PretendTo, "break off");
+        {
+            ThumbnailService service(cache.path());
+            QSignalSpy failed(&service, &ThumbnailService::failed);
+            service.request(assetFor(1, files.filePath("small.hdr")));
+            QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 1, 30000);
+            QVERIFY(failed.first().at(3).toBool());
+        }
+        qputenv(PretendTo, "hang");
+        {
+            // Worth another try, but not for ever.
+            ThumbnailService service(cache.path());
+            service.setJobTimeout(300);
+            QSignalSpy failed(&service, &ThumbnailService::failed);
+            for (int round = 1; round <= 3; ++round) {
+                service.request(assetFor(1, files.filePath("small.hdr")));
+                QTRY_COMPARE_WITH_TIMEOUT(failed.size(), round, 30000);
+                QCOMPARE(failed.last().at(3).toBool(), round < 3);
+            }
+        }
+        qunsetenv(PretendTo);
+    }
+
 private:
     QTemporaryDir files;
 };
+
+// Stands in for the real worker, for what cannot be brought about at will.
+int pretendToWork(const QByteArray &what)
+{
+    QFile input;
+    if (!input.open(stdin, QIODevice::ReadOnly))
+        return 1;
+    while (true) {
+        const QByteArray line = input.readLine();
+        if (line.isEmpty())
+            return 0;
+        if (what == "hang")
+            QThread::sleep(60); // until it is stopped
+        const QJsonObject job = QJsonDocument::fromJson(line).object();
+        const ReadError error = interruptedError();
+        const QJsonObject reply{{"id", job["id"]}, {"ok", false}, {"code", error.code}, {"message", error.message}};
+        std::fputs((QJsonDocument(reply).toJson(QJsonDocument::Compact) + '\n').constData(), stdout);
+        std::fflush(stdout);
+    }
+}
 
 int main(int argc, char **argv)
 {
     for (int i = 1; i < argc; ++i) {
         if (qstrcmp(argv[i], ThumbnailWorkerSwitch) == 0) {
             QCoreApplication app(argc, argv);
+            if (qEnvironmentVariableIsSet(PretendTo))
+                return pretendToWork(qgetenv(PretendTo));
             return runThumbnailWorker();
         }
     }

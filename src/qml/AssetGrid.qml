@@ -383,7 +383,7 @@ FocusScope {
             else if (event.key === Qt.Key_A && (event.modifiers & Qt.ControlModifier))
                 app.assets.selectAll()
             else if (event.key === Qt.Key_Delete && app.assets.selectionCount > 0 && !files.selectionInShared())
-                root.trashRequested()
+                files.busy ? files.explainBusy() : root.trashRequested()
             else
                 return
             event.accepted = true

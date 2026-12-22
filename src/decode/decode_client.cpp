@@ -179,10 +179,11 @@ void DecodeClient::handleMessage(const QJsonObject &message)
             return;
         }
         // All pixels are in the shared memory; the process is of no more use,
-        // and seeing it off would only take time.
+        // and seeing it off would only take time. Showing the image comes
+        // first; the worker for the next one is started after that.
         auto image = std::move(image_);
         stopProcess();
-        refillSpare();
+        QMetaObject::invokeMethod(this, &DecodeClient::refillSpare, Qt::QueuedConnection);
         emit finished(std::move(image));
     } else if (type == "error") {
         fail(message["code"].toString(), message["message"].toString());

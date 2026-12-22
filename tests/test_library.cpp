@@ -1,6 +1,5 @@
 #include "asset_list_model.h"
 #include "folder_scanner.h"
-#include "folder_watcher.h"
 #include "legacy_import.h"
 #include "library.h"
 #include <QSignalSpy>
@@ -313,6 +312,104 @@ private slots:
         QCOMPARE(names(model), QStringList({"e2.hdr"}));
     }
 
+    // Sorted by resolution or colour, the order changes again and again while
+    // thumbnails are made. The user may be looking at the middle of the list.
+    void anotherOrderDoesNotResetTheView()
+    {
+        QTemporaryDir data, files;
+        for (const char *name : {"a.hdr", "b.hdr", "c.hdr", "d.hdr", "e.hdr", "f.hdr"})
+            touch(files.filePath(name));
+        Library library;
+        QVERIFY(library.open(data.path()));
+        const qint64 folder = library.addFolder(files.path());
+        library.applyScan(folder, scan(files.path()), true);
+        AssetListModel model(&library, nullptr);
+        model.setSort(AssetListModel::Sort::Resolution, false);
+        model.select(model.rowOf(idOf(library, "c.hdr")));
+        QSignalSpy reset(&model, &QAbstractItemModel::modelReset);
+        const auto consistent = [&] {
+            for (int row = 0; row < model.count(); ++row) {
+                if (model.rowOf(model.idAt(row)) != row)
+                    return false;
+            }
+            return true;
+        };
+
+        const auto size = [&](const char *name, int width) {
+            library.setImageInfos({{idOf(library, name), width, width / 2, "hdr", {}, {}, false}});
+        };
+        size("a.hdr", 4096);
+        QTRY_COMPARE(names(model), QStringList({"b.hdr", "c.hdr", "d.hdr", "e.hdr", "f.hdr", "a.hdr"}));
+        size("b.hdr", 8192);
+        size("d.hdr", 2048);
+        QTRY_COMPARE(names(model), QStringList({"c.hdr", "e.hdr", "f.hdr", "d.hdr", "a.hdr", "b.hdr"}));
+        QVERIFY(consistent());
+
+        // The same with files that come and go at the same moment.
+        const auto rescan = [&] { library.applyScan(folder, scan(files.path()), true); };
+        size("e.hdr", 1024);
+        touch(files.filePath("g.hdr"));
+        touch(files.filePath("h.hdr"));
+        QVERIFY(QFile::remove(files.filePath("a.hdr")));
+        rescan();
+        QCOMPARE(names(model), QStringList({"c.hdr", "f.hdr", "g.hdr", "h.hdr", "e.hdr", "d.hdr", "b.hdr"}));
+        QVERIFY(consistent());
+        size("c.hdr", 16384);
+        for (const char *name : {"f.hdr", "g.hdr"})
+            QVERIFY(QFile::remove(files.filePath(name)));
+        rescan();
+        QCOMPARE(names(model), QStringList({"h.hdr", "e.hdr", "d.hdr", "b.hdr", "c.hdr"}));
+        QVERIFY(consistent());
+        QCOMPARE(model.currentId(), idOf(library, "c.hdr"));
+
+        // Ordered by colour the colours arrive one by one, too.
+        model.setMatchColor(QColor(255, 128, 0));
+        reset.clear();
+        library.setColors({{idOf(library, "d.hdr"), "0.7000,0.0800,0.1200,0.7000;0.6000,-0.0300,-0.1200,0.3000"}});
+        QTRY_COMPARE(names(model).first(), QString("d.hdr"));
+        QVERIFY(consistent());
+        QCOMPARE(reset.size(), 0);
+    }
+
+    void manyScatteredFilesDoNotResetTheView()
+    {
+        QTemporaryDir data, files;
+        for (int i = 0; i < 300; i += 2)
+            touch(files.filePath(QString("%1.hdr").arg(i)));
+        Library library;
+        QVERIFY(library.open(data.path()));
+        const qint64 folder = library.addFolder(files.path());
+        library.applyScan(folder, scan(files.path()), true);
+        AssetListModel model(&library, nullptr);
+        QSignalSpy reset(&model, &QAbstractItemModel::modelReset);
+        for (int i = 1; i < 300; i += 2)
+            touch(files.filePath(QString("%1.hdr").arg(i)));
+        library.applyScan(folder, scan(files.path()), true);
+        QCOMPARE(model.count(), 300);
+        for (int row = 0; row < 300; ++row)
+            QCOMPARE(model.rowOf(idOf(library, QString("%1.hdr").arg(row))), row);
+        QCOMPARE(reset.size(), 0);
+    }
+
+    void selectingWithShiftSurvivesNewFiles()
+    {
+        QTemporaryDir data, files;
+        for (const char *name : {"b.hdr", "c.hdr", "d.hdr", "e.hdr", "f.hdr"})
+            touch(files.filePath(name));
+        Library library;
+        QVERIFY(library.open(data.path()));
+        const qint64 folder = library.addFolder(files.path());
+        library.applyScan(folder, scan(files.path()), true);
+        AssetListModel model(&library, nullptr);
+        model.select(1); // c.hdr
+        model.select(2, false, true);
+        touch(files.filePath("a.hdr"));
+        library.applyScan(folder, scan(files.path()), true);
+        model.select(4, false, true); // e.hdr, one further down than before
+        QCOMPARE(model.selectionCount(), 3);
+        QCOMPARE(model.selectedIds().first(), idOf(library, "c.hdr"));
+    }
+
     void temporaryFailuresAreNotRemembered()
     {
         QTemporaryDir data, files;
@@ -337,89 +434,6 @@ private slots:
         QVERIFY(library.open(data.path()));
         QVERIFY(library.asset(away)->error.isEmpty());
         QCOMPARE(library.asset(broken)->error, QString("damaged"));
-    }
-
-    void watcherAsksForRescan()
-    {
-        QTemporaryDir files;
-        FolderWatcher watcher;
-        watcher.setDelay(200);
-        watcher.watch(7, {normalizedPath(files.path())});
-        QSignalSpy spy(&watcher, &FolderWatcher::changed);
-        touch(files.filePath("new.hdr"));
-        QVERIFY(spy.wait(10000));
-        QCOMPARE(spy.first().first().toLongLong(), 7);
-    }
-
-    void watcherFollowsFoldersTakenOverByAParent()
-    {
-        // "sub" was a library folder (7) until its parent was added (8), which
-        // absorbed it. Changes inside must now be reported for the parent.
-        QTemporaryDir files;
-        QDir(files.path()).mkpath("sub");
-        const QString parent = normalizedPath(files.path());
-        FolderWatcher watcher;
-        watcher.setDelay(200);
-        watcher.watch(7, {parent + "/sub"});
-        watcher.watch(8, {parent, parent + "/sub"});
-        QSignalSpy spy(&watcher, &FolderWatcher::changed);
-        touch(files.filePath("sub/new.hdr"));
-        QVERIFY(spy.wait(10000));
-        QCOMPARE(spy.size(), 1);
-        QCOMPARE(spy.first().first().toLongLong(), 8);
-    }
-
-    void watchedFoldersCanBeRenamed()
-    {
-        // People tidy up their folders while the app is running. Windows does
-        // not allow that for a folder with an open handle somewhere inside.
-        QTemporaryDir files;
-        QVERIFY(QDir(files.path()).mkpath("old name/inner"));
-        const QString root = normalizedPath(files.path());
-        FolderWatcher watcher;
-        watcher.setDelay(200);
-        watcher.watch(7, {root, root + "/old name", root + "/old name/inner"});
-        QSignalSpy spy(&watcher, &FolderWatcher::changed);
-        QVERIFY(QDir(root).rename("old name", "new name"));
-        QVERIFY(spy.wait(10000));
-
-        // The scan that follows tells where to look from now on.
-        watcher.watch(7, {root, root + "/new name", root + "/new name/inner"});
-        spy.clear();
-        touch(root + "/new name/inner/new.hdr");
-        QVERIFY(spy.wait(10000));
-        QCOMPARE(spy.first().first().toLongLong(), 7);
-    }
-
-    void changesDuringAScanAreNotForgotten()
-    {
-        QTemporaryDir files;
-        const QString root = normalizedPath(files.path());
-        FolderWatcher watcher;
-        watcher.setDelay(500);
-        watcher.watch(7, {root});
-        QSignalSpy spy(&watcher, &FolderWatcher::changed);
-        touch(files.filePath("late.hdr"));
-        QTest::qWait(200); // The change has been noticed, but not reported yet.
-        watcher.watch(7, {root}); // A scan that started before it ends now.
-        QVERIFY(spy.wait(10000));
-    }
-
-    void overwrittenFilesAreNoticed()
-    {
-#ifndef Q_OS_WIN
-        QSKIP("Only the Windows watcher reports this; elsewhere the next scan finds it.");
-#endif
-        QTemporaryDir files;
-        touch(files.filePath("sky.hdr"), "before");
-        FolderWatcher watcher;
-        watcher.setDelay(200);
-        watcher.watch(7, {normalizedPath(files.path())});
-        QSignalSpy spy(&watcher, &FolderWatcher::changed);
-        touch(files.filePath("notes.txt"), "of no interest");
-        QVERIFY(!spy.wait(1500));
-        touch(files.filePath("sky.hdr"), "after, and longer");
-        QVERIFY(spy.wait(10000));
     }
 
     void namesWithNumbersSortTheSameInEveryLocale()

@@ -2,6 +2,7 @@
 #include "file_controller.h"
 #include "interface_bench.h"
 #include "preview_item.h"
+#include <algorithm>
 
 namespace hdr {
 
@@ -51,7 +52,7 @@ void checkNarrowList(Bench &bench, QQuickItem *library, QQuickItem *view)
 }
 
 // Files that appear by themselves must not throw the user back to the top.
-void checkPlaceIsKept(Bench &bench, AppController &controller, QQuickItem *view, const QString &folder)
+void checkPlaceIsKept(Bench &bench, AppController &controller, QQuickItem *view, const QString &folder, const QString &name)
 {
     const auto scroll = [&] { return Bench::read(view, "contentY").toReal() - Bench::read(view, "originY").toReal(); };
     const int before = controller.totalCount();
@@ -59,13 +60,31 @@ void checkPlaceIsKept(Bench &bench, AppController &controller, QQuickItem *view,
     QMetaObject::invokeMethod(view, "positionViewAtEnd");
     bench.wait(100);
     const qreal place = scroll();
-    writePicture(folder + "/0_new.hdr", char(200), char(20), char(120));
+    writePicture(folder + '/' + name, char(200), char(20), char(120));
     controller.rescanAll();
     bench.check(bench.waitUntil([&] { return !controller.busy() && controller.totalCount() == before + 1; }),
                 "a new file is found");
     bench.wait(200);
     bench.check(place > 400 && qAbs(scroll() - place) <= Bench::read(view, "cellHeight").toReal() + 1,
-                QString("the list stays where it was (%1, now %2)").arg(place).arg(scroll()));
+                QString("the list stays where it was for %1 (%2, now %3)").arg(name).arg(place).arg(scroll()));
+}
+
+// Delete, while files are still being dealt with, must not be silently ignored.
+void checkDeleteWhileBusy(Bench &bench, AppController &controller, FileController &files, QQuickItem *view)
+{
+    controller.assets()->select(0);
+    view->forceActiveFocus();
+    QString said;
+    const auto listener = QObject::connect(&files, &FileController::finished, [&](const QString &summary) { said = summary; });
+    files.findDuplicates();
+    bench.key(Qt::Key_Delete);
+    bench.check(said.contains("还没做完"), "Delete says why nothing can be deleted right now");
+    QObject::disconnect(listener);
+    bench.wait(300);
+    bench.key(Qt::Key_Return);
+    bench.check(bench.waitUntil([&] { return !files.busy(); }), "the job goes on");
+    files.clearDuplicates();
+    bench.wait(300);
 }
 
 void checkTicks(Bench &bench, FileController &files)
@@ -88,8 +107,33 @@ void checkTicks(Bench &bench, FileController &files)
     bench.wait(100);
     bench.check(place > 400 && qAbs(Bench::read(list, "contentY").toReal() - place) < 1, "ticking a file does not scroll the list");
     bench.check(files.isMarked(last, 1) && files.markedCount() == 1, "the file is ticked");
-    files.markDuplicate(last, 0, true);
+    const auto ticks = [&] {
+        QList<QQuickItem *> shown;
+        for (QQuickItem *tick : bench.items("duplicateTick")) {
+            const qreal y = tick->mapToItem(list, QPointF()).y();
+            if (y >= 0 && y + tick->height() <= list->height())
+                shown.append(tick);
+        }
+        std::sort(shown.begin(), shown.end(), [](const QQuickItem *a, const QQuickItem *b) {
+            return a->mapToScene(QPointF()).y() < b->mapToScene(QPointF()).y();
+        });
+        return shown;
+    }();
+    if (ticks.size() < 2) {
+        bench.check(false, "the last group is in view");
+        return;
+    }
+    QQuickItem *kept = ticks[ticks.size() - 2];
+    bench.click(Bench::centre(kept));
+    bench.wait(100);
     bench.check(!files.isMarked(last, 0) && files.markedCount() == 1, "the last copy of a group cannot be ticked");
+    bench.check(!Bench::read(kept, "checked").toBool() && Bench::read(ticks.last(), "checked").toBool(),
+                "and does not look as if it was");
+    bench.click(Bench::centre(ticks.last()));
+    bench.click(Bench::centre(kept));
+    bench.wait(100);
+    bench.check(files.isMarked(last, 0) && !files.isMarked(last, 1) && Bench::read(kept, "checked").toBool(),
+                "the other copy can be ticked instead");
     QMetaObject::invokeMethod(dialog, "close");
     bench.wait(500);
 }
@@ -113,7 +157,13 @@ void checkLongLists(Bench &bench, AppController &controller, FileController &fil
     QQuickItem *library = bench.item("libraryPage");
     checkKeys(bench, controller, view);
     checkNarrowList(bench, library, view);
-    checkPlaceIsKept(bench, controller, view, folder);
+    checkPlaceIsKept(bench, controller, view, folder, "0_new.hdr");
+    // New files start without a size and move once it is known.
+    controller.setSortKey(int(AssetListModel::Sort::Resolution));
+    bench.wait(200);
+    checkPlaceIsKept(bench, controller, view, folder, "0_newer.hdr");
+    controller.setSortKey(int(AssetListModel::Sort::Name));
+    checkDeleteWhileBusy(bench, controller, files, view);
     checkTicks(bench, files);
 
     // The thumbnail stands in for an image that is still being read.

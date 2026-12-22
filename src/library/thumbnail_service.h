@@ -55,7 +55,8 @@ signals:
     // `file` is the cache path the picture would have had: like in ready(), it
     // tells which version of the asset's file the result is about.
     // `temporary`: the circumstances were the problem (file out of reach, cache
-    // not writable), not what is in the file. Trying again later makes sense.
+    // not writable, drive too slow), not what is in the file. Trying again
+    // later makes sense.
     void failed(qint64 assetId, const QString &file, const QString &message, bool temporary);
     void pendingChanged();
 
@@ -71,6 +72,7 @@ private:
         Job job;
         bool busy = false;
         bool leaving = false; // told to exit, has not done so yet
+        bool timedOut = false; // being stopped because its job took too long
     };
 
     void dispatch();
@@ -84,6 +86,8 @@ private:
     QString cacheDirectory_;
     int workerCount_;
     int jobTimeout_ = 120000;
+    // Asset id -> how often in a row it took too long.
+    QHash<qint64, int> timeouts_;
     QVector<Job> queue_;
     // Asset id -> cache path of the newest version asked for, while the asset
     // is in queue_ or being worked on.

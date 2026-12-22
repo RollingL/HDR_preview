@@ -16,7 +16,7 @@ struct SourceInfo {
 };
 
 struct ReadError {
-    QString code;    // missing, permission, corrupt, unsupported, cancelled
+    QString code;    // missing, permission, corrupt, unsupported, interrupted, cancelled
     QString message; // shown to the user
 };
 
@@ -51,5 +51,12 @@ private:
     std::unique_ptr<Private> d;
     SourceInfo info_;
 };
+
+// Whether the plain bytes of the file can be read from start to end. To the
+// image codecs a network drive that goes away half way looks like a damaged
+// file; this tells the two apart.
+bool readableToTheEnd(const QString &path);
+// The error for a file that is not.
+ReadError interruptedError();
 
 } // namespace hdr

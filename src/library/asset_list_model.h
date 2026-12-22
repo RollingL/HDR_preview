@@ -94,6 +94,7 @@ private:
     void rebuild(bool keepPlace = false);
     void rebuildLater();
     bool changeInPlace(const QVector<qint64> &rows);
+    void refill(const QVector<qint64> &rows);
     void setRows(const QVector<qint64> &rows);
     const QVector<qint64> &nameOrder();
     QVector<qint64> colorOrder(const QColor &target) const;
@@ -125,7 +126,7 @@ private:
 
     QSet<qint64> selected_;
     qint64 currentId_ = 0;
-    int anchorRow_ = -1;
+    qint64 anchorId_ = 0; // where selecting with Shift started
     QTimer rebuildSoon_;
     // Every asset of the library, by name. Comparing names the way people read
     // them is slow; typing in the search box should not do it again and again.
